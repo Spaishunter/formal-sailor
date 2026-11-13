@@ -14,20 +14,22 @@ a simplified MDP and test a provably safe policy against it.
 | Map builder: grid, land mask, wind, weather, waves, currents from Open-Meteo | done | [mapbuilder](doc/codedoc/mapbuilder.md) |
 | Forecast layer: archived forecasts at several lead times | planned | [roadmap](doc/codedoc/roadmap.md) |
 | Storm cells: thresholds on wind, gusts, waves | planned | [roadmap](doc/codedoc/roadmap.md) |
-| Boat and damage model, checkpoints, MDP, safe policy | planned | [roadmap](doc/codedoc/roadmap.md) |
+| Simulator engine and viewer: vessels, damage, manual control | first version | [engine](doc/codedoc/engine.md) |
+| Checkpoints, MDP, safe policy | planned | [roadmap](doc/codedoc/roadmap.md) |
 
 ## Repository layout
 
 ```
 src/simulator/          Python package (import name `simulator`)
   mapbuilder/           component 1: builds map datasets
-  main.py               placeholder for the simulator entry point
+  engine/               simulator engine: environment, vessels, simulation loop
+  viewer/               interactive viewer and `sailor-sim` command
 tests/                  pytest suite (network always mocked)
 doc/codedoc/            code documentation (Markdown, Obsidian vault)
 doc/reports/            course reports
 scripts/                helper scripts
 data/                   gitignored: built maps (data/maps/) and the HTTP cache (data/cache/)
-pyproject.toml          dependencies, `sailor-map` command, pytest config
+pyproject.toml          dependencies, `sailor-map` and `sailor-sim` commands, pytest config
 CLAUDE.md               guidance for Claude Code in this repo
 ```
 
@@ -78,6 +80,20 @@ ds.wind_speed.isel(time=0)      # xarray DataArray [y, x]
 
 Every field in the output file is described in
 [dataset-format](doc/codedoc/dataset-format.md).
+
+## Quick start: sail a drone
+
+```bash
+sailor-sim view data/maps/<map>.nc            # Saildrone with a heading autopilot
+sailor-sim view data/maps/<map>.nc --vessel saildrone-rudder --x -20 --y 10
+sailor-sim view --synthetic                   # made-up map, no build needed
+sailor-sim run data/maps/<map>.nc --heading 135 --hours 24   # headless
+```
+
+In the viewer, left/right steer (target heading or rudder), space pauses, `+`/`-`
+change the simulation speed, `m` cycles wind/waves/current, and `z` zooms on the
+vessel. Vessels, controls and the engine are described in
+[engine](doc/codedoc/engine.md).
 
 ## Documentation
 

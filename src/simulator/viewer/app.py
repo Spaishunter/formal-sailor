@@ -1,0 +1,293 @@
+"""Interactive matplotlib viewer with manual control of the vessel.
+
+Key bindings for the vessel come from its ``ControlSpec`` list, so any vessel
+(heading autopilot, rudder, ...) works without changes here. Global keys:
+
+    space   pause / resume          + / -   faster / slower
+    m       cycle background field  z       zoom on the vessel / whole map
+"""
+
+from __future__ import annotations
+
+import numpy as np
+import matplotlib.pyplot as plt
+from matplotlib.colors import ListedColormap
+from matplotlib.lines import Line2D
+from matplotlib.patches import Polygon, Wedge
+
+from ..engine.simulation import Simulation
+from ..engine.vessel import wrap180
+
+SPEEDS = (1, 2, 5, 10, 20, 60)          # simulation steps per frame
+FIELDS = ("wind", "waves", "current")
+ZOOM_HALF_KM = 15.0
+KN = 1.0 / 0.514444
+
+
+def _free_keys(keys: set[str]) -> None:
+    """Remove our keys from matplotlib's default shortcuts (e.g. 'left' = back)."""
+    for name in list(plt.rcParams):
+        if name.startswith("keymap."):
+            plt.rcParams[name] = [k for k in plt.rcParams[name] if k not in keys]
+
+
+def _rotate(points: np.ndarray, heading_deg: float) -> np.ndarray:
+    """Rotate (x, y) points given with the bow along +y to a compass heading."""
+    h = np.radians(heading_deg)
+    c, s = np.cos(h), np.sin(h)
+    return np.column_stack([points[:, 0] * c + points[:, 1] * s,
+                            -points[:, 0] * s + points[:, 1] * c])
+
+
+class Viewer:
+    def __init__(self, sim: Simulation, field: str = "wind", speed_index: int = 2):
+        self.sim = sim
+        self.env = sim.env
+        self.field = field
+        self.speed_index = speed_index
+        self.paused = False
+        self.zoomed = False
+        self._shown_ti = -1
+        self._shown_field = ""
+
+        self.key_actions: dict[str, tuple[str, float | None]] = {}
+        for c in sim.vessel.controls:
+            self.key_actions[c.decrease_key] = (c.name, -1.0)
+            self.key_actions[c.increase_key] = (c.name, +1.0)
+            if c.reset_key:
+                self.key_actions[c.reset_key] = (c.name, None)
+        _free_keys(set(self.key_actions) | {" ", "+", "=", "-", "m", "z"})
+
+        self._grid = None
+        try:
+            from ..mapbuilder.grid import GridSpec
+            a = self.env.ds.attrs
+            self._grid = GridSpec(float(a["grid_centre_lat"]), float(a["grid_centre_lon"]),
+                                  self.env.cell_km, self.env.x_km.size)
+        except (KeyError, ValueError):
+            pass
+
+        self._build_figure()
+        self.update(0)
+
+    # --- layout -----------------------------------------------------------------
+    def _field_values(self, ti: int) -> tuple[np.ndarray, np.ndarray, np.ndarray]:
+        """(magnitude, east, north) of the arrows: downwind / wave travel / current flow."""
+        e = self.env
+        if self.field == "wind":
+            return e.wind_speed[ti], -e.wind_from_e[ti], -e.wind_from_n[ti]
+        if self.field == "waves":
+            return e.wave_height[ti], -e.wave_e[ti], -e.wave_n[ti]
+        return np.hypot(e.current_u[ti], e.current_v[ti]), e.current_u[ti], e.current_v[ti]
+
+    def _field_scale(self) -> tuple[float, str, str]:
+        e = self.env
+        if self.field == "wind":
+            return float(np.nanpercentile(e.wind_speed, 99.5)), "wind speed (m/s)", "viridis"
+        if self.field == "waves":
+            return float(np.nanpercentile(e.wave_height, 99.5)), "wave height (m)", "Blues"
+        cs = np.hypot(e.current_u, e.current_v)
+        return float(np.nanpercentile(cs, 99.5)), "current speed (m/s)", "PuBuGn"
+
+    def _build_figure(self) -> None:
+        self.fig = plt.figure(figsize=(14, 8.5))
+        gs = self.fig.add_gridspec(2, 2, width_ratios=(2.1, 1), height_ratios=(1, 1.15),
+                                   left=0.05, right=0.98, top=0.92, bottom=0.06,
+                                   wspace=0.18, hspace=0.25)
+        self.ax = self.fig.add_subplot(gs[:, 0])
+        self.ax_polar = self.fig.add_subplot(gs[0, 1], projection="polar")
+        self.ax_info = self.fig.add_subplot(gs[1, 1])
+        self.ax_info.axis("off")
+
+        e = self.env
+        ax = self.ax
+        ax.set_aspect("equal")
+        ax.set_xlabel("x (km east of centre)")
+        ax.set_ylabel("y (km north of centre)")
+        mag, _, _ = self._field_values(0)
+        self.mesh = ax.pcolormesh(e.x_km, e.y_km, mag, shading="nearest")
+        self.cbar = self.fig.colorbar(self.mesh, ax=ax, fraction=0.04, pad=0.01)
+        land = np.ma.masked_where(~e.land, np.ones_like(e.land, float))
+        ax.pcolormesh(e.x_km, e.y_km, land, shading="nearest",
+                      cmap=ListedColormap(["#b08b5a"]), zorder=2)
+        step = max(1, e.x_km.size // 15)
+        self._qsl = (slice(None, None, step), slice(None, None, step))
+        qx, qy = np.meshgrid(e.x_km[self._qsl[1]], e.y_km[self._qsl[0]])
+        self.quiver = ax.quiver(qx, qy, np.zeros_like(qx), np.zeros_like(qy),
+                                color="white", alpha=0.7, zorder=3, pivot="middle")
+
+        self.track_line = Line2D([], [], color="#ff5050", lw=1.5, zorder=4)
+        ax.add_line(self.track_line)
+        self.nogo = Wedge((0, 0), 1.0, 0, 1, color="red", alpha=0.18, zorder=4)
+        ax.add_patch(self.nogo)
+        self.cmd_line = Line2D([], [], color="yellow", ls="--", lw=1.2, zorder=5)
+        self.cog_line = Line2D([], [], color="#00e0ff", lw=1.2, zorder=5)
+        ax.add_line(self.cmd_line)
+        ax.add_line(self.cog_line)
+        self.boat = Polygon(np.zeros((4, 2)), closed=True, facecolor="orange",
+                            edgecolor="black", zorder=6)
+        ax.add_patch(self.boat)
+        ax.legend(handles=[
+            Line2D([], [], color="#ff5050", label="track"),
+            Line2D([], [], color="yellow", ls="--", label="commanded heading"),
+            Line2D([], [], color="#00e0ff", label="course over ground"),
+            Wedge((0, 0), 1, 0, 1, color="red", alpha=0.3, label="no-go cone"),
+        ], loc="upper left", fontsize=8, framealpha=0.7)
+
+        p = self.ax_polar
+        p.set_theta_zero_location("N")
+        p.set_theta_direction(-1)
+        self.polar_line, = p.plot([], [], color="tab:blue", label="flat water")
+        self.polar_now, = p.plot([], [], "o", color="red", label="now")
+        self.polar_nogo = None
+        p.set_rlim(0, self.sim.vessel.max_speed_mps)
+        p.legend(loc="lower left", bbox_to_anchor=(-0.25, -0.12), fontsize=8)
+
+        self.info = self.ax_info.text(0.0, 1.0, "", va="top", ha="left",
+                                      family="monospace", fontsize=9,
+                                      transform=self.ax_info.transAxes)
+        self.title = self.fig.suptitle("", fontsize=12)
+        self.fig.text(0.98, 0.01, self.env.attribution, ha="right", fontsize=8, color="grey")
+        self.fig.canvas.mpl_connect("key_press_event", self.on_key)
+
+    # --- interaction ----------------------------------------------------------
+    def help_lines(self) -> list[str]:
+        lines = []
+        for c in self.sim.vessel.controls:
+            line = f"{c.decrease_key}/{c.increase_key}: {c.label} -/+{c.step:g} {c.units}"
+            if c.reset_key:
+                line += f", {c.reset_key}: centre"
+            lines.append(line)
+        lines += ["space: pause   +/-: sim speed", "m: map field   z: zoom"]
+        return lines
+
+    def on_key(self, event) -> None:
+        key = event.key
+        v = self.sim.vessel
+        if key in self.key_actions:
+            name, direction = self.key_actions[key]
+            if direction is None:
+                v.set_control(name, v.control_spec(name).reset_value)
+            else:
+                v.nudge_control(name, direction)
+        elif key == " ":
+            self.paused = not self.paused
+        elif key in ("+", "="):
+            self.speed_index = min(len(SPEEDS) - 1, self.speed_index + 1)
+        elif key == "-":
+            self.speed_index = max(0, self.speed_index - 1)
+        elif key == "m":
+            self.field = FIELDS[(FIELDS.index(self.field) + 1) % len(FIELDS)]
+        elif key == "z":
+            self.zoomed = not self.zoomed
+        else:
+            return
+        self.update(None, advance=False)
+
+    # --- drawing ------------------------------------------------------------------
+    def update(self, _frame, advance: bool = True):
+        sim, v, e = self.sim, self.sim.vessel, self.env
+        if advance and not self.paused and sim.running:
+            sim.run(SPEEDS[self.speed_index])
+        s = sim.sample()
+
+        ti = e.time_index(sim.t_s)
+        if ti != self._shown_ti or self.field != self._shown_field:
+            mag, ue, vn = self._field_values(ti)
+            if self.field != self._shown_field:
+                vmax, label, cmap = self._field_scale()
+                self.mesh.set_cmap(cmap)
+                self.mesh.set_clim(0, vmax if np.isfinite(vmax) and vmax > 0 else 1)
+                self.cbar.set_label(label)
+            self.mesh.set_array(mag)
+            with np.errstate(invalid="ignore", divide="ignore"):
+                norm = np.hypot(ue, vn)
+                ue, vn = ue / norm, vn / norm
+            self.quiver.set_UVC(np.nan_to_num(ue[self._qsl]), np.nan_to_num(vn[self._qsl]))
+            self._shown_ti, self._shown_field = ti, self.field
+
+        x, y = sim.x_km, sim.y_km
+        half = ZOOM_HALF_KM if self.zoomed else e.half_extent_km
+        cx, cy = (x, y) if self.zoomed else (0.0, 0.0)
+        self.ax.set_xlim(cx - half, cx + half)
+        self.ax.set_ylim(cy - half, cy + half)
+        size = 2 * half * 0.025
+        r = 2 * half * 0.08
+
+        tr = np.array([(p.x_km, p.y_km) for p in sim.track])
+        self.track_line.set_data(tr[:, 0], tr[:, 1])
+        hull = np.array([(0, 1.0), (-0.45, -0.6), (0, -0.35), (0.45, -0.6)]) * size
+        self.boat.set_xy(_rotate(hull, v.heading_deg) + (x, y))
+
+        self.nogo.set_center((x, y))
+        self.nogo.set_radius(r)
+        self.nogo.set_theta1(90 - (s.wind_from_deg + v.pointing_angle_deg))
+        self.nogo.set_theta2(90 - (s.wind_from_deg - v.pointing_angle_deg))
+
+        cmd = v.commanded_heading_deg
+        if cmd is None:
+            self.cmd_line.set_data([], [])
+        else:
+            c = np.radians(cmd)
+            self.cmd_line.set_data([x, x + 1.3 * r * np.sin(c)], [y, y + 1.3 * r * np.cos(c)])
+        cog = np.radians(sim.cog_deg)
+        k = r * min(1.5, sim.sog_mps / max(v.max_speed_mps, 1e-6) * 3)
+        self.cog_line.set_data([x, x + k * np.sin(cog)], [y, y + k * np.cos(cog)])
+
+        twa_grid = np.linspace(-180, 180, 181)
+        sp = [v.polar_speed(a, s.wind_speed) for a in twa_grid]
+        self.polar_line.set_data(np.radians(twa_grid), sp)
+        twa = v.true_wind_angle(s)
+        self.polar_now.set_data([np.radians(twa)], [v.speed_mps])
+        if self.polar_nogo is not None:
+            self.polar_nogo.remove()
+        pa = np.radians(np.linspace(-v.pointing_angle_deg, v.pointing_angle_deg, 30))
+        self.polar_nogo = self.ax_polar.fill_between(pa, 0, v.max_speed_mps,
+                                                     color="red", alpha=0.15)
+        self.ax_polar.set_title(f"speed polar, wind from top, TWS {s.wind_speed:.1f} m/s",
+                                fontsize=9)
+
+        self.info.set_text(self._info_text(s, twa))
+        tstr = np.datetime_as_string(sim.time, unit="m").replace("T", " ")
+        state = "PAUSED" if self.paused and sim.running else sim.status.value.upper()
+        self.title.set_text(f"{v.name}  |  {tstr} UTC  |  {state}  |  "
+                            f"x{SPEEDS[self.speed_index] * sim.dt_s / 60:g} min/frame")
+        return ()
+
+    def _info_text(self, s, twa: float) -> str:
+        sim, v = self.sim, self.sim.vessel
+        pos = f"x {sim.x_km:7.1f} km  y {sim.y_km:7.1f} km"
+        if self._grid is not None:
+            lat, lon = self._grid.unproject(sim.x_km, sim.y_km)
+            pos += f"\n({float(lat):.3f}°, {float(lon):.3f}°)"
+        ctrl = "\n".join(f"{c.label:<15}{v.get_control(c.name):7.1f} {c.units}"
+                         for c in v.controls)
+        side = "stbd" if twa >= 0 else "port"
+        lines = [
+            pos, "",
+            ctrl,
+            f"{'heading':<15}{v.heading_deg:7.1f} deg",
+            f"{'speed (water)':<15}{v.speed_mps:7.2f} m/s ({v.speed_mps * KN:4.1f} kn)",
+            f"{'SOG / COG':<15}{sim.sog_mps:7.2f} m/s  {sim.cog_deg:5.1f} deg",
+            f"{'TWA':<15}{abs(twa):7.1f} deg {side}"
+            + ("  IN NO-GO" if abs(twa) < v.pointing_angle_deg else ""),
+            f"{'damage':<15}{v.damage:7.2f}   p/h {v.damage_probability(s, 3600):.4f}",
+            "",
+            f"{'wind':<15}{s.wind_speed:5.1f} m/s from {s.wind_from_deg:5.1f}  gusts {s.wind_gusts:.1f}",
+            f"{'waves':<15}{s.wave_height:5.1f} m   from {s.wave_from_deg:5.1f}  T {s.wave_period:.1f} s",
+            f"{'swell':<15}{s.swell_height:5.1f} m   from {s.swell_from_deg:5.1f}",
+            f"{'current':<15}{s.current_speed:5.2f} m/s to {s.current_to_deg:5.1f}",
+            f"{'wave factor':<15}{v.wave_factor(s, v.heading_deg):5.2f}",
+            "",
+            *self.help_lines(),
+        ]
+        if sim.events:
+            lines += ["", "events:"] + [
+                f" {np.datetime_as_string(self.env.time_at(t), unit='m')[5:].replace('T', ' ')} {msg}"
+                for t, msg in sim.events[-3:]]
+        return "\n".join(lines)
+
+    def show(self) -> None:
+        from matplotlib.animation import FuncAnimation
+        self.anim = FuncAnimation(self.fig, self.update, interval=50, cache_frame_data=False)
+        plt.show()

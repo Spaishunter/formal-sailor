@@ -1,0 +1,140 @@
+"""Time-stepping simulation of one vessel on a map.
+
+Each step:
+1. sample the environment at the vessel's position and time;
+2. ask the vessel for its output (heading, speed through the water);
+3. roll for damage with the vessel's own damage probability;
+4. move: velocity over ground = speed along the heading + surface current;
+5. stop on land, outside the map, at the end of the data, or when the vessel
+   is lost.
+
+Positions are km on the map grid. The grid's x/y axes are treated as east/north
+(exact at the centre, within about 1 degree elsewhere; see mapbuilder.grid).
+"""
+
+from __future__ import annotations
+
+from dataclasses import dataclass
+from enum import Enum
+
+import numpy as np
+
+from .environment import EnvSample, Environment
+from .vessel import Vessel, VesselOutput
+
+
+class Status(str, Enum):
+    RUNNING = "running"
+    GROUNDED = "grounded"
+    OUT_OF_BOUNDS = "out of bounds"
+    LOST = "lost (damage)"
+    END_OF_DATA = "end of data"
+    NO_DATA = "no marine data"
+
+
+@dataclass(frozen=True)
+class TrackPoint:
+    t_s: float
+    x_km: float
+    y_km: float
+    heading_deg: float
+    speed_mps: float      # through the water
+    sog_mps: float        # over ground
+    cog_deg: float        # course over ground
+    damage: float
+
+
+class Simulation:
+    def __init__(self, env: Environment, vessel: Vessel, start_xy: tuple[float, float] = (0.0, 0.0),
+                 start_time=None, dt_s: float = 60.0, seed: int | None = None):
+        if dt_s <= 0:
+            raise ValueError("dt_s must be positive")
+        self.env = env
+        self.vessel = vessel
+        self.dt_s = float(dt_s)
+        self.rng = np.random.default_rng(seed)
+        self.t_s = 0.0 if start_time is None else env.seconds_since_start(start_time)
+        if not 0.0 <= self.t_s <= env.duration_s:
+            raise ValueError("start time is outside the map's time range")
+        self.x_km, self.y_km = float(start_xy[0]), float(start_xy[1])
+        iy, ix, inside = env.cell_of(self.x_km, self.y_km)
+        if not inside:
+            raise ValueError(f"start position {start_xy} km is outside the map")
+        if env.land[iy, ix]:
+            raise ValueError(f"start position {start_xy} km is on land")
+        self.status = Status.RUNNING
+        self.events: list[tuple[float, str]] = []
+        self.last_output: VesselOutput | None = None
+        self.sog_mps = 0.0
+        self.cog_deg = vessel.heading_deg
+        self.track: list[TrackPoint] = []
+        self._record()
+
+    # --- state ------------------------------------------------------------
+    @property
+    def time(self) -> np.datetime64:
+        return self.env.time_at(self.t_s)
+
+    @property
+    def running(self) -> bool:
+        return self.status is Status.RUNNING
+
+    def sample(self) -> EnvSample:
+        return self.env.sample(self.t_s, self.x_km, self.y_km)
+
+    def _record(self) -> None:
+        v = self.vessel
+        self.track.append(TrackPoint(self.t_s, self.x_km, self.y_km, v.heading_deg,
+                                     v.speed_mps, self.sog_mps, self.cog_deg, v.damage))
+
+    def _stop(self, status: Status, message: str) -> None:
+        self.status = status
+        self.events.append((self.t_s, message))
+
+    # --- stepping -----------------------------------------------------------
+    def step(self) -> VesselOutput | None:
+        if not self.running:
+            return None
+        s = self.sample()
+        if not s.has_marine_data:
+            self._stop(Status.NO_DATA, "no wave/current data at this cell")
+            return None
+
+        out = self.vessel.step(s, self.dt_s)
+        self.last_output = out
+
+        if self.rng.random() < self.vessel.damage_probability(s, self.dt_s):
+            self.vessel.apply_damage()
+            self.events.append((self.t_s, f"damage event, damage now {self.vessel.damage:.2f} "
+                                          f"(gusts {s.wind_gusts:.1f} m/s, waves {s.wave_height:.1f} m)"))
+
+        h = np.radians(out.heading_deg)
+        vx = out.speed_mps * np.sin(h) + s.current_u
+        vy = out.speed_mps * np.cos(h) + s.current_v
+        self.sog_mps = float(np.hypot(vx, vy))
+        if self.sog_mps > 1e-9:
+            self.cog_deg = float(np.degrees(np.arctan2(vx, vy)) % 360.0)
+        self.x_km += float(vx) * self.dt_s / 1000.0
+        self.y_km += float(vy) * self.dt_s / 1000.0
+        self.t_s += self.dt_s
+        self._record()
+
+        iy, ix, inside = self.env.cell_of(self.x_km, self.y_km)
+        if self.vessel.disabled:
+            self._stop(Status.LOST, "vessel lost: damage reached 1.0")
+        elif not inside:
+            self._stop(Status.OUT_OF_BOUNDS, "left the map")
+        elif self.env.land[iy, ix]:
+            self._stop(Status.GROUNDED, f"ran aground in cell (y={iy}, x={ix})")
+        elif self.t_s >= self.env.duration_s:
+            self._stop(Status.END_OF_DATA, "reached the end of the map's time range")
+        return out
+
+    def run(self, n_steps: int) -> int:
+        """Run up to ``n_steps`` steps; returns how many were taken."""
+        taken = 0
+        for _ in range(n_steps):
+            if self.step() is None:
+                break
+            taken += 1
+        return taken

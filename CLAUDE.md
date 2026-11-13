@@ -4,7 +4,7 @@ This file provides guidance to Claude Code (claude.ai/code) when working with co
 
 ## Project
 
-Sailing-drone simulator for a university course (Formal Methods in Robotics & AI), built by a team of three. Component 1, the **map builder** (`src/simulator/mapbuilder/`), is done. Planned next: a forecast layer, storm cells, the boat and damage model, checkpoints, and an MDP with a provably safe policy. Avoid heavyweight frameworks (no ROS or Gazebo).
+Sailing-drone simulator for a university course (Formal Methods in Robotics & AI), built by a team of three. Component 1, the **map builder** (`src/simulator/mapbuilder/`), is done. A first **simulator engine** (`src/simulator/engine/`: vessels, damage, simulation loop) and **viewer** (`src/simulator/viewer/`, `sailor-sim`) exist. Planned next: a forecast layer, storm cells, checkpoints, and an MDP with a provably safe policy. Avoid heavyweight frameworks (no ROS or Gazebo).
 
 ## Use the code documentation first
 
@@ -37,6 +37,8 @@ uv pip install --python .venv -e ".[dev]"   # or pip install -e ".[dev]" inside 
 sailor-map build --start 2025-03-01 --end 2025-03-14 --lat 26.5 --lon -91.0 --cell-km 5 --size 30 [--dry-run]
 sailor-map preview data/maps/<map>.nc --index 0
 sailor-map animate data/maps/<map>.nc --every 3
+sailor-sim view data/maps/<map>.nc [--vessel saildrone-rudder]   # interactive; --synthetic needs no map
+sailor-sim view --synthetic --steps 120 --snapshot out.png        # headless check of the viewer
 ```
 
 `data/` is gitignored. It holds the built maps (`data/maps/`) and the permanent HTTP cache (`data/cache/open_meteo.sqlite`). A real build makes real API calls against rate-limited free quotas. Use `--dry-run` first, and prefer small maps when you only need to verify something.
@@ -54,3 +56,4 @@ These are summarised from the docs. The details and the reasons are in the linke
 - New data sources are entries in `SOURCES` (`sources.py`). The pipeline loops over them. → `mapbuilder.sources.md`
 - Tests must not hit the network. Use the `fake_api` and `build_kwargs` fixtures, and pass `today=TODAY`. → `testing.md`
 - Open-Meteo data is CC BY 4.0, and the attribution must stay in datasets and figures.
+- A vessel's only output is `VesselOutput(heading, speed through water)`; the engine adds the current. New vessels = control mixin + class attributes, registered in `VESSELS`. → `engine.md`

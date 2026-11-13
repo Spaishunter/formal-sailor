@@ -19,7 +19,8 @@ Entry point for the code docs of **formal-sailor**, a sailing-drone simulator fo
 | Map builder | done | [[mapbuilder]] |
 | Forecast layer | planned | [[roadmap#Forecast layer]] |
 | Storm cells | planned | [[roadmap#Storm cells]] |
-| Boat, damage, checkpoints, MDP | planned | [[roadmap#Simulator and MDP]] |
+| Simulator engine and viewer: vessels, damage, manual control | done (first version) | [[engine]] |
+| Checkpoints, MDP | planned | [[roadmap#Simulator and MDP]] |
 
 ## Map builder modules
 
@@ -33,6 +34,17 @@ Each module of `src/simulator/mapbuilder/` has a note named after its import pat
 - [[mapbuilder.build]]: `build_map` / `load_map`, the pipeline that ties it all together
 - [[mapbuilder.preview]]: PNG preview and GIF/MP4 animation
 - [[mapbuilder.cli]]: the `sailor-map` command
+
+## Engine and viewer modules
+
+`src/simulator/engine/` and `src/simulator/viewer/`, overview in [[engine]]:
+
+- [[engine.environment]]: sample a map at any (t, x, y); `synthetic_map` for tests and demos
+- [[engine.vessel]]: `Vessel` base class, `VesselOutput`, `ControlSpec`, heading and rudder control schemes
+- [[engine.saildrone]]: the Saildrone demo vessels
+- [[engine.simulation]]: the time-stepping loop, damage rolls, stop conditions
+- [[viewer.app]]: interactive viewer with keyboard control
+- [[viewer.cli]]: the `sailor-sim` command
 
 ## Reference
 

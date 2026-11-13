@@ -26,6 +26,7 @@ dev = ["pytest>=8", "responses>=0.25"]
 
 [project.scripts]
 sailor-map = "simulator.mapbuilder.cli:main"
+sailor-sim = "simulator.viewer.cli:main"
 
 [tool.hatch.build.targets.wheel]
 packages = ["src/simulator"]

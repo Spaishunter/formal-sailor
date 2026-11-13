@@ -1,0 +1,72 @@
+---
+tags: [codedoc, engine]
+source: src/simulator/engine/vessel.py
+---
+
+# engine.vessel
+
+Part of [[engine]].
+
+## Purpose
+
+The vessel base class, its single output type, and the interchangeable control schemes. Vessels differ in four ways, each a hook on the base class:
+
+| Difference | Hook | Default driven by |
+|---|---|---|
+| pointing angle (closest to the wind) | `polar_speed` | `pointing_angle_deg` |
+| speed by angle to wind, waves and current | `polar_speed`, `wave_factor`, `target_speed` | `polar_twa_deg`, `polar_ratio`, `max_speed_mps`, `wave_drag_per_m`, `swell_drag_per_m`, `min_wave_factor` |
+| damage probability | `damage_probability`, `apply_damage`, `damage_factor` | `damage_*` attributes |
+| controls: rudder or pointing direction | `controls`, `get_control`, `_set_control_raw`, `turn` | the control mixin |
+
+The current acts on every vessel the same way and is added by [[engine.simulation]], not here.
+
+## Public API
+
+### VesselOutput
+
+Frozen dataclass `VesselOutput(heading_deg, speed_mps)`: compass heading (where the bow points) and the speed **through the water** along it. It is the only thing a vessel hands to the engine.
+
+### ControlSpec
+
+Frozen dataclass describing one control: `name, label, units, minimum, maximum, step, decrease_key, increase_key, wrap=False, reset_key=None, reset_value=0.0`. `wrap=True` makes the value wrap around (compass headings); otherwise it is clipped. [[viewer.app]] turns the keys into bindings.
+
+### Vessel
+
+Abstract base. `Vessel(heading_deg=0.0)` starts at speed 0 and damage 0.
+
+| Member | Meaning |
+|---|---|
+| `step(sample, dt_s) -> VesselOutput` | turn (unless disabled), then relax the speed towards `target_speed` with time constant `speed_time_constant_s` |
+| `polar_speed(twa_deg, tws_mps)` | flat-water speed: 0 inside the no-go cone (`|TWA| < pointing_angle_deg`), else `interp(polar_ratio) × TWS`, capped at `max_speed_mps`. Symmetric port/starboard |
+| `wave_factor(sample, heading_deg)` | speed multiplier `1 − Σ drag·H·(0.5 + 0.5·head)`, where `head` is 1 in head seas and 0 in following seas, floored at `min_wave_factor`. NaN heights count as calm |
+| `target_speed(sample, heading_deg)` | `polar_speed × wave_factor × damage_factor`, or 0 when disabled |
+| `true_wind_angle(sample, heading=None)` | signed TWA: + wind on starboard, − on port |
+| `damage_probability(sample, dt_s)` | `1 − exp(−λ·dt/3600)`, with hazard per hour `λ = damage_base_per_h + damage_gust_coeff·(gusts − damage_gust_limit_mps)₊² + damage_wave_coeff·(Hs − damage_wave_limit_m)₊²` |
+| `apply_damage()` | adds `damage_per_event`, capped at 1 |
+| `damage_factor()` | `1 − damage_speed_loss·damage` |
+| `disabled` | `damage >= 1`: the vessel is lost |
+| `controls`, `control_spec(name)`, `get_control`, `set_control`, `nudge_control(name, steps)` | control access; `set_control` wraps or clips per the spec; unknown names raise `KeyError` |
+| `commanded_heading_deg` | the heading the controls steer to, or None (rudder) |
+
+### Control schemes
+
+| Mixin | Control | Turning |
+|---|---|---|
+| `HeadingControl` | `heading` (0–360°, wraps, ±5° per key, left/right) | turns the shortest way to the target at up to `max_turn_rate_dps` |
+| `RudderControl` | `rudder` (±`max_rudder_deg`, ±5° per key, `down` centres) | turn rate `max_turn_rate_dps · rudder/max_rudder · steerage`, with steerage = `speed/steerage_speed_mps`, between `min_steerage` and 1 |
+
+`wrap180(deg)` normalises an angle difference to [−180, 180).
+
+## Gotchas
+
+- A vessel inside the no-go cone has a target speed of 0 and only drifts with the current. Leeway and windage are not modelled.
+- With `RudderControl` any non-zero rudder means circles: there is no autopilot to hold a course.
+- Class attributes are `ClassVar`s. Override them in subclasses, not per instance.
+
+## Tests
+
+`tests/test_engine.py`: no-go zero, symmetry and cap of the polar; head seas slower than following seas; damage probability grows with gusts; heading control turn rate and shortest way across north; wrap/clip/reset of controls; rudder turns; the base class can't be instantiated; a custom vessel with a different pointing angle swaps in. See [[testing]].
+
+## Related
+
+[[engine.saildrone]] · [[engine.simulation]] · [[viewer.app]] · [[conventions#Directions]]

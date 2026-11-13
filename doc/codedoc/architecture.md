@@ -12,7 +12,8 @@ Back to [[index]].
 pyproject.toml          package metadata, dependencies, `sailor-map` entry point, pytest config
 src/simulator/          the Python package (import name `simulator`)
   mapbuilder/           component 1: map builder → [[mapbuilder]]
-  main.py               placeholder for the simulator entry point (empty)
+  engine/               simulator engine: environment, vessels, simulation loop → [[engine]]
+  viewer/               interactive viewer and `sailor-sim` command → [[viewer.app]]
 tests/                  pytest suite, network mocked → [[testing]]
 doc/codedoc/            these notes (Obsidian vault)
 doc/reports/            course reports
@@ -27,10 +28,11 @@ flowchart LR
     OM[(Open-Meteo APIs)] -->|cached HTTP| MB[map builder]
     GLOBE[(GLOBE land mask)] --> MB
     MB -->|one NetCDF per map| DS[(map dataset)]
-    DS --> SIM[simulator: boat, damage, checkpoints]
+    DS --> SIM[engine: vessel, damage, simulation loop]
+    SIM --> VIEW[viewer: manual control]
     DS -. planned .-> FC[forecast layer]
     DS -. planned .-> ST[storm cells]
-    SIM --> MDP[MDP abstraction + safe policy]
+    SIM -. planned .-> MDP[checkpoints, MDP abstraction + safe policy]
 ```
 
 The **map dataset** is the contract between the map builder and everything after it. Its format is documented in [[dataset-format]], and every component reads it with `load_map` ([[mapbuilder.build#load_map]]). The planned components only read the dataset, so they don't depend on Open-Meteo or the network.
@@ -46,6 +48,9 @@ The **map dataset** is the contract between the map builder and everything after
 | Fetch strategy | sample each model's native grid, then interpolate ([[mapbuilder.interp]]) | never one request per cell; the call count doesn't depend on the cell size |
 | Source definitions | a registry of `Source` objects ([[mapbuilder.sources]]) | a new data source is one new entry; the pipeline loops over `SOURCES` |
 | Frameworks | none (no ROS or Gazebo) | course scope; plain numpy, scipy and xarray |
+| Vessel interface | a vessel outputs only heading + speed through water; the engine adds the current ([[engine]]) | vessels stay swappable; current moves every vessel alike |
+| Vessel variants | control mixin + class attributes ([[engine.vessel]]) | steering (heading vs rudder) and hull/damage parameters vary independently |
+| Viewer | matplotlib `FuncAnimation`, key bindings from `ControlSpec` ([[viewer.app]]) | no extra GUI dependency; any vessel works without viewer changes |
 
 ## Dependencies
 

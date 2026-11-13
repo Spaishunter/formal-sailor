@@ -13,6 +13,7 @@ A sail drone patrols a bounded sea area, visits checkpoints inside time windows,
 ## Done
 
 - **Map builder:** [[mapbuilder]]. It produces the [[dataset-format]] for any centre, cell size, map size and date range (2025 onward).
+- **Simulator engine and viewer (first version):** [[engine]]. Vessel base class with swappable control schemes, a Saildrone demo vessel, wave losses, a damage model, grounding and map-edge checks, and an interactive viewer with keyboard control (`sailor-sim`).
 
 ## Planned
 
@@ -30,7 +31,7 @@ Cells flagged as dangerous using thresholds on `wind_speed`, `wind_gusts` or `wa
 
 ### Simulator and MDP
 
-The boat model, damage model, checkpoints and base, and the MDP abstraction (one grid cell is one state). These read the dataset through `load_map` and can reuse `GridSpec` for position ↔ cell conversion ([[mapbuilder.grid]]). `src/simulator/main.py` is the placeholder entry point.
+The boat and damage model exist ([[engine]]). Still to do: checkpoints and base (with repair), and the MDP abstraction (one grid cell is one state). A policy can drive a vessel through `Vessel.set_control` and `Simulation.step` ([[engine.simulation]]); `Environment.cell_of` maps positions to cells ([[engine.environment]]).
 
 ## Related
 

@@ -1,0 +1,18 @@
+"""Simulator engine: environment sampling, vessels, and the time-stepping loop."""
+
+from .environment import EnvSample, Environment, synthetic_map
+from .saildrone import Saildrone, SaildroneHull, SaildroneRudder
+from .simulation import Simulation, Status, TrackPoint
+from .vessel import ControlSpec, HeadingControl, RudderControl, Vessel, VesselOutput
+
+#: vessels selectable by name (``sailor-sim --vessel``)
+VESSELS: dict[str, type[Vessel]] = {
+    "saildrone": Saildrone,
+    "saildrone-rudder": SaildroneRudder,
+}
+
+__all__ = [
+    "ControlSpec", "EnvSample", "Environment", "HeadingControl", "RudderControl",
+    "Saildrone", "SaildroneHull", "SaildroneRudder", "Simulation", "Status",
+    "TrackPoint", "VESSELS", "Vessel", "VesselOutput", "synthetic_map",
+]

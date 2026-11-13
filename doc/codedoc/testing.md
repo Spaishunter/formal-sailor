@@ -43,9 +43,12 @@ The tests never call Open-Meteo. `responses` intercepts every HTTP request, and 
 | `test_interp.py` | [[mapbuilder.interp]] including the 0/360 wrap and fill reporting |
 | `test_build.py` | [[mapbuilder.build]] end to end: dataset content, cache hit on rebuild, coverage errors, empty marine data, time step, budget |
 | `test_preview_cli.py` | [[mapbuilder.preview]] and [[mapbuilder.cli]] |
+| `test_engine.py` | [[engine.environment]], [[engine.vessel]], [[engine.simulation]] on `synthetic_map` data (no build, no network) |
+| `test_viewer.py` | [[viewer.app]] key handling and [[viewer.cli]], headless under Agg |
 
 ## Writing new tests
 
 - Use `fake_api` and `build_kwargs` for anything that calls `build_map`. Keep grids small (about 10–12 cells, 1–2 days) so the suite stays fast.
 - Assert `fake_api.calls == 0` when testing errors that must happen before fetching.
 - Pick test sites whose geography is known to be stable in GLOBE (see `test_landmask.py`).
+- Engine tests don't need `build_map`: use `synthetic_map` ([[engine.environment#synthetic_map]]) and overwrite fields for uniform conditions (the `calm` helper in `test_engine.py`).

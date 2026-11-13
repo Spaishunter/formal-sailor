@@ -1,0 +1,86 @@
+"""``sailor-sim``: run the simulator on a map, interactively or headless."""
+
+from __future__ import annotations
+
+import argparse
+import sys
+from pathlib import Path
+
+from ..engine import VESSELS, Environment, Simulation, synthetic_map
+
+
+def _add_common(p: argparse.ArgumentParser) -> None:
+    p.add_argument("map", nargs="?", help="map dataset (.nc) built with sailor-map")
+    p.add_argument("--synthetic", action="store_true",
+                   help="use a small made-up map instead (no file needed)")
+    p.add_argument("--vessel", choices=sorted(VESSELS), default="saildrone")
+    p.add_argument("--x", type=float, default=0.0, help="start x, km east of the centre")
+    p.add_argument("--y", type=float, default=0.0, help="start y, km north of the centre")
+    p.add_argument("--heading", type=float, default=0.0, help="initial heading (deg)")
+    p.add_argument("--start", help="start time (ISO, UTC); default: first time step")
+    p.add_argument("--dt", type=float, default=60.0, help="time step (s), default 60")
+    p.add_argument("--seed", type=int, default=None, help="random seed for damage")
+
+
+def _make_sim(args) -> Simulation:
+    if args.synthetic:
+        ds = synthetic_map()
+    elif args.map:
+        from ..mapbuilder.build import load_map
+        ds = load_map(args.map)
+    else:
+        raise SystemExit("give a map file or --synthetic")
+    vessel = VESSELS[args.vessel](heading_deg=args.heading)
+    return Simulation(Environment(ds), vessel, start_xy=(args.x, args.y),
+                      start_time=args.start, dt_s=args.dt, seed=args.seed)
+
+
+def main(argv: list[str] | None = None) -> int:
+    ap = argparse.ArgumentParser(prog="sailor-sim", description=__doc__)
+    sub = ap.add_subparsers(dest="cmd", required=True)
+
+    v = sub.add_parser("view", help="interactive viewer with manual control")
+    _add_common(v)
+    v.add_argument("--field", choices=("wind", "waves", "current"), default="wind")
+    v.add_argument("--snapshot", type=Path,
+                   help="save one PNG after --steps steps instead of opening a window")
+    v.add_argument("--steps", type=int, default=0, help="steps to run before --snapshot")
+
+    r = sub.add_parser("run", help="headless run holding the initial heading")
+    _add_common(r)
+    r.add_argument("--hours", type=float, default=24.0)
+
+    args = ap.parse_args(argv)
+    try:
+        sim = _make_sim(args)
+    except ValueError as exc:
+        print(f"error: {exc}", file=sys.stderr)
+        return 2
+
+    if args.cmd == "run":
+        sim.run(int(args.hours * 3600 / sim.dt_s))
+        for t, msg in sim.events:
+            print(f"t+{t / 3600:6.2f} h  {msg}")
+        print(f"status {sim.status.value}; position x {sim.x_km:.1f} km, y {sim.y_km:.1f} km; "
+              f"damage {sim.vessel.damage:.2f}; "
+              f"{(sim.t_s - sim.track[0].t_s) / 3600:.2f} h simulated")
+        return 0
+
+    if args.snapshot:
+        import matplotlib
+        matplotlib.use("Agg")
+    from .app import Viewer
+
+    sim.run(args.steps)
+    viewer = Viewer(sim, field=args.field)
+    if args.snapshot:
+        args.snapshot.parent.mkdir(parents=True, exist_ok=True)
+        viewer.fig.savefig(args.snapshot, dpi=110)
+        print(f"wrote {args.snapshot}")
+        return 0
+    viewer.show()
+    return 0
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())
