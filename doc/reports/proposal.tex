@@ -66,56 +66,34 @@ Controller synthesis for MDPs against LTL specifications builds the product of t
 
 \section{Problem Statement}
 \subsection{Environment and vehicle}
-Our team's simulator~\cite{formalsailor} discretizes a square sea area off Florida's Atlantic coast into an $N \times N$ grid of square cells (for example 30$\times$30 cells of 5\,km). We centre the area at 29.0$^\circ$N, 80.25$^\circ$W, off the coast between Daytona Beach and Cape Canaveral, where the continental shelf is wide: the coast lies near 80.9$^\circ$W and the core of the Gulf Stream near 80.0--79.6$^\circ$W, about 100\,km offshore. The Gulf Stream therefore crosses only the eastern third of the area, and the base lies on the coast on its western side. (Further south, near 27$^\circ$N, the Gulf Stream runs within 20\,km of the coast and would cover most of the area.) Each cell carries a land mask and hourly 2025 wind, gusts, waves, swell, and surface currents from Open-Meteo (ECMWF IFS, M\'et\'eo-France MFWAM and SMOC)~\cite{openmeteo}; because these models are coarser than our cells, the fields are interpolated onto the grid. A Saildrone-like vehicle moves according to a speed polar, cannot sail closer than 45$^\circ$ to the wind, loses speed in waves, and drifts with the current. Its wing is trimmed by its own autopilot, so the only control is the heading. A drone that leaves the area is counted as lost.
- 
-Damage follows a hazard model. During an hour, damage events occur at rate
+Our team's simulator~\cite{formalsailor} divides a 150\,km square sea area off Florida's Atlantic coast, centred at 29.0$^\circ$N, 80.25$^\circ$W, into 30$\times$30 cells of 5\,km. Each cell has a land mask and hourly 2025 wind, gusts, waves, swell, and surface currents from Open-Meteo~\cite{openmeteo}. The Gulf Stream crosses the eastern third of the area, and the base is on the coast in the west. A Saildrone-like vehicle follows a speed polar, cannot sail closer than 45$^\circ$ to the wind, loses speed in waves, and drifts with the current. Its only control is the heading.
+
+Damage events arrive as a Poisson process~\cite{esary1973,nakagawa2007} with hourly rate
 \begin{equation}
 \lambda = \lambda_0 + \alpha_g (g - \bar g)_+^2 + \alpha_h\,(1 + \beta \sin^2 \psi)\,(h - \bar h)_+^2,
 \label{eq:hazard}
 \end{equation}
-where $g$ is the gust speed, $h$ the significant wave height, $\bar g$ and $\bar h$ the thresholds above which damage begins, and $(x)_+ = \max(x,0)$. The term $\sin^2\psi$, with $\psi$ the angle between the heading and the wave direction, is our planned extension: beam seas are most dangerous, so the drone's own actions affect the damage it sustains. Each event adds 0.25 to the damage level $d$; at $d=1$ the drone is lost. A damaged drone sails slower (its polar is scaled down with $d$). The hazard is zero in the base cell, and reaching the base cell repairs the drone ($d \leftarrow 0$).
- 
-\subsection{MDP abstraction}
-We model the mission as a finite-horizon MDP $\mathcal{M} = (S, A, P, s_0, AP, L)$ with time step $\Delta$ of 3 to 6\,h and a horizon of 14 days ($H = 14 \cdot 24 / \Delta$ steps). A state is
-\begin{equation}
-\begin{aligned}
-s &= (c, d, w, t), \quad c \in C,\ w \in W,\ t \in \{0,\dots,H\},\\
-d &\in \{0, 0.25, 0.5, 0.75, 1\},
-\end{aligned}
-\end{equation}
-where $C$ is the set of water cells and $W = \{\text{calm}, \text{building}, \text{storm}\}$ is a regional weather level. Two further states are absorbing: \emph{lost} (reached when $d=1$ or when the drone leaves the area) and \emph{home}. The actions are $A = \{\theta_1, \dots, \theta_K\} \cup \{\circlearrowleft, \mathit{dock}\}$: sail one of $K$ compass headings for one step, circle in place to wait, or, in the base cell only, dock and end the run in \emph{home} (the value of $K$, e.g., 8 or 16, is still to be decided). The initial state $s_0$ is the base cell with $d=0$, $t=0$, and the weather level at departure.
- 
-Waves both slow the drone and damage it, so motion and damage are not independent. We therefore estimate them jointly and factor only the weather out:
-\begin{equation}
-P(s' \mid s, a) = P_W(w' \mid w)\; P_{CD}(c', n \mid c, d, a, w),
-\label{eq:transition}
-\end{equation}
-where $n$ is the number of damage events during the step and $d' = \min(1,\, d + 0.25\,n)$, or $d' = 0$ if $c'$ is the base cell.
- 
-\subsection{Mission specification}
-The atomic propositions are $cp_i$ (in checkpoint $i$), $\tau_i$ (time is inside window $i$), $home$, and $lost$. The two objectives are the LTL$_f$ formulas
-\begin{equation}
+where $g$ is the gust speed, $h$ the significant wave height, $\bar g$ and $\bar h$ damage thresholds, $\psi$ the angle between heading and waves (beam seas are the most dangerous~\cite{wolfson}), and $(x)_+ = \max(x,0)$. Each event adds 0.25 to the damage level $d$ and slows the drone. At $d=1$, or when it leaves the area, the drone is lost. The base cell is safe and repairs the drone. The parameters are tentative ($\lambda_0$ is based on glider failure rates~\cite{brito2014}), and we will test the results' sensitivity to them.
+
+\subsection{MDP and mission specification}
+We abstract the simulator into a finite-horizon MDP with a time step $\Delta$ of 3 to 6\,h over 14 days. A state $s = (c, d, w, t)$ holds the water cell $c$, the damage level $d \in \{0, 0.25, \dots, 1\}$, a regional weather level $w \in \{\text{calm}, \text{building}, \text{storm}\}$, and the time $t$. There are two additional absorbing states: \emph{lost} and \emph{home}. The actions are to sail one of $K$ compass headings, to wait, or, in the base cell only, to dock. Transitions factor as $P_W(w' \mid w)\,P_{CD}(c', n \mid c, d, a, w)$, where $n$ is the number of damage events during the step. The two LTL$_f$ objectives are
+\begin{equation*}
 \begin{aligned}
 \varphi_{ret} ={} & \G \neg lost \;\wedge\; \F home,\\
 \varphi_{mis} ={} & \F\big(cp_1 \wedge \tau_1 \wedge \F(cp_2 \wedge \tau_2 \wedge \cdots \\
-& \quad \F(cp_5 \wedge \tau_5 \wedge \F home))\big).
+& \quad \F(cp_5 \wedge \tau_5 \wedge \F home))\big):
 \end{aligned}
-\label{eq:spec}
-\end{equation}
-The return objective $\varphi_{ret}$ says that the drone is never lost and ends the run docked at base. The mission objective $\varphi_{mis}$ says that it visits the five checkpoints in order, each within a window of about $\pm$24\,h (tentative), and then docks. Because \emph{lost} is absorbing, $\varphi_{mis}$ implies $\varphi_{ret}$. The mission is all-or-nothing: once a window closes without its checkpoint having been visited, $\varphi_{mis}$ can no longer be satisfied, the mission has failed, and the only remaining objective is to return. We do not require the drone to return for repair after every damage event; we expect this behavior to follow from the return constraint and will report whether it does.
- 
+\end{equation*}
+the drone must return safely, and the mission is to visit five checkpoints $cp_i$ in order within the time windows $\tau_i$ and then dock.
+
 \subsection{Problem}
-Given $\mathcal{M}$, the two formulas, and a threshold $p$ (we use $p = 0.95$):
-\begin{enumerate}
-\item \emph{Feasibility.} Compute the maximum return probability $V_{ret}(s_0) = \max_\pi \Pr^\pi_{s_0}(\varphi_{ret})$. If $V_{ret}(s_0) < p$, report that no controller can guarantee return with probability $p$, output $V_{ret}(s_0)$, and stop.
-\item \emph{Synthesis.} Otherwise compute a policy solving
+For a threshold $p = 0.95$, we first check feasibility: if $V_{ret}(s_0) = \max_\pi \Pr^\pi_{s_0}(\varphi_{ret}) < p$, we report $V_{ret}(s_0)$ and stop. Otherwise we compute a policy that solves
 \begin{equation}
-\max_{\pi}\ \Pr^{\pi}_{s_0}(\varphi_{mis}) \quad \text{subject to} \quad \Pr^{\pi}_{s_0}(\varphi_{ret}) \ge p.
+\max_{\pi}\ \Pr^{\pi}_{s_0}(\varphi_{mis}) \quad \text{subject to} \quad \Pr^{\pi}_{s_0}(\varphi_{ret}) \ge p,
 \label{eq:cmdp}
 \end{equation}
-\item \emph{Monitoring.} During execution, report the best achievable return probability $V_{ret}(s_t)$ from the current state, and state explicitly when it has fallen below $p$ or to zero.
-\end{enumerate}
- 
+and during execution we monitor $V_{ret}(s_t)$ and report when it falls below $p$.
+
 \section{Proposed Approach}
 \subsection{Building the MDP from data}
 \emph{Weather chain.} We label each hour of the training months with a regional level by thresholding the region-wide maximum gust and wave height, then estimate $P_W$ by counting level-to-level transitions at lag $\Delta$. Per-cell conditions at each level are the empirical distributions of that cell's gusts, waves, and currents over hours with that level.
