@@ -4,7 +4,29 @@ This file provides guidance to Claude Code (claude.ai/code) when working with co
 
 ## Project
 
-Sailing-drone simulator for a university course (Formal Methods in Robotics & AI), built by a team of three. Component 1, the **map builder** (`src/simulator/mapbuilder/`), is done. It writes one NetCDF dataset per map: grid, land mask, and hourly wind, weather, waves, swell and currents from Open-Meteo. Planned next: a forecast layer, storm cells, the boat and damage model, checkpoints, and an MDP with a provably safe policy. Keep the dataset format and module layout open for these, and avoid heavyweight frameworks (no ROS or Gazebo).
+Sailing-drone simulator for a university course (Formal Methods in Robotics & AI), built by a team of three. Component 1, the **map builder** (`src/simulator/mapbuilder/`), is done. Planned next: a forecast layer, storm cells, the boat and damage model, checkpoints, and an MDP with a provably safe policy. Avoid heavyweight frameworks (no ROS or Gazebo).
+
+## Use the code documentation first
+
+`doc/codedoc/` is an Obsidian vault documenting the code. Read the relevant notes **before** reading or changing source files. They are shorter than the code and record decisions and API facts that the code alone doesn't explain.
+
+- `doc/codedoc/index.md`: entry point listing every note.
+- Module notes are named after the import path below `simulator`: `src/simulator/mapbuilder/fetch.py` → `doc/codedoc/mapbuilder.fetch.md`. Each has Purpose, Public API, How it works, Gotchas, Tests and Related sections.
+- Topic notes:
+  - `architecture.md`: layout and design decisions.
+  - `conventions.md`: array order, direction conventions, units, UTC.
+  - `dataset-format.md`: the map file, which is the contract between components.
+  - `open-meteo.md`: API facts verified against the live service.
+  - `testing.md`: the fake API and fixtures.
+  - `roadmap.md`: planned components and their hooks.
+- Follow `[[note]]` / `[[note#Heading]]` links to related notes. A link `[[x]]` is the file `doc/codedoc/x.md`.
+
+**Keep the docs in sync, in the same commit as the code change:**
+- Changed a public function, parameter, default or behaviour? Update its module note.
+- Changed the dataset layout? Update `dataset-format.md` and bump `FORMAT_VERSION` in `build.py`.
+- New module? Add `doc/codedoc/<subpackage>.<module>.md` with the same sections and `source:` frontmatter, and link it from `index.md` and the component note (e.g. `mapbuilder.md`).
+- Link with `[[note]]` or `[[note#Heading]]`, and make sure the target note and heading exist. Don't use `[[note|alias]]` inside Markdown tables.
+- `README.md` is the general repo guide. Keep module-level detail in `doc/codedoc/`, not in the README.
 
 ## Commands
 
@@ -17,33 +39,18 @@ sailor-map preview data/maps/<map>.nc --index 0
 sailor-map animate data/maps/<map>.nc --every 3
 ```
 
-`data/` is gitignored. It holds the built maps (`data/maps/`) and the permanent HTTP cache (`data/cache/open_meteo.sqlite`).
+`data/` is gitignored. It holds the built maps (`data/maps/`) and the permanent HTTP cache (`data/cache/open_meteo.sqlite`). A real build makes real API calls against rate-limited free quotas. Use `--dry-run` first, and prefer small maps when you only need to verify something.
 
-## Architecture (map builder)
+## Rules that are easy to break
 
-`build_map` in `build.py` runs this pipeline:
+These are summarised from the docs. The details and the reasons are in the linked notes.
 
-1. `check_dates` fails on dates outside a source's coverage before any network call.
-2. `GridSpec` (`grid.py`) is an AEQD projection centred on the map, so cells are exactly square in km. Arrays are indexed `[time, y, x]`, with row 0 the southernmost and column 0 the westernmost.
-3. `land_fraction` (`landmask.py`) samples the GLOBE 1 km mask on a sub-grid per cell. A cell is land if its fraction is above the threshold (default 0.5).
-4. `fetch.plan_source` builds, for each `Source` in `sources.py`, a lattice on that model's **native** grid: ECMWF IFS O1280 reduced Gaussian, or Météo-France 1/12° with nodes at (k+0.5)/12. It batches 100 locations per request and prints the plan before fetching.
-5. `fetch.fetch_source` makes requests through a `requests-cache` session that never expires, with urllib3 retries and a `RateLimiter` that budgets Open-Meteo's weighted calls.
-6. `interp.Interpolator` interpolates on a Delaunay triangulation of the returned nodes in projected km. Directions are interpolated as magnitude-weighted vector components, and the weather code by nearest node. `fill_nearest` then fills remaining water-cell gaps and reports every fill.
-7. `_assemble` writes the dataset with CF-style attributes. Metadata such as `build_params`, `sources` and `fill_report` is stored as JSON-string attributes.
-
-Adding a data source (e.g. the forecast layer) means adding a `Source` to `sources.py`. The pipeline iterates over `SOURCES`.
-
-## Open-Meteo facts verified against the live API (do not "fix" these from memory)
-
-- Use `cell_selection=nearest` for every source. The defaults (`land` for the archive, `sea` for the marine API) relocate points and create duplicate nodes.
-- The marine API returns HTTP 200 with all-null values for dates outside coverage. Coverage is therefore checked locally (`Source.available_from`), and an all-null variable raises `CoverageError`.
-- `wind_speed_unit=ms` also sets the unit of `ocean_current_velocity`.
-- MFWAM is natively 3-hourly. The API returns it already interpolated to hourly.
-- Free limits are 600/min, 5,000/h and 10,000/day weighted calls, with weight = locations × max(1, days/14) × max(1, vars/10). `DEFAULT_BUDGET` uses half of each limit.
-- Data must carry the CC BY 4.0 attribution (`sources.ATTRIBUTION`).
-
-## Testing conventions
-
-`tests/conftest.py` provides the `fake_api` fixture, a `responses`-based fake for both endpoints. Marine values are null on GLOBE land points, and the fake's `value` function can be overridden. Pass `today=TODAY` (via `build_kwargs`) so date checks stay deterministic. Don't add tests that hit the real network.
-
-Directions follow two conventions: wind, waves and swell give the direction they come **from**; currents give the direction they flow **to**. `u`/`v` are geographic east/north components of the motion.
+- Arrays are `[time, y, x]`, with row 0 the south and column 0 the west. Wind, waves and swell directions say where they come **from**; currents say where they flow **to**. Never interpolate raw angles. → `conventions.md`
+- Open-Meteo behaviour was probed on the live API. Don't "fix" it from memory. → `open-meteo.md`
+  - Use `cell_selection=nearest` for every source.
+  - The marine API returns 200 with all-null data for out-of-coverage dates, so coverage is checked locally.
+  - `wind_speed_unit=ms` also sets the unit of currents.
+- Never fill data silently. Fills go through `fill_nearest` and are recorded in `*_filled` and `fill_report`. → `mapbuilder.interp.md`
+- New data sources are entries in `SOURCES` (`sources.py`). The pipeline loops over them. → `mapbuilder.sources.md`
+- Tests must not hit the network. Use the `fake_api` and `build_kwargs` fixtures, and pass `today=TODAY`. → `testing.md`
+- Open-Meteo data is CC BY 4.0, and the attribution must stay in datasets and figures.
