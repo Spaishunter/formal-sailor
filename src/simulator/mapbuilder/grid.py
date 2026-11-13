@@ -36,12 +36,14 @@ class GridSpec:
             raise ValueError(f"map size N must be >= 1, got {self.size}")
 
     # --- projection -------------------------------------------------------
+    @property
+    def proj4(self) -> str:
+        return (f"+proj=aeqd +lat_0={self.lat0} +lon_0={self.lon0} "
+                "+datum=WGS84 +units=m +no_defs")
+
     @cached_property
     def crs(self) -> CRS:
-        return CRS.from_proj4(
-            f"+proj=aeqd +lat_0={self.lat0} +lon_0={self.lon0} "
-            "+datum=WGS84 +units=m +no_defs"
-        )
+        return CRS.from_proj4(self.proj4)
 
     @cached_property
     def _to_xy(self) -> Transformer:
@@ -110,7 +112,7 @@ class GridSpec:
     def as_attrs(self) -> dict:
         return {
             "grid_projection": "azimuthal equidistant (AEQD), WGS84",
-            "grid_crs_proj4": self.crs.to_proj4(),
+            "grid_crs_proj4": self.proj4,
             "grid_crs_wkt": self.crs.to_wkt(),
             "grid_centre_lat": self.lat0,
             "grid_centre_lon": self.lon0,
