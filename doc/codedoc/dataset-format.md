@@ -4,13 +4,15 @@ tags: [codedoc, reference, dataset]
 
 # Map dataset format
 
-Back to [[index]]. Produced by [[mapbuilder.build#build_map]] and read with [[mapbuilder.build#load_map]]. Format version **1** (`FORMAT_VERSION`).
+Back to [[index]]. Produced by [[mapbuilder.build#build_map]] and read with [[mapbuilder.build#load_map]]. Format version **2** (`FORMAT_VERSION`).
+
+Version history: **2** added the global `provider` attribute. Maps from the Copernicus provider ([[mapbuilder.copernicus]]) have no `weather_code`, and their attribution and licence differ. **1** is the original Open-Meteo layout; version 1 files have no `provider` attribute, so treat them as `open-meteo`.
 
 This is the contract between the map builder and every later component ([[architecture#Data flow between components]]). Change it deliberately: bump `FORMAT_VERSION` and update this note.
 
 ## File
 
-One NetCDF4 file per map, written with h5netcdf, with float variables compressed (zlib). The default name is `data/maps/map_{lat:+.2f}_{lon:+.2f}_{cell}km_N{size}_{start}-{end}_{step}h.nc`. A 30 × 30, 14-day, hourly map is about 14 MB.
+One NetCDF4 file per map, written with h5netcdf, with float variables compressed (zlib). The default name is `data/maps/map_{lat:+.2f}_{lon:+.2f}_{cell}km_N{size}_{start}-{end}_{step}h.nc`, with `_copernicus` before `.nc` for Copernicus maps. A 30 × 30, 14-day, hourly map is about 14 MB.
 
 ```python
 from simulator.mapbuilder.build import load_map
@@ -52,7 +54,9 @@ Source: `ecmwf_ifs`. These are defined on **every** cell, land included.
 | `wind_gusts` | m s-1 | gusts at 10 m |
 | `pressure_msl` | hPa | mean sea-level pressure |
 | `precipitation` | mm | total over the preceding step (the first step covers only 1 h when `step_hours > 1`) |
-| `weather_code` | 1 | WMO weather interpretation code, taken from the nearest node (0 = clear … 95–99 = thunderstorm) |
+| `weather_code` | 1 | WMO weather interpretation code, taken from the nearest node (0 = clear … 95–99 = thunderstorm). **Open-Meteo maps only**: ERA5 has no such variable, so Copernicus maps omit it |
+
+With the Copernicus provider the weather comes from ERA5 (0.25°): `source_model` is `era5`, and `wind_gusts` is the maximum over the preceding hour ([[mapbuilder.copernicus#Sources]]).
 
 ## Waves, swell, currents
 
@@ -92,7 +96,8 @@ Sources: `meteofrance_wave`, `meteofrance_currents`. Values are **NaN on land ce
 
 | Attribute | Content |
 |---|---|
-| `title`, `format_version`, `Conventions` | `formal-sailor map`, `1`, `CF-1.10` |
+| `title`, `format_version`, `Conventions` | `formal-sailor map`, `2`, `CF-1.10` |
+| `provider` | `open-meteo` or `copernicus` ([[mapbuilder.build#build_map]]) |
 | `build_params` | JSON: start, end, lat, lon, cell_km, size, step_hours, land_threshold |
 | `time_step_hours` | int |
 | `built_at` | UTC ISO time the dataset was assembled |
@@ -100,7 +105,7 @@ Sources: `meteofrance_wave`, `meteofrance_currents`. Values are **NaN on land ce
 | `fill_report` | JSON per variable: `cells`, `cell_steps`, `unfillable_cell_steps` |
 | `land_mask_source` | GLOBE via global-land-mask |
 | `uv_convention` | u/v are geographic east/north components of the motion |
-| `attribution`, `license` | Open-Meteo, CC BY 4.0 ([[open-meteo#Attribution]]) |
+| `attribution`, `license` | Open-Meteo, CC BY 4.0 ([[open-meteo#Attribution]]); for Copernicus maps the C3S/ERA5 and Copernicus Marine credits and licences ([[mapbuilder.copernicus#Functions]]) |
 | `grid_projection`, `grid_crs_proj4`, `grid_crs_wkt` | projection |
 | `grid_centre_lat`, `grid_centre_lon`, `grid_cell_km`, `grid_size`, `grid_extent_km`, `grid_index_convention` | grid geometry ([[mapbuilder.grid#GridSpec]]) |
 

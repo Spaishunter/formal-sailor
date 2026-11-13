@@ -43,6 +43,7 @@ The tests never call Open-Meteo. `responses` intercepts every HTTP request, and 
 | `test_interp.py` | [[mapbuilder.interp]] including the 0/360 wrap and fill reporting |
 | `test_build.py` | [[mapbuilder.build]] end to end: dataset content, cache hit on rebuild, coverage errors, empty marine data, time step, budget |
 | `test_preview_cli.py` | [[mapbuilder.preview]] and [[mapbuilder.cli]] |
+| `test_copernicus.py` | [[mapbuilder.copernicus]] with fake CDS and Copernicus Marine clients (no network): values, units, caching, zip merge, month split, coverage errors |
 | `test_engine.py` | [[engine.environment]], [[engine.vessel]], [[engine.simulation]] on `synthetic_map` data (no build, no network) |
 | `test_viewer.py` | [[viewer.app]] key handling and [[viewer.cli]], headless under Agg |
 

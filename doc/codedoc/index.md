@@ -34,6 +34,7 @@ Each module of `src/simulator/mapbuilder/` has a note named after its import pat
 - [[mapbuilder.build]]: `build_map` / `load_map`, the pipeline that ties it all together
 - [[mapbuilder.preview]]: PNG preview and GIF/MP4 animation
 - [[mapbuilder.cli]]: the `sailor-map` command
+- [[mapbuilder.copernicus]]: bulk provider, ERA5 (CDS) and Copernicus Marine box downloads for large maps
 
 ## Engine and viewer modules
 

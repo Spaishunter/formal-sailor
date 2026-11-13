@@ -81,6 +81,24 @@ ds.wind_speed.isel(time=0)      # xarray DataArray [y, x]
 Every field in the output file is described in
 [dataset-format](doc/codedoc/dataset-format.md).
 
+### Large maps: Copernicus bulk download
+
+Open-Meteo charges per location, so maps of thousands of km exceed its free
+quota. `--provider copernicus` instead downloads whole boxes: ERA5 for weather
+(0.25°) and Copernicus Marine for waves and currents (the same models
+Open-Meteo serves). It needs the optional packages and two free accounts:
+
+```bash
+uv pip install -e ".[copernicus]"
+copernicusmarine login                      # Copernicus Marine account
+# CDS account: accept the ERA5 licence, then put url + key into ~/.cdsapirc
+sailor-map build --start 2025-03-01 --end 2025-03-14 --lat 18.40 --lon -64.57 \
+    --cell-km 20 --size 100 --provider copernicus     # 2000 x 2000 km, 3 downloads
+```
+
+Copernicus maps have no `weather_code` and carry the Copernicus attribution.
+Details: [mapbuilder.copernicus](doc/codedoc/mapbuilder.copernicus.md).
+
 ## Quick start: sail a drone
 
 ```bash

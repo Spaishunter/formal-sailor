@@ -1,4 +1,4 @@
-"""Build one self-contained map dataset (NetCDF) from Open-Meteo data."""
+"""Build one self-contained map dataset (NetCDF) from Open-Meteo or Copernicus data."""
 
 from __future__ import annotations
 
@@ -12,6 +12,7 @@ import numpy as np
 import requests
 import xarray as xr
 
+from . import copernicus as C
 from . import fetch as F
 from .grid import GridSpec
 from .interp import Interpolator, direction_to_uv, fill_nearest
@@ -19,7 +20,12 @@ from .landmask import DEFAULT_LAND_THRESHOLD, MASK_SOURCE, land_fraction, land_m
 from .sources import ATTRIBUTION, SOURCES, Source
 
 DEFAULT_DATA_DIR = Path("data")
-FORMAT_VERSION = "1"
+FORMAT_VERSION = "2"
+#: provider name -> its sources
+PROVIDERS: dict[str, tuple[Source, ...]] = {
+    "open-meteo": SOURCES,
+    "copernicus": C.COPERNICUS_SOURCES,
+}
 
 
 class CoverageError(ValueError):
@@ -57,7 +63,8 @@ def _as_date(d) -> date:
     return date.fromisoformat(str(d))
 
 
-def check_dates(start: date, end: date, today: date | None = None) -> None:
+def check_dates(start: date, end: date, today: date | None = None,
+                sources: tuple[Source, ...] = SOURCES) -> None:
     """Fail before any network call if a source does not cover [start, end]."""
     today = today or datetime.now(timezone.utc).date()
     if end < start:
@@ -68,8 +75,15 @@ def check_dates(start: date, end: date, today: date | None = None) -> None:
             f"only, so the last allowed end date is {today - timedelta(days=1)} (UTC)"
         )
     problems = []
-    for s in SOURCES:
-        if start < s.available_from:
+    for s in sources:
+        if end > today - timedelta(days=s.lag_days):
+            names = ", ".join(v.name for v in s.variables)
+            problems.append(
+                f"  {s.key} ({names}) from model '{s.model}' is available "
+                f"{s.coverage_text()}, i.e. up to {today - timedelta(days=s.lag_days)}; "
+                f"requested end {end}"
+            )
+        elif start < s.available_from:
             names = ", ".join(v.name for v in s.variables)
             problems.append(
                 f"  {s.key} ({names}) from model '{s.model}' is available "
@@ -79,17 +93,21 @@ def check_dates(start: date, end: date, today: date | None = None) -> None:
         raise CoverageError("requested dates are outside the data coverage:\n" + "\n".join(problems))
 
 
-def _summary(params: BuildParams, grid: GridSpec, plans: list[F.SourcePlan],
-             budget: dict) -> list[str]:
+def _header(params: BuildParams, grid: GridSpec) -> list[str]:
     lat_min, lat_max, lon_min, lon_max = grid.bbox
     n_days = (params.end - params.start).days + 1
-    lines = [
+    return [
         "Map build plan",
         f"  grid: {grid.size} x {grid.size} cells of {grid.cell_km:g} km = "
         f"{grid.extent_km:g} x {grid.extent_km:g} km, centre ({grid.lat0}, {grid.lon0})",
         f"  extent: lat {lat_min:.3f} .. {lat_max:.3f}, lon {lon_min:.3f} .. {lon_max:.3f}",
         f"  time: {params.start} .. {params.end} ({n_days} days), step {params.step_hours} h",
     ]
+
+
+def _summary(params: BuildParams, grid: GridSpec, plans: list[F.SourcePlan],
+             budget: dict) -> list[str]:
+    lines = _header(params, grid)
     finer = []
     for p in plans:
         s = p.source
@@ -168,34 +186,86 @@ def build_map(start, end, lat: float, lon: float, cell_km: float, size: int,
               batch_size: int = F.DEFAULT_BATCH_SIZE, budget: dict | None = None,
               session: requests.Session | None = None, dry_run: bool = False,
               log: Callable[[str], None] = print, today: date | None = None,
+              provider: str = "open-meteo", cds_client=None,
+              cmems_subset: Callable | None = None,
               ) -> xr.Dataset | None:
     """Build (and save) the map dataset. Same parameters as ``sailor-map build``.
 
+    ``provider`` is ``"open-meteo"`` (point API, rate-limited) or ``"copernicus"``
+    (bulk boxes from ERA5 and Copernicus Marine; ``cds_client`` and
+    ``cmems_subset`` can be injected for tests).
     Returns the dataset, or None for ``dry_run`` (plan printed, nothing fetched).
     """
+    if provider not in PROVIDERS:
+        raise ValueError(f"unknown provider {provider!r}; choose from {sorted(PROVIDERS)}")
+    sources = PROVIDERS[provider]
     params = BuildParams(_as_date(start), _as_date(end), float(lat), float(lon),
                          float(cell_km), int(size), int(step_hours), float(land_threshold))
     if params.step_hours < 1:
         raise ValueError("time step must be >= 1 hour")
-    check_dates(params.start, params.end, today)
-    budget = dict(F.DEFAULT_BUDGET if budget is None else budget)
+    check_dates(params.start, params.end, today, sources)
     data_dir = Path(data_dir)
     grid = GridSpec(params.lat, params.lon, params.cell_km, params.size)
 
-    if session is None:
-        session = F.make_session(cache_path or data_dir / "cache" / "open_meteo.sqlite")
-    plans = [F.plan_source(s, grid, params.start, params.end, batch_size) for s in SOURCES]
-    for p in plans:
-        F.mark_cached(p, session)
-    for line in _summary(params, grid, plans, budget):
-        log(line)
-    total_w = sum(p.uncached_weight for p in plans)
-    if total_w > budget["day"]:
-        raise F.BudgetExceeded(
-            f"this map needs {total_w:.0f} weighted calls, more than the daily budget of "
-            f"{budget['day']:.0f}. Use fewer cells, larger cells or a shorter date range, "
-            "or split the date range across days (the cache keeps finished parts)."
-        )
+    # --- plan ----------------------------------------------------------------
+    # Each item yields (source, raw field, metadata) when called.
+    fetchers: list[Callable[[], tuple[Source, F.RawField, dict]]] = []
+    if provider == "open-meteo":
+        budget = dict(F.DEFAULT_BUDGET if budget is None else budget)
+        if session is None:
+            session = F.make_session(cache_path or data_dir / "cache" / "open_meteo.sqlite")
+        plans = [F.plan_source(s, grid, params.start, params.end, batch_size) for s in sources]
+        for p in plans:
+            F.mark_cached(p, session)
+        for line in _summary(params, grid, plans, budget):
+            log(line)
+        total_w = sum(p.uncached_weight for p in plans)
+        if total_w > budget["day"]:
+            raise F.BudgetExceeded(
+                f"this map needs {total_w:.0f} weighted calls, more than the daily budget of "
+                f"{budget['day']:.0f}. Use fewer cells, larger cells or a shorter date range, "
+                "split the date range across days (the cache keeps finished parts), "
+                "or use --provider copernicus for bulk downloads."
+            )
+        limiter = F.RateLimiter(budget)
+
+        def om_fetcher(p: F.SourcePlan):
+            def run():
+                raw = F.fetch_source(p, session, limiter, log)
+                s = p.source
+                return s, raw, {
+                    "endpoint": s.endpoint, "model": s.model, "description": s.description,
+                    "native_resolution_km": s.resolution_km,
+                    "available_from": s.available_from.isoformat(),
+                    "lattice_nodes_requested": int(len(p.lat)),
+                    "native_nodes_used": int(len(raw.lat)),
+                    "requests": p.n_requests, "weighted_calls": round(p.weight, 1),
+                    "raw_fetched_at": F.summarize_stamps(raw.fetched_at), "notes": s.notes,
+                }
+            return run
+
+        fetchers = [om_fetcher(p) for p in plans]
+    else:
+        cache_dir = Path(cache_path) if cache_path else data_dir / "cache" / "copernicus"
+        downloads = C.plan_downloads(grid, params.start, params.end, cache_dir)
+        for line in _header(params, grid) + C.summary(downloads):
+            log(line)
+        finer = [s for s in sources if grid.cell_km < s.resolution_km]
+        if finer:
+            log(f"  WARNING: cells ({grid.cell_km:g} km) are finer than the source data ("
+                + ", ".join(f"{s.key} ~{s.resolution_km:g} km" for s in finer)
+                + "): the fields are smoother than reality at cell scale.")
+
+        def cop_fetcher(s: Source):
+            def run():
+                mine = [d for d in downloads if d.source is s]
+                paths = [C.download(d, cds_client=cds_client, cmems_subset=cmems_subset, log=log)
+                         for d in mine]
+                raw = C.to_raw(s, paths, params.start, params.end)
+                return s, raw, C.source_meta(s, mine, raw)
+            return run
+
+        fetchers = [cop_fetcher(s) for s in sources]
     if dry_run:
         return None
 
@@ -207,15 +277,13 @@ def build_map(start, end, lat: float, lon: float, cell_km: float, size: int,
     cell_xy = np.c_[xx.ravel(), yy.ravel()]
 
     # --- fetch + interpolate --------------------------------------------------
-    limiter = F.RateLimiter(budget)
     fields: dict[str, np.ndarray] = {}
     fill_masks: dict[str, np.ndarray] = {}
     fill_report: dict[str, dict] = {}
     source_meta: dict[str, dict] = {}
     times = None
-    for p in plans:
-        s: Source = p.source
-        raw = F.fetch_source(p, session, limiter, log)
+    for fetch in fetchers:
+        s, raw, meta = fetch()
         _check_not_empty(raw, s)
         t, vals = _resample_time(raw, params.step_hours)
         if times is None:
@@ -237,19 +305,19 @@ def build_map(start, end, lat: float, lon: float, cell_km: float, size: int,
                     "(no valid data anywhere on the map at those times)")
             fields[v.name] = a
         fill_masks[s.key] = group_mask
-        source_meta[s.key] = {
-            "endpoint": s.endpoint, "model": s.model, "description": s.description,
-            "native_resolution_km": s.resolution_km, "available_from": s.available_from.isoformat(),
-            "lattice_nodes_requested": int(len(p.lat)), "native_nodes_used": int(len(raw.lat)),
-            "requests": p.n_requests, "weighted_calls": round(p.weight, 1),
-            "raw_fetched_at": F.summarize_stamps(raw.fetched_at), "notes": s.notes,
-        }
+        source_meta[s.key] = meta
         worst = max(fill_report[v.name]["cells"] for v in s.variables)
         log(f"  {s.key}: interpolated from {len(raw.lat)} native nodes; "
             f"filled {worst} cells from nearest valid neighbour")
 
-    ds = _assemble(params, grid, times, frac, land, fields, fill_masks, fill_report, source_meta)
-    out = Path(out) if out else data_dir / "maps" / params.default_filename()
+    ds = _assemble(params, grid, times, frac, land, fields, fill_masks, fill_report,
+                   source_meta, provider)
+    if not out:
+        name = params.default_filename()
+        if provider != "open-meteo":
+            name = name.replace(".nc", f"_{provider}.nc")
+        out = data_dir / "maps" / name
+    out = Path(out)
     save_map(ds, out)
     log(f"Saved {out}")
     return ds
@@ -265,8 +333,14 @@ def _check_not_empty(raw: F.RawField, s: Source) -> None:
             )
 
 
-def _assemble(params, grid, times, frac, land, fields, fill_masks, fill_report, source_meta) -> xr.Dataset:
-    from .sources import variable
+def _assemble(params, grid, times, frac, land, fields, fill_masks, fill_report, source_meta,
+              provider: str = "open-meteo") -> xr.Dataset:
+    from .sources import variable as _variable
+
+    sources = PROVIDERS[provider]
+
+    def variable(name: str):
+        return _variable(name, sources)
 
     lat2d, lon2d = grid.centres_latlon
     dims = ("time", "y", "x")
@@ -300,7 +374,7 @@ def _assemble(params, grid, times, frac, land, fields, fill_masks, fill_report, 
             assert v.magnitude is not None and v.convention is not None
             stem = name.split("_")[0]
             u, w = direction_to_uv(fields[v.magnitude], a, v.convention)
-            unit = _source_units(v.magnitude)
+            unit = variable(v.magnitude)[1].units
             data_vars[f"{stem}_u"] = (dims, u.astype(dtype), {
                 "units": unit, "long_name": f"eastward {stem} velocity",
                 "derived_from": f"{v.magnitude}, {name}"})
@@ -329,16 +403,12 @@ def _assemble(params, grid, times, frac, land, fields, fill_masks, fill_report, 
         "fill_report": json.dumps(fill_report),
         "land_mask_source": MASK_SOURCE,
         "uv_convention": "u/v are geographic east/north components of the motion",
-        "attribution": ATTRIBUTION,
-        "license": "CC BY 4.0 (Open-Meteo data)",
+        "provider": provider,
+        "attribution": ATTRIBUTION if provider == "open-meteo" else C.ATTRIBUTION,
+        "license": "CC BY 4.0 (Open-Meteo data)" if provider == "open-meteo" else C.LICENSE,
         **grid.as_attrs(),
     }
     return xr.Dataset(data_vars, coords, attrs)
-
-
-def _source_units(name: str) -> str:
-    from .sources import variable
-    return variable(name)[1].units
 
 
 def save_map(ds: xr.Dataset, path: str | Path) -> Path:

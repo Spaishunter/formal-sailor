@@ -13,7 +13,7 @@ The `sailor-map` console command, declared in `pyproject.toml` as `simulator.map
 
 ## Public API
 
-`main(argv=None) -> int` returns exit code `0`. It prints `error: …` to stderr and returns `2` on `CoverageError`, `BudgetExceeded`, `OpenMeteoError`, `ValueError` or `IndexError`.
+`main(argv=None) -> int` returns exit code `0`. It prints `error: …` to stderr and returns `2` on `CoverageError`, `BudgetExceeded`, `OpenMeteoError`, `CopernicusError`, `ValueError` or `IndexError`.
 
 ### sailor-map build
 
@@ -26,7 +26,8 @@ The `sailor-map` console command, declared in `pyproject.toml` as `simulator.map
 | `--step-hours` | 1 | time step |
 | `--out` | `data/maps/<auto>.nc` | output path |
 | `--data-dir` | `data` | root for maps and cache |
-| `--cache` | `<data-dir>/cache/open_meteo.sqlite` | HTTP cache file |
+| `--cache` | `<data-dir>/cache/open_meteo.sqlite` or `<data-dir>/cache/copernicus` | HTTP cache file (open-meteo) or download folder (copernicus) |
+| `--provider` | `open-meteo` | `open-meteo` (point API, call budget) or `copernicus` (bulk ERA5 + Copernicus Marine; setup in [[mapbuilder.copernicus#Setup (once per machine)]]) |
 | `--land-threshold` | 0.5 | mixed-cell rule ([[mapbuilder.landmask]]) |
 | `--batch-size` | 100 | locations per request |
 | `--dry-run` | off | print the plan only |
@@ -43,6 +44,7 @@ The `sailor-map` console command, declared in `pyproject.toml` as `simulator.map
 
 ```bash
 sailor-map build --start 2025-03-01 --end 2025-03-14 --lat 26.5 --lon -91.0 --cell-km 5 --size 30 --dry-run
+sailor-map build --start 2025-03-01 --end 2025-03-14 --lat 18.40 --lon -64.57 --cell-km 20 --size 100 --provider copernicus
 sailor-map preview data/maps/<map>.nc --time 2025-03-04T12:00
 sailor-map animate data/maps/<map>.nc --every 3
 ```

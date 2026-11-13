@@ -25,7 +25,8 @@ data/                   gitignored: built maps (data/maps/) and the HTTP cache (
 
 ```mermaid
 flowchart LR
-    OM[(Open-Meteo APIs)] -->|cached HTTP| MB[map builder]
+    OM[(Open-Meteo APIs)] -->|cached HTTP, point batches| MB[map builder]
+    COP[(ERA5 CDS + Copernicus Marine)] -->|bulk box files, cached| MB
     GLOBE[(GLOBE land mask)] --> MB
     MB -->|one NetCDF per map| DS[(map dataset)]
     DS --> SIM[engine: vessel, damage, simulation loop]
@@ -46,6 +47,7 @@ The **map dataset** is the contract between the map builder and everything after
 | Land mask | GLOBE 1 km via `global-land-mask`, sub-sampled per cell ([[mapbuilder.landmask]]) | small dependency, resolves small islands; the data is static |
 | HTTP client | `requests` + `requests-cache` + urllib3 `Retry`, JSON responses ([[mapbuilder.fetch]]) | readable cache, simple mocking in tests, retries on 429 with `Retry-After` |
 | Fetch strategy | sample each model's native grid, then interpolate ([[mapbuilder.interp]]) | never one request per cell; the call count doesn't depend on the cell size |
+| Large maps | second provider downloading bounding boxes from ERA5 and Copernicus Marine ([[mapbuilder.copernicus]]) | Open-Meteo's per-point quota makes maps of thousands of km impractical; both providers produce the same `RawField`, so the rest of the pipeline is shared |
 | Source definitions | a registry of `Source` objects ([[mapbuilder.sources]]) | a new data source is one new entry; the pipeline loops over `SOURCES` |
 | Frameworks | none (no ROS or Gazebo) | course scope; plain numpy, scipy and xarray |
 | Vessel interface | a vessel outputs only heading + speed through water; the engine adds the current ([[engine]]) | vessels stay swappable; current moves every vessel alike |
@@ -54,4 +56,4 @@ The **map dataset** is the contract between the map builder and everything after
 
 ## Dependencies
 
-Runtime: numpy, scipy, xarray, h5netcdf, h5py, pyproj, requests, requests-cache, global-land-mask (pinned to 1.0.0), matplotlib. Dev: pytest, responses. All are declared in `pyproject.toml`.
+Runtime: numpy, scipy, xarray, h5netcdf, h5py, pyproj, requests, requests-cache, global-land-mask (pinned to 1.0.0), matplotlib. Dev: pytest, responses. Optional `copernicus` extra: copernicusmarine, cdsapi ([[mapbuilder.copernicus]]). All are declared in `pyproject.toml`.
