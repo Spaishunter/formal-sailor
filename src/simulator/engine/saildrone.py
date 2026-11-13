@@ -9,7 +9,21 @@ from __future__ import annotations
 
 from typing import ClassVar
 
-from .vessel import HeadingControl, RudderControl, Vessel
+from .environment import EnvSample
+from .vessel import ControlButton, HeadingControl, RudderControl, Vessel
+
+
+def _tack(v: Vessel, s: EnvSample) -> None:
+    """Mirror the heading across the wind: same angle to the wind, other side."""
+    v.set_control("heading", 2.0 * s.wind_from_deg - v.heading_deg)
+
+
+def _compass(deg: float):
+    return lambda v, s: v.set_control("heading", deg)
+
+
+def _rudder(deg: float):
+    return lambda v, s: v.set_control("rudder", deg)
 
 
 class SaildroneHull(Vessel):
@@ -39,8 +53,26 @@ class Saildrone(HeadingControl, SaildroneHull):
 
     name: ClassVar[str] = "Saildrone (heading autopilot)"
 
+    @property
+    def buttons(self) -> tuple[ControlButton, ...]:
+        return super().buttons + (
+            ControlButton("tack", _tack, key="t"),
+            ControlButton("N", _compass(0.0)),
+            ControlButton("E", _compass(90.0)),
+            ControlButton("S", _compass(180.0)),
+            ControlButton("W", _compass(270.0)),
+        )
+
 
 class SaildroneRudder(RudderControl, SaildroneHull):
     """Same hull, steered directly with the rudder."""
 
     name: ClassVar[str] = "Saildrone (manual rudder)"
+
+    @property
+    def buttons(self) -> tuple[ControlButton, ...]:
+        r = self.max_rudder_deg
+        return super().buttons + (
+            ControlButton("hard port", _rudder(-r)),
+            ControlButton("hard stbd", _rudder(r)),
+        )

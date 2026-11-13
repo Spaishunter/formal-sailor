@@ -90,10 +90,13 @@ sailor-sim view --synthetic                   # made-up map, no build needed
 sailor-sim run data/maps/<map>.nc --heading 135 --hours 24   # headless
 ```
 
-In the viewer, left/right steer (target heading or rudder), space pauses, `+`/`-`
-change the simulation speed, `m` cycles wind/waves/current, and `z` zooms on the
-vessel. Vessels, controls and the engine are described in
-[engine](doc/codedoc/engine.md).
+The viewer has switches for the background field (wind, waves, current, none)
+and for each overlay (track, no-go cone, cell grid, damage risk, ...), and a
+control area with the buttons and sliders the vessel defines (for the Saildrone:
+heading −/+5°, tack, N/E/S/W). Keys: left/right steer, `t` tacks, space pauses,
+`+`/`-` change the simulation speed, `m` cycles the background, `z` zooms.
+Vessels, controls and the engine are described in
+[engine](doc/codedoc/engine.md) and the viewer in [viewer.app](doc/codedoc/viewer.app.md).
 
 ## Documentation
 
