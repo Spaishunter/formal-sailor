@@ -10,7 +10,7 @@ Back to [[index]].
 
 A sail drone patrols a bounded sea area, visits checkpoints inside time windows, must never be lost, and returns to base for repair when a storm damages it. A simplified MDP is built on top of the simulator, and a provably safe policy is tested against it.
 
-The course proposal (`doc/reports/proposal.tex`) fixes the details: the area off Florida's Atlantic coast centred at 29.0° N, 80.25° W (30 × 30 cells of 5 km, Gulf Stream in the eastern third, base on the western coast), five checkpoints in order with time windows, and a mission policy that maximises mission success subject to returning home with probability ≥ 0.95.
+The course proposal (`doc/reports/proposal.tex`) fixes the details: the area off Florida's Atlantic coast near 29° N (Gulf Stream about 100 km offshore in the east, base on the western coast; extent and cell size not fixed yet, chosen by what the MDP can afford), five checkpoints in order with time windows, and a mission policy that maximises mission success subject to returning home with probability ≥ 0.95.
 
 ## Done
 
@@ -23,7 +23,7 @@ The MDP track below is what the proposal commits to. Forecast layer and storm ce
 
 ### Data for the proposal area
 
-- Build the 29.0° N, 80.25° W map for most of 2025, including the storm season (June to November), so there are training and held-out months. A 30 × 30 hourly map is about 1 MB per day (roughly 370 MB per year) and uses a large share of the daily Open-Meteo quota, so build it month by month with `--dry-run` first.
+- Choose the extent and cell size from the MDP's cost (about 120 N² states per time slice for an N × N grid, plus the simulation runs needed to estimate it), then build the map near 29° N for most of 2025, including the storm season (June to November), so there are training and held-out months. For scale, a 30 × 30 hourly map is about 1 MB per day (roughly 370 MB per year) and uses a large share of the daily Open-Meteo quota, so build it month by month with `--dry-run` first.
 - Decide between Open-Meteo and the Copernicus provider (branch `feature/copernicus-provider`); the proposal's data paragraph and attribution must name the one used.
 
 ### Engine extensions
