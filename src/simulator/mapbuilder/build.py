@@ -297,6 +297,7 @@ def _assemble(params, grid, times, frac, land, fields, fill_masks, fill_report, 
         dtype = "float32"
         data_vars[name] = (dims, a.astype(dtype), attrs)
         if v.kind == "direction" and name in ("wind_direction", "current_direction"):
+            assert v.magnitude is not None and v.convention is not None
             stem = name.split("_")[0]
             u, w = direction_to_uv(fields[v.magnitude], a, v.convention)
             unit = _source_units(v.magnitude)
