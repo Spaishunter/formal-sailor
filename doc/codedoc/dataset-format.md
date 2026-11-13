@@ -1,0 +1,112 @@
+---
+tags: [codedoc, reference, dataset]
+---
+
+# Map dataset format
+
+Back to [[index]]. Produced by [[mapbuilder.build#build_map]] and read with [[mapbuilder.build#load_map]]. Format version **1** (`FORMAT_VERSION`).
+
+This is the contract between the map builder and every later component ([[architecture#Data flow between components]]). Change it deliberately: bump `FORMAT_VERSION` and update this note.
+
+## File
+
+One NetCDF4 file per map, written with h5netcdf, with float variables compressed (zlib). The default name is `data/maps/map_{lat:+.2f}_{lon:+.2f}_{cell}km_N{size}_{start}-{end}_{step}h.nc`. A 30 × 30, 14-day, hourly map is about 14 MB.
+
+```python
+from simulator.mapbuilder.build import load_map
+ds = load_map("data/maps/map_+26.50_-91.00_5km_N30_20250301-20250314_1h.nc")
+ds.wind_speed.isel(time=0)          # [y, x]
+ds.land_mask.values                 # bool [y, x]
+```
+
+## Dimensions and coordinates
+
+| Name | Dims | Units | Meaning |
+|---|---|---|---|
+| `time` | time | UTC | valid time; starts at `start` 00:00, spaced by `step_hours` |
+| `y` | y | km | northing of the cell centre from the map centre (AEQD); row 0 = south |
+| `x` | x | km | easting of the cell centre from the map centre (AEQD); column 0 = west |
+| `lat` | y, x | degrees_north | cell-centre latitude |
+| `lon` | y, x | degrees_east | cell-centre longitude |
+
+Index order is always `[time, y, x]`; see [[conventions#Array layout]].
+
+## Land
+
+| Name | Dims | Units | Meaning |
+|---|---|---|---|
+| `land_fraction` | y, x | 1 | share of the cell that is land (GLOBE 1 km, k × k sub-samples per cell; attribute `samples_per_cell`) |
+| `land_mask` | y, x | bool | **impassable land**. Attribute `rule` = `land_fraction > <threshold>` |
+
+How it's computed: [[mapbuilder.landmask]].
+
+## Wind and weather
+
+Source: `ecmwf_ifs`. These are defined on **every** cell, land included.
+
+| Name | Units | Meaning |
+|---|---|---|
+| `wind_speed` | m s-1 | wind speed at 10 m |
+| `wind_direction` | degree | direction the wind comes **from**, clockwise from north |
+| `wind_u`, `wind_v` | m s-1 | east / north components of the air motion (derived) |
+| `wind_gusts` | m s-1 | gusts at 10 m |
+| `pressure_msl` | hPa | mean sea-level pressure |
+| `precipitation` | mm | total over the preceding step (the first step covers only 1 h when `step_hours > 1`) |
+| `weather_code` | 1 | WMO weather interpretation code, taken from the nearest node (0 = clear … 95–99 = thunderstorm) |
+
+## Waves, swell, currents
+
+Sources: `meteofrance_wave`, `meteofrance_currents`. Values are **NaN on land cells**.
+
+| Name | Units | Meaning |
+|---|---|---|
+| `wave_height` | m | significant wave height of the total sea |
+| `wave_direction` | degree | mean direction waves come **from** |
+| `wave_period` | s | mean wave period |
+| `swell_height` | m | significant swell height |
+| `swell_direction` | degree | mean direction the swell comes **from** |
+| `swell_period` | s | mean swell period |
+| `current_speed` | m s-1 | surface current speed |
+| `current_direction` | degree | direction the current flows **to** |
+| `current_u`, `current_v` | m s-1 | east / north current components (derived) |
+
+## Fill masks
+
+| Name | Dims | Meaning |
+|---|---|---|
+| `weather_filled`, `waves_filled`, `currents_filled` | y, x | bool: cell had at least one value filled from the nearest valid cell ([[mapbuilder.interp#fill_nearest]]) |
+
+## Per-variable attributes
+
+| Attribute | On | Meaning |
+|---|---|---|
+| `units`, `long_name` | all | CF-style |
+| `source_model`, `api_variable` | data variables | provenance |
+| `interpolation` | data variables | `linear (Delaunay barycentric)…`, `vector components weighted by <magnitude>`, or `nearest source node` |
+| `direction_convention` | directions | `direction the flow comes from` / `goes to` |
+| `over_land` | marine | `NaN (undefined)` |
+| `filled_cells`, `filled_cell_steps` | data variables | fill counts |
+| `derived_from` | u/v | the speed and direction they come from |
+
+## Global attributes
+
+| Attribute | Content |
+|---|---|
+| `title`, `format_version`, `Conventions` | `formal-sailor map`, `1`, `CF-1.10` |
+| `build_params` | JSON: start, end, lat, lon, cell_km, size, step_hours, land_threshold |
+| `time_step_hours` | int |
+| `built_at` | UTC ISO time the dataset was assembled |
+| `sources` | JSON per group (`weather`/`waves`/`currents`): endpoint, model, description, native_resolution_km, available_from, lattice_nodes_requested, native_nodes_used, requests, weighted_calls, `raw_fetched_at`, notes |
+| `fill_report` | JSON per variable: `cells`, `cell_steps`, `unfillable_cell_steps` |
+| `land_mask_source` | GLOBE via global-land-mask |
+| `uv_convention` | u/v are geographic east/north components of the motion |
+| `attribution`, `license` | Open-Meteo, CC BY 4.0 ([[open-meteo#Attribution]]) |
+| `grid_projection`, `grid_crs_proj4`, `grid_crs_wkt` | projection |
+| `grid_centre_lat`, `grid_centre_lon`, `grid_cell_km`, `grid_size`, `grid_extent_km`, `grid_index_convention` | grid geometry ([[mapbuilder.grid#GridSpec]]) |
+
+JSON attributes are strings: `json.loads(ds.attrs["fill_report"])`.
+
+## Room for later components
+
+- **Forecast layer:** add variables with a `lead_time` dimension `[lead_time, time, y, x]` in the same file, or a sibling file with the same grid attributes. See [[roadmap#Forecast layer]].
+- **Storm cells:** can be derived on load from `wind_speed`, `wind_gusts` and `wave_height`; there is no need to store them unless thresholds are fixed. See [[roadmap#Storm cells]].

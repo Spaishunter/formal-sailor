@@ -1,0 +1,51 @@
+---
+tags: [codedoc, testing]
+---
+
+# Testing
+
+Back to [[index]].
+
+## Running
+
+```bash
+.venv/bin/pytest                                   # whole suite (~4 s)
+.venv/bin/pytest tests/test_interp.py              # one file
+.venv/bin/pytest tests/test_build.py::test_second_build_makes_zero_network_calls   # one test
+.venv/bin/pytest -k wrap                           # by name
+```
+
+pytest is configured in `pyproject.toml` (`testpaths = ["tests"]`).
+
+## Rule: no real network
+
+The tests never call Open-Meteo. `responses` intercepts every HTTP request, and an unregistered URL fails the test. To check behaviour against the real API, run a manual build, for example with `sailor-map build … --dry-run`, or a small real map.
+
+## Fixtures (`tests/conftest.py`)
+
+| Name | What |
+|---|---|
+| `fake_api` | a `FakeOpenMeteo` that answers both endpoints. It parses the multi-location query and returns one JSON element per location, with hourly times for the requested dates |
+| `FakeOpenMeteo.value` | `f(var, lat, lon, hour)`, replaceable per test; the defaults are listed in `_default_value` (e.g. westerly wind, 1 m waves, 0.3 m/s current towards 45°) |
+| `FakeOpenMeteo.marine_land_is_null` | marine variables are `null` at GLOBE land points (default True), which simulates coastal gaps |
+| `FakeOpenMeteo.marine_all_null` | every marine value is `null`, which simulates out-of-coverage dates |
+| `FakeOpenMeteo.calls` | number of HTTP requests that reached the fake (cached ones don't) |
+| `build_kwargs` | isolated `data_dir` in `tmp_path`, a `log` that collects lines into `build_kwargs["_lines"]`, and `today=TODAY` (2026-11-13) |
+| `kw(build_kwargs)` | strips the private `_lines` key before passing the rest to `build_map` |
+
+## What is covered
+
+| File | Covers |
+|---|---|
+| `test_grid.py` | [[mapbuilder.grid]] geometry |
+| `test_landmask.py` | [[mapbuilder.landmask]] on real coastlines |
+| `test_fetch.py` | [[mapbuilder.fetch]] weights, limiter, lattices |
+| `test_interp.py` | [[mapbuilder.interp]] including the 0/360 wrap and fill reporting |
+| `test_build.py` | [[mapbuilder.build]] end to end: dataset content, cache hit on rebuild, coverage errors, empty marine data, time step, budget |
+| `test_preview_cli.py` | [[mapbuilder.preview]] and [[mapbuilder.cli]] |
+
+## Writing new tests
+
+- Use `fake_api` and `build_kwargs` for anything that calls `build_map`. Keep grids small (about 10–12 cells, 1–2 days) so the suite stays fast.
+- Assert `fake_api.calls == 0` when testing errors that must happen before fetching.
+- Pick test sites whose geography is known to be stable in GLOBE (see `test_landmask.py`).

@@ -1,0 +1,70 @@
+---
+tags: [codedoc, mapbuilder, component]
+source: src/simulator/mapbuilder/
+---
+
+# Map builder
+
+Back to [[index]] · see also [[architecture]].
+
+## Purpose
+
+Takes a date range, a centre coordinate, a cell size and a map size N, and produces one self-contained dataset: an N × N grid of square cells with a land/water mask and time series of wind, weather, waves, swell and ocean currents. The field reference is in [[dataset-format]].
+
+Entry points:
+- Python: `build_map(...)` and `load_map(path)` in [[mapbuilder.build]]
+- CLI: `sailor-map build | preview | animate` in [[mapbuilder.cli]]
+
+## Pipeline
+
+```mermaid
+flowchart TD
+    A[check_dates] --> B[GridSpec]
+    B --> C[land_fraction / land_mask]
+    B --> D[plan_source per Source]
+    D --> E[mark_cached + print plan]
+    E -->|dry_run| X((stop))
+    E --> F[fetch_source]
+    F --> G[_resample_time]
+    G --> H[Interpolator: scalar / direction / categorical]
+    H --> I[NaN on land for marine sources]
+    I --> J[fill_nearest + fill report]
+    C --> I
+    J --> K[_assemble → save_map]
+```
+
+| Step | Function | Note |
+|---|---|---|
+| Validate dates against each source's coverage | `check_dates` | [[mapbuilder.build#check_dates]] |
+| Projection and cell centres | `GridSpec` | [[mapbuilder.grid]] |
+| Land fraction and mask | `land_fraction`, `land_mask` | [[mapbuilder.landmask]] |
+| Native-grid lattice, batches, call weights | `plan_source` | [[mapbuilder.fetch#Planning]] |
+| Cached, paced HTTP requests | `fetch_source`, `RateLimiter` | [[mapbuilder.fetch#Fetching]] |
+| Time step (sample / accumulate) | `_resample_time` | [[mapbuilder.build#Time step]] |
+| Interpolation onto cell centres | `Interpolator` | [[mapbuilder.interp]] |
+| Fill coastal gaps, report them | `fill_nearest` | [[mapbuilder.interp#fill_nearest]] |
+| Write NetCDF | `_assemble`, `save_map` | [[mapbuilder.build#Assembly]], [[dataset-format]] |
+
+## Module dependency graph
+
+```mermaid
+flowchart LR
+    cli --> build
+    cli --> preview
+    build --> grid
+    build --> landmask
+    build --> fetch
+    build --> interp
+    build --> sources
+    fetch --> grid
+    fetch --> sources
+    landmask --> grid
+```
+
+`grid`, `sources` and `interp` don't depend on the network or on each other, so they can be reused by later components (for example, an MDP that needs `GridSpec.project`).
+
+## Extending
+
+- **New data source or forecast layer:** add a `Source` to [[mapbuilder.sources]]. See [[roadmap#Forecast layer]].
+- **New output variable from an existing model:** add a `Variable` to that source. [[mapbuilder.build#Assembly]] picks it up automatically. Directions also need `magnitude` and `convention`.
+- **Bump `FORMAT_VERSION`** in [[mapbuilder.build]] whenever the dataset layout changes incompatibly, and update [[dataset-format]].

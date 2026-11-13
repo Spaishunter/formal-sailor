@@ -1,0 +1,56 @@
+---
+tags: [codedoc, mapbuilder]
+source: src/simulator/mapbuilder/cli.py
+---
+
+# mapbuilder.cli
+
+Part of [[mapbuilder]].
+
+## Purpose
+
+The `sailor-map` console command, declared in `pyproject.toml` as `simulator.mapbuilder.cli:main`. It is a thin wrapper around [[mapbuilder.build#build_map]] and [[mapbuilder.preview]].
+
+## Public API
+
+`main(argv=None) -> int` returns exit code `0`. It prints `error: …` to stderr and returns `2` on `CoverageError`, `BudgetExceeded`, `OpenMeteoError`, `ValueError` or `IndexError`.
+
+### sailor-map build
+
+| Option | Default | Meaning |
+|---|---|---|
+| `--start`, `--end` | required | dates `YYYY-MM-DD`, UTC, inclusive |
+| `--lat`, `--lon` | required | map centre |
+| `--cell-km` | required | cell size in km |
+| `--size` | required | N (an N × N map) |
+| `--step-hours` | 1 | time step |
+| `--out` | `data/maps/<auto>.nc` | output path |
+| `--data-dir` | `data` | root for maps and cache |
+| `--cache` | `<data-dir>/cache/open_meteo.sqlite` | HTTP cache file |
+| `--land-threshold` | 0.5 | mixed-cell rule ([[mapbuilder.landmask]]) |
+| `--batch-size` | 100 | locations per request |
+| `--dry-run` | off | print the plan only |
+
+### sailor-map preview MAP
+
+`--time ISO` or `--index i` (mutually exclusive). `--out` defaults to `<map>_preview.png` next to the map.
+
+### sailor-map animate MAP
+
+`--out` (default `<map>.gif`; use `.mp4` if ffmpeg is installed), `--every k`, `--fps` (default 8).
+
+## Examples
+
+```bash
+sailor-map build --start 2025-03-01 --end 2025-03-14 --lat 26.5 --lon -91.0 --cell-km 5 --size 30 --dry-run
+sailor-map preview data/maps/<map>.nc --time 2025-03-04T12:00
+sailor-map animate data/maps/<map>.nc --every 3
+```
+
+## Tests
+
+`tests/test_preview_cli.py::test_cli_dry_run_and_errors`: a dry run prints the plan; out-of-range dates exit with code 2 and the coverage message, with no network calls.
+
+## Related
+
+[[mapbuilder.build]] · [[mapbuilder.preview]]
