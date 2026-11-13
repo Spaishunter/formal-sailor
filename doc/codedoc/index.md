@@ -20,7 +20,7 @@ Entry point for the code docs of **formal-sailor**, a sailing-drone simulator fo
 | Forecast layer | planned | [[roadmap#Forecast layer]] |
 | Storm cells | planned | [[roadmap#Storm cells]] |
 | Simulator engine and viewer: vessels, damage, manual control | done (first version) | [[engine]] |
-| Checkpoints, MDP | planned | [[roadmap#Simulator and MDP]] |
+| Checkpoints, MDP | planned | [[roadmap#MDP abstraction and synthesis]] |
 
 ## Map builder modules
 
