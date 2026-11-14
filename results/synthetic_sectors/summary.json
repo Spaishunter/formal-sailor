@@ -1,0 +1,1165 @@
+{
+  "scenario": {
+    "base_xy_km": [
+      -32.5,
+      2.5
+    ],
+    "checkpoints": [
+      {
+        "x_km": -10.0,
+        "y_km": 30.0,
+        "open_h": 6,
+        "close_h": 54
+      },
+      {
+        "x_km": 20.0,
+        "y_km": 20.0,
+        "open_h": 36,
+        "close_h": 96
+      },
+      {
+        "x_km": 32.5,
+        "y_km": -5.0,
+        "open_h": 72,
+        "close_h": 132
+      },
+      {
+        "x_km": 15.0,
+        "y_km": -35.0,
+        "open_h": 108,
+        "close_h": 168
+      },
+      {
+        "x_km": -15.0,
+        "y_km": -25.0,
+        "open_h": 144,
+        "close_h": 204
+      }
+    ],
+    "checkpoint_radius_km": 6.0,
+    "step_hours": 3,
+    "horizon_days": 14,
+    "n_headings": 8,
+    "p": 0.95,
+    "synth_p": null,
+    "min_mission": 0.001,
+    "weather": {
+      "building_gust_mps": 15.0,
+      "building_wave_m": 3.0,
+      "storm_gust_mps": 22.0,
+      "storm_wave_m": 5.0
+    },
+    "wind_sectors": 4,
+    "train": [
+      "2025-06-01",
+      "2025-09-30"
+    ],
+    "test": [
+      "2025-10-01",
+      "2025-11-30"
+    ],
+    "vessel": "saildrone",
+    "dt_s": 60.0
+  },
+  "notes": [],
+  "grid": {
+    "nx": 20,
+    "ny": 20,
+    "cell_km": 5.0,
+    "water_cells": 360,
+    "states_per_slice": 120960,
+    "horizon_steps": 112
+  },
+  "chain": {
+    "states": [
+      "calm, wind from N",
+      "calm, wind from E",
+      "calm, wind from S",
+      "calm, wind from W",
+      "building, wind from N",
+      "building, wind from E",
+      "building, wind from S",
+      "building, wind from W",
+      "storm, wind from N",
+      "storm, wind from E",
+      "storm, wind from S",
+      "storm, wind from W"
+    ],
+    "P": [
+      [
+        0.6893,
+        0.2589,
+        0.0,
+        0.0,
+        0.0259,
+        0.0227,
+        0.0,
+        0.0,
+        0.0032,
+        0.0,
+        0.0,
+        0.0
+      ],
+      [
+        0.0424,
+        0.8814,
+        0.0429,
+        0.0,
+        0.002,
+        0.0271,
+        0.0005,
+        0.0,
+        0.0,
+        0.0031,
+        0.0005,
+        0.0
+      ],
+      [
+        0.0,
+        0.2397,
+        0.7466,
+        0.0,
+        0.0,
+        0.0,
+        0.0083,
+        0.0,
+        0.0,
+        0.0,
+        0.0,
+        0.0055
+      ],
+      [
+        0.1126,
+        0.7196,
+        0.1351,
+        0.0,
+        0.0046,
+        0.0228,
+        0.0015,
+        0.0,
+        0.0004,
+        0.0023,
+        0.0004,
+        0.0008
+      ],
+      [
+        0.2973,
+        0.1622,
+        0.0,
+        0.0,
+        0.3784,
+        0.027,
+        0.0,
+        0.0,
+        0.1351,
+        0.0,
+        0.0,
+        0.0
+      ],
+      [
+        0.0258,
+        0.2774,
+        0.0129,
+        0.0,
+        0.0194,
+        0.5355,
+        0.0065,
+        0.0,
+        0.0,
+        0.1226,
+        0.0,
+        0.0
+      ],
+      [
+        0.0,
+        0.25,
+        0.375,
+        0.0,
+        0.0,
+        0.125,
+        0.0,
+        0.0,
+        0.0,
+        0.125,
+        0.0,
+        0.125
+      ],
+      [
+        0.0,
+        1.0,
+        0.0,
+        0.0,
+        0.0,
+        0.0,
+        0.0,
+        0.0,
+        0.0,
+        0.0,
+        0.0,
+        0.0
+      ],
+      [
+        0.0,
+        0.1071,
+        0.0,
+        0.0,
+        0.1786,
+        0.0357,
+        0.0,
+        0.0357,
+        0.4286,
+        0.1429,
+        0.0714,
+        0.0
+      ],
+      [
+        0.0,
+        0.0943,
+        0.0189,
+        0.0,
+        0.0566,
+        0.1132,
+        0.0189,
+        0.0189,
+        0.1887,
+        0.3585,
+        0.1321,
+        0.0
+      ],
+      [
+        0.0,
+        0.1818,
+        0.1818,
+        0.0,
+        0.0,
+        0.2727,
+        0.1818,
+        0.0,
+        0.0,
+        0.0909,
+        0.0909,
+        0.0
+      ],
+      [
+        0.0,
+        0.0,
+        0.0,
+        0.0,
+        0.0,
+        0.0,
+        0.0,
+        0.0,
+        0.0,
+        1.0,
+        0.0,
+        0.0
+      ]
+    ],
+    "counts": [
+      [
+        213,
+        80,
+        0,
+        0,
+        8,
+        7,
+        0,
+        0,
+        1,
+        0,
+        0,
+        0
+      ],
+      [
+        83,
+        1724,
+        84,
+        0,
+        4,
+        53,
+        1,
+        0,
+        0,
+        6,
+        1,
+        0
+      ],
+      [
+        0,
+        87,
+        271,
+        0,
+        0,
+        0,
+        3,
+        0,
+        0,
+        0,
+        0,
+        2
+      ],
+      [
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0
+      ],
+      [
+        11,
+        6,
+        0,
+        0,
+        14,
+        1,
+        0,
+        0,
+        5,
+        0,
+        0,
+        0
+      ],
+      [
+        4,
+        43,
+        2,
+        0,
+        3,
+        83,
+        1,
+        0,
+        0,
+        19,
+        0,
+        0
+      ],
+      [
+        0,
+        2,
+        3,
+        0,
+        0,
+        1,
+        0,
+        0,
+        0,
+        1,
+        0,
+        1
+      ],
+      [
+        0,
+        2,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0
+      ],
+      [
+        0,
+        3,
+        0,
+        0,
+        5,
+        1,
+        0,
+        1,
+        12,
+        4,
+        2,
+        0
+      ],
+      [
+        0,
+        5,
+        1,
+        0,
+        3,
+        6,
+        1,
+        1,
+        10,
+        19,
+        7,
+        0
+      ],
+      [
+        0,
+        2,
+        2,
+        0,
+        0,
+        3,
+        2,
+        0,
+        0,
+        1,
+        1,
+        0
+      ],
+      [
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        3,
+        0,
+        0
+      ]
+    ],
+    "occupancy": [
+      0.1062,
+      0.6684,
+      0.124,
+      0.0,
+      0.0126,
+      0.0529,
+      0.0027,
+      0.0007,
+      0.0096,
+      0.0181,
+      0.0038,
+      0.001
+    ],
+    "lag_h": 3,
+    "sectors": 4
+  },
+  "estimate": {
+    "n_samples": 100,
+    "seed": 0,
+    "vessel": "Saildrone",
+    "dt_s": 60.0,
+    "lambda0": 0.0001,
+    "sectors": 4,
+    "notes": [
+      "calm, wind from W: 0 start hours; pooled its level",
+      "building, wind from W: 2 start hours; pooled its level",
+      "storm, wind from W: 3 start hours; pooled its level"
+    ],
+    "outcome_share": {
+      "calm, wind from N": {
+        "alive": 0.83316,
+        "destroyed": 7e-05,
+        "out_of_bounds": 0.1196,
+        "grounded": 0.04717
+      },
+      "calm, wind from E": {
+        "alive": 0.83275,
+        "destroyed": 7e-05,
+        "out_of_bounds": 0.12179,
+        "grounded": 0.04539
+      },
+      "calm, wind from S": {
+        "alive": 0.82206,
+        "destroyed": 8e-05,
+        "out_of_bounds": 0.13527,
+        "grounded": 0.04259
+      },
+      "calm, wind from W": {
+        "alive": 0.83122,
+        "destroyed": 7e-05,
+        "out_of_bounds": 0.12341,
+        "grounded": 0.04529
+      },
+      "building, wind from N": {
+        "alive": 0.79154,
+        "destroyed": 0.00094,
+        "out_of_bounds": 0.1443,
+        "grounded": 0.06323
+      },
+      "building, wind from E": {
+        "alive": 0.77944,
+        "destroyed": 0.0004,
+        "out_of_bounds": 0.15361,
+        "grounded": 0.06655
+      },
+      "building, wind from S": {
+        "alive": 0.79065,
+        "destroyed": 0.00634,
+        "out_of_bounds": 0.15133,
+        "grounded": 0.05168
+      },
+      "building, wind from W": {
+        "alive": 0.78326,
+        "destroyed": 0.00077,
+        "out_of_bounds": 0.15115,
+        "grounded": 0.06482
+      },
+      "storm, wind from N": {
+        "alive": 0.73853,
+        "destroyed": 0.06471,
+        "out_of_bounds": 0.14168,
+        "grounded": 0.05507
+      },
+      "storm, wind from E": {
+        "alive": 0.76279,
+        "destroyed": 0.02869,
+        "out_of_bounds": 0.14953,
+        "grounded": 0.05899
+      },
+      "storm, wind from S": {
+        "alive": 0.79047,
+        "destroyed": 0.00734,
+        "out_of_bounds": 0.14709,
+        "grounded": 0.05511
+      },
+      "storm, wind from W": {
+        "alive": 0.75836,
+        "destroyed": 0.0372,
+        "out_of_bounds": 0.14779,
+        "grounded": 0.05665
+      }
+    },
+    "seconds": 762.3
+  },
+  "synthesis": {
+    "calm, wind from N": {
+      "feasible": true,
+      "start": true,
+      "reason": "",
+      "v_ret_s0": 1.0,
+      "v_ret_depart": 1.0000000000000004,
+      "mu": 0.0,
+      "pr_mis": 0.8923693944313132,
+      "pr_ret": 0.9693047785020671,
+      "pr_mis_unconstrained": 0.8923693944313132,
+      "share": 0.10621584699453553
+    },
+    "calm, wind from E": {
+      "feasible": true,
+      "start": true,
+      "reason": "",
+      "v_ret_s0": 1.0,
+      "v_ret_depart": 1.0000000000000004,
+      "mu": 0.0,
+      "pr_mis": 0.8911025054836333,
+      "pr_ret": 0.9691759679698928,
+      "pr_mis_unconstrained": 0.8911025054836333,
+      "share": 0.6683743169398907
+    },
+    "calm, wind from S": {
+      "feasible": true,
+      "start": true,
+      "reason": "",
+      "v_ret_s0": 1.0,
+      "v_ret_depart": 1.0000000000000007,
+      "mu": 0.0,
+      "pr_mis": 0.8945941254818222,
+      "pr_ret": 0.9681309670524303,
+      "pr_mis_unconstrained": 0.8945941254818222,
+      "share": 0.12397540983606557
+    },
+    "calm, wind from W": {
+      "feasible": true,
+      "start": true,
+      "reason": "",
+      "v_ret_s0": 1.0,
+      "v_ret_depart": 1.0000000000000007,
+      "mu": 0.0,
+      "pr_mis": 0.891517648929712,
+      "pr_ret": 0.9690861025407134,
+      "pr_mis_unconstrained": 0.891517648929712,
+      "share": 0.0
+    },
+    "building, wind from N": {
+      "feasible": true,
+      "start": true,
+      "reason": "",
+      "v_ret_s0": 1.0,
+      "v_ret_depart": 1.0000000000000007,
+      "mu": 0.0,
+      "pr_mis": 0.8851332865390751,
+      "pr_ret": 0.9662622816574625,
+      "pr_mis_unconstrained": 0.8851332865390751,
+      "share": 0.012636612021857924
+    },
+    "building, wind from E": {
+      "feasible": true,
+      "start": true,
+      "reason": "",
+      "v_ret_s0": 1.0,
+      "v_ret_depart": 1.0000000000000007,
+      "mu": 0.0,
+      "pr_mis": 0.8898488704457647,
+      "pr_ret": 0.9676379127216855,
+      "pr_mis_unconstrained": 0.8898488704457647,
+      "share": 0.05293715846994536
+    },
+    "building, wind from S": {
+      "feasible": true,
+      "start": true,
+      "reason": "",
+      "v_ret_s0": 1.0,
+      "v_ret_depart": 1.0000000000000007,
+      "mu": 0.0,
+      "pr_mis": 0.8932483478033407,
+      "pr_ret": 0.9667756328292133,
+      "pr_mis_unconstrained": 0.8932483478033407,
+      "share": 0.00273224043715847
+    },
+    "building, wind from W": {
+      "feasible": true,
+      "start": true,
+      "reason": "",
+      "v_ret_s0": 1.0,
+      "v_ret_depart": 1.0000000000000007,
+      "mu": 0.0,
+      "pr_mis": 0.8925794955949077,
+      "pr_ret": 0.9695093888614361,
+      "pr_mis_unconstrained": 0.8925794955949077,
+      "share": 0.0006830601092896175
+    },
+    "storm, wind from N": {
+      "feasible": true,
+      "start": true,
+      "reason": "",
+      "v_ret_s0": 1.0,
+      "v_ret_depart": 1.0000000000000004,
+      "mu": 0.0,
+      "pr_mis": 0.8748774107511536,
+      "pr_ret": 0.9642542170558678,
+      "pr_mis_unconstrained": 0.8748774107511536,
+      "share": 0.009562841530054645
+    },
+    "storm, wind from E": {
+      "feasible": true,
+      "start": true,
+      "reason": "",
+      "v_ret_s0": 1.0,
+      "v_ret_depart": 1.0000000000000007,
+      "mu": 0.0,
+      "pr_mis": 0.8816135781053902,
+      "pr_ret": 0.9645211132213307,
+      "pr_mis_unconstrained": 0.8816135781053902,
+      "share": 0.018101092896174863
+    },
+    "storm, wind from S": {
+      "feasible": true,
+      "start": true,
+      "reason": "",
+      "v_ret_s0": 1.0,
+      "v_ret_depart": 1.0000000000000007,
+      "mu": 0.0,
+      "pr_mis": 0.8948624135511498,
+      "pr_ret": 0.9681932514457442,
+      "pr_mis_unconstrained": 0.8948624135511498,
+      "share": 0.003756830601092896
+    },
+    "storm, wind from W": {
+      "feasible": true,
+      "start": true,
+      "reason": "",
+      "v_ret_s0": 1.0,
+      "v_ret_depart": 1.0000000000000007,
+      "mu": 0.0,
+      "pr_mis": 0.8753354447736574,
+      "pr_ret": 0.9631679286387718,
+      "pr_mis_unconstrained": 0.8753354447736574,
+      "share": 0.0010245901639344263
+    }
+  },
+  "synth_p": 0.95,
+  "tradeoff": [
+    {
+      "p": 0.8,
+      "w0": "calm",
+      "pr_mis": 0.8941
+    },
+    {
+      "p": 0.8,
+      "w0": "building",
+      "pr_mis": 0.8916
+    },
+    {
+      "p": 0.8,
+      "w0": "storm",
+      "pr_mis": 0.8836
+    },
+    {
+      "p": 0.85,
+      "w0": "calm",
+      "pr_mis": 0.8937
+    },
+    {
+      "p": 0.85,
+      "w0": "building",
+      "pr_mis": 0.8912
+    },
+    {
+      "p": 0.85,
+      "w0": "storm",
+      "pr_mis": 0.8832
+    },
+    {
+      "p": 0.9,
+      "w0": "calm",
+      "pr_mis": 0.8932
+    },
+    {
+      "p": 0.9,
+      "w0": "building",
+      "pr_mis": 0.8906
+    },
+    {
+      "p": 0.9,
+      "w0": "storm",
+      "pr_mis": 0.8826
+    },
+    {
+      "p": 0.93,
+      "w0": "calm",
+      "pr_mis": 0.8925
+    },
+    {
+      "p": 0.93,
+      "w0": "building",
+      "pr_mis": 0.8899
+    },
+    {
+      "p": 0.93,
+      "w0": "storm",
+      "pr_mis": 0.8818
+    },
+    {
+      "p": 0.95,
+      "w0": "calm",
+      "pr_mis": 0.8917
+    },
+    {
+      "p": 0.95,
+      "w0": "building",
+      "pr_mis": 0.8891
+    },
+    {
+      "p": 0.95,
+      "w0": "storm",
+      "pr_mis": 0.881
+    },
+    {
+      "p": 0.97,
+      "w0": "calm",
+      "pr_mis": 0.8884
+    },
+    {
+      "p": 0.97,
+      "w0": "building",
+      "pr_mis": 0.8857
+    },
+    {
+      "p": 0.97,
+      "w0": "storm",
+      "pr_mis": 0.8771
+    },
+    {
+      "p": 0.99,
+      "w0": "calm",
+      "pr_mis": 0.8676
+    },
+    {
+      "p": 0.99,
+      "w0": "building",
+      "pr_mis": 0.8582
+    },
+    {
+      "p": 0.99,
+      "w0": "storm",
+      "pr_mis": 0.8318
+    }
+  ],
+  "regions": {
+    "Rp_share": 0.8041087962962963,
+    "Rp_share_lambda0_zero": 0.8430555555555556,
+    "AS_share": 0.007523148148148148,
+    "AS_subset_of_Rp_lambda0_zero": true,
+    "per_level": {
+      "calm": {
+        "Rp_d0": 0.9565374382364118,
+        "AS_d0": 0.010727860129228429
+      },
+      "building": {
+        "Rp_d0": 0.9909103410341036,
+        "AS_d0": 0.01628162816281628
+      },
+      "storm": {
+        "Rp_d0": 0.9816666666666666,
+        "AS_d0": 0.006871345029239766
+      }
+    }
+  },
+  "mdp_check": {
+    "calm, wind from N": {
+      "predicted_mis": 0.8923693944313132,
+      "predicted_ret": 0.9693047785020671,
+      "simulated": {
+        "home": 0.9708,
+        "mission": 0.897,
+        "lost": 0.0292,
+        "timeout": 0.0
+      },
+      "n": 5000,
+      "exact": {
+        "mission": 0.8923693944313122,
+        "home": 0.9693047785020663,
+        "lost": 0.03069521858679677,
+        "timeout": 2.9111763646337576e-09
+      }
+    },
+    "calm, wind from E": {
+      "predicted_mis": 0.8911025054836333,
+      "predicted_ret": 0.9691759679698928,
+      "simulated": {
+        "home": 0.9718,
+        "mission": 0.8938,
+        "lost": 0.0282,
+        "timeout": 0.0
+      },
+      "n": 5000,
+      "exact": {
+        "mission": 0.8911025054836335,
+        "home": 0.9691759679698928,
+        "lost": 0.03082402911846505,
+        "timeout": 2.911682171635825e-09
+      }
+    },
+    "calm, wind from S": {
+      "predicted_mis": 0.8945941254818222,
+      "predicted_ret": 0.9681309670524303,
+      "simulated": {
+        "home": 0.9658,
+        "mission": 0.8848,
+        "lost": 0.0342,
+        "timeout": 0.0
+      },
+      "n": 5000,
+      "exact": {
+        "mission": 0.8945941254818235,
+        "home": 0.9681309670524315,
+        "lost": 0.03186903003092521,
+        "timeout": 2.916684530191764e-09
+      }
+    },
+    "calm, wind from W": {
+      "predicted_mis": 0.891517648929712,
+      "predicted_ret": 0.9690861025407134,
+      "simulated": {
+        "home": 0.969,
+        "mission": 0.887,
+        "lost": 0.031,
+        "timeout": 0.0
+      },
+      "n": 5000,
+      "exact": {
+        "mission": 0.891517648929711,
+        "home": 0.9690861025407125,
+        "lost": 0.030913894547105223,
+        "timeout": 2.9122216645339466e-09
+      }
+    },
+    "building, wind from N": {
+      "predicted_mis": 0.8851332865390751,
+      "predicted_ret": 0.9662622816574625,
+      "simulated": {
+        "home": 0.9656,
+        "mission": 0.884,
+        "lost": 0.0344,
+        "timeout": 0.0
+      },
+      "n": 5000,
+      "exact": {
+        "mission": 0.8851332865390754,
+        "home": 0.9662622816574633,
+        "lost": 0.033737715444399935,
+        "timeout": 2.8981777515446975e-09
+      }
+    },
+    "building, wind from E": {
+      "predicted_mis": 0.8898488704457647,
+      "predicted_ret": 0.9676379127216855,
+      "simulated": {
+        "home": 0.966,
+        "mission": 0.892,
+        "lost": 0.034,
+        "timeout": 0.0
+      },
+      "n": 5000,
+      "exact": {
+        "mission": 0.8898488704457641,
+        "home": 0.9676379127216854,
+        "lost": 0.03236208437374391,
+        "timeout": 2.904610683988293e-09
+      }
+    },
+    "building, wind from S": {
+      "predicted_mis": 0.8932483478033407,
+      "predicted_ret": 0.9667756328292133,
+      "simulated": {
+        "home": 0.9656,
+        "mission": 0.8888,
+        "lost": 0.0344,
+        "timeout": 0.0
+      },
+      "n": 5000,
+      "exact": {
+        "mission": 0.8932483478033417,
+        "home": 0.9667756328292143,
+        "lost": 0.03322436426009233,
+        "timeout": 2.9107343928861906e-09
+      }
+    },
+    "building, wind from W": {
+      "predicted_mis": 0.8925794955949077,
+      "predicted_ret": 0.9695093888614361,
+      "simulated": {
+        "home": 0.9666,
+        "mission": 0.8902,
+        "lost": 0.0334,
+        "timeout": 0.0
+      },
+      "n": 5000,
+      "exact": {
+        "mission": 0.8925794955949073,
+        "home": 0.9695093888614361,
+        "lost": 0.030490608225545356,
+        "timeout": 2.913058601850393e-09
+      }
+    },
+    "storm, wind from N": {
+      "predicted_mis": 0.8748774107511536,
+      "predicted_ret": 0.9642542170558678,
+      "simulated": {
+        "home": 0.9616,
+        "mission": 0.8746,
+        "lost": 0.0384,
+        "timeout": 0.0
+      },
+      "n": 5000,
+      "exact": {
+        "mission": 0.8748774107511539,
+        "home": 0.9642542170558679,
+        "lost": 0.03574578005925748,
+        "timeout": 2.8849151315177027e-09
+      }
+    },
+    "storm, wind from E": {
+      "predicted_mis": 0.8816135781053902,
+      "predicted_ret": 0.9645211132213307,
+      "simulated": {
+        "home": 0.9618,
+        "mission": 0.8758,
+        "lost": 0.0382,
+        "timeout": 0.0
+      },
+      "n": 5000,
+      "exact": {
+        "mission": 0.8816135781053906,
+        "home": 0.9645211132213313,
+        "lost": 0.035478883885901466,
+        "timeout": 2.8928081494133634e-09
+      }
+    },
+    "storm, wind from S": {
+      "predicted_mis": 0.8948624135511498,
+      "predicted_ret": 0.9681932514457442,
+      "simulated": {
+        "home": 0.9676,
+        "mission": 0.901,
+        "lost": 0.0324,
+        "timeout": 0.0
+      },
+      "n": 5000,
+      "exact": {
+        "mission": 0.8948624135511507,
+        "home": 0.9681932514457452,
+        "lost": 0.03180674564102293,
+        "timeout": 2.913273158022562e-09
+      }
+    },
+    "storm, wind from W": {
+      "predicted_mis": 0.8753354447736574,
+      "predicted_ret": 0.9631679286387718,
+      "simulated": {
+        "home": 0.9664,
+        "mission": 0.8774,
+        "lost": 0.0336,
+        "timeout": 0.0
+      },
+      "n": 5000,
+      "exact": {
+        "mission": 0.8753354447736567,
+        "home": 0.9631679286387714,
+        "lost": 0.03683206847743551,
+        "timeout": 2.8838332312710487e-09
+      }
+    }
+  },
+  "evaluation": [
+    {
+      "level": "b",
+      "controller": "mdp-policy",
+      "n": 100,
+      "mission": 0.92,
+      "returned": 0.97,
+      "lost": 0.03,
+      "timeout": 0.0,
+      "refused": 0.0,
+      "mission_ci": [
+        0.8500173312059693,
+        0.9589070305141891
+      ],
+      "returned_ci": [
+        0.915479219195973,
+        0.9897456617765851
+      ],
+      "pred_mission": 0.8912287817828133,
+      "pred_returned": 0.9689551528081191,
+      "lost_reasons": {
+        "lost (damage)": 3
+      }
+    },
+    {
+      "level": "b",
+      "controller": "waypoint",
+      "n": 100,
+      "mission": 0.69,
+      "returned": 0.87,
+      "lost": 0.13,
+      "timeout": 0.0,
+      "refused": 0.0,
+      "mission_ci": [
+        0.5937376052204429,
+        0.7722043679386762
+      ],
+      "returned_ci": [
+        0.7901947810519012,
+        0.9224290614158575
+      ],
+      "lost_reasons": {
+        "out of bounds": 10,
+        "lost (damage)": 3
+      }
+    },
+    {
+      "level": "b",
+      "controller": "threshold",
+      "n": 100,
+      "mission": 0.63,
+      "returned": 0.84,
+      "lost": 0.16,
+      "timeout": 0.0,
+      "refused": 0.0,
+      "mission_ci": [
+        0.5322034757513312,
+        0.7181778743049083
+      ],
+      "returned_ci": [
+        0.7557955544110557,
+        0.8990479765052628
+      ],
+      "lost_reasons": {
+        "out of bounds": 14,
+        "lost (damage)": 2
+      }
+    },
+    {
+      "level": "c",
+      "controller": "mdp-policy",
+      "n": 47,
+      "mission": 0.3829787234042553,
+      "returned": 0.8297872340425532,
+      "lost": 0.1702127659574468,
+      "timeout": 0.0,
+      "refused": 0.0,
+      "mission_ci": [
+        0.2,
+        0.5428571428571428
+      ],
+      "returned_ci": [
+        0.7804878048780488,
+        0.8636363636363636
+      ],
+      "pred_mission": 0.8906368615526926,
+      "pred_returned": 0.9688424060638251,
+      "lost_reasons": {
+        "out of bounds": 8
+      }
+    },
+    {
+      "level": "c",
+      "controller": "waypoint",
+      "n": 47,
+      "mission": 0.2553191489361702,
+      "returned": 0.40425531914893614,
+      "lost": 0.5957446808510638,
+      "timeout": 0.0,
+      "refused": 0.0,
+      "mission_ci": [
+        0.06243750000000001,
+        0.4642857142857143
+      ],
+      "returned_ci": [
+        0.15625,
+        0.6600662384584477
+      ],
+      "lost_reasons": {
+        "out of bounds": 26,
+        "lost (damage)": 2
+      }
+    },
+    {
+      "level": "c",
+      "controller": "threshold",
+      "n": 47,
+      "mission": 0.2765957446808511,
+      "returned": 0.3829787234042553,
+      "lost": 0.6170212765957447,
+      "timeout": 0.0,
+      "refused": 0.0,
+      "mission_ci": [
+        0.07894736842105263,
+        0.4878048780487805
+      ],
+      "returned_ci": [
+        0.15997727272727272,
+        0.62
+      ],
+      "lost_reasons": {
+        "out of bounds": 27,
+        "grounded": 1,
+        "lost (damage)": 1
+      }
+    }
+  ],
+  "example_log": [
+    [
+      0.0,
+      "departure level 0: predicted Pr(mis)=0.892, Pr(ret)=0.969"
+    ]
+  ],
+  "timings_s": {
+    "estimate": 762.8,
+    "synthesis": 31.0,
+    "tradeoff": 51.0,
+    "almost_sure": 393.1,
+    "eval_b": 39.0,
+    "eval_c": 15.0,
+    "total": 1526.1
+  }
+}
