@@ -1,0 +1,61 @@
+{
+  "comment": "Same as synthetic.json with 8 wind-direction sectors (45 deg) in the weather state, so that with 16 headings a close-hauled heading is always sailable and the policy can learn to tack. Demo scenario for `sailor-plan synth-season` maps.",
+  "base_xy_km": [
+    -32.5,
+    2.5
+  ],
+  "checkpoints": [
+    {
+      "x_km": -10.0,
+      "y_km": 30.0,
+      "open_h": 6,
+      "close_h": 54
+    },
+    {
+      "x_km": 20.0,
+      "y_km": 20.0,
+      "open_h": 36,
+      "close_h": 96
+    },
+    {
+      "x_km": 32.5,
+      "y_km": -5.0,
+      "open_h": 72,
+      "close_h": 132
+    },
+    {
+      "x_km": 15.0,
+      "y_km": -35.0,
+      "open_h": 108,
+      "close_h": 168
+    },
+    {
+      "x_km": -15.0,
+      "y_km": -25.0,
+      "open_h": 144,
+      "close_h": 204
+    }
+  ],
+  "checkpoint_radius_km": 6.0,
+  "step_hours": 3,
+  "horizon_days": 14,
+  "n_headings": 16,
+  "p": 0.95,
+  "weather": {
+    "building_gust_mps": 15.0,
+    "building_wave_m": 3.0,
+    "storm_gust_mps": 22.0,
+    "storm_wave_m": 5.0
+  },
+  "train": [
+    "2025-06-01",
+    "2025-09-30"
+  ],
+  "test": [
+    "2025-10-01",
+    "2025-11-30"
+  ],
+  "wind_sectors": 8,
+  "vessel": "saildrone",
+  "dt_s": 60.0
+}
