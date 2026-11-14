@@ -23,7 +23,7 @@ from ..engine import VESSELS
 from ..engine.environment import Environment
 from ..engine.simulation import Simulation, Status
 from .estimate import DAMAGE_STEP, N_DAMAGE
-from .scenario import ResolvedScenario
+from .scenario import ResolvedScenario, Scenario
 from .solve import Mission
 
 LOST_STATUSES = {Status.LOST, Status.OUT_OF_BOUNDS, Status.GROUNDED, Status.NO_DATA}
@@ -128,6 +128,7 @@ class PolicyController(Controller):
 
     def __init__(self, plans: dict, V_ret: np.ndarray, headings_deg: np.ndarray, p: float):
         self.plans, self.V_ret, self.headings, self.p = plans, V_ret, headings_deg, p
+        self.action, self.v_ret, self.below = "", float("nan"), False
 
     def start(self, sim, s, ctx) -> bool:
         plan = self.plans[s.w]
@@ -148,11 +149,13 @@ class PolicyController(Controller):
                 _wait(sim)
             return
         if s.c < 0:
+            self.action = "wait (outside the MDP cells)"
             ctx.say(sim, "outside the MDP cells; waiting")
             self.mode = "wait"
             _wait(sim)
             return
         v = float(self.V_ret[s.t_step, s.w, s.d, s.c])
+        self.v_ret = v
         if v < self.p and not self.below:
             ctx.say(sim, f"monitor: best return probability {v:.3f} < p={self.p}; "
                          "following the return policy" + (" (no return possible)" if v <= 0 else ""))
@@ -162,11 +165,14 @@ class PolicyController(Controller):
         a = int(self.policy[s.t_step, s.k, s.w, s.d, s.c])
         K = len(self.headings)
         if a == K + 1:
+            self.action = "dock"
             sim.dock()
         elif a == K:
+            self.action = "wait"
             self.mode = "wait"
             _wait(sim)
         else:
+            self.action = f"heading {self.headings[a]:.0f} deg"
             self.mode = "heading"
             sim.moored = False
             sim.vessel.set_control("heading", float(self.headings[a]))
@@ -256,69 +262,142 @@ class ThresholdController(WaypointController):
 
 
 # --- runner -----------------------------------------------------------------------
+class MissionRunner:
+    """One mission, advanced one engine step at a time (``step``), so a viewer
+    can draw it live. ``run_mission`` runs it to the end."""
+
+    def __init__(self, env: Environment, rs: ResolvedScenario, mission: Mission,
+                 controller: Controller, levels: np.ndarray, start_time, seed: int = 0,
+                 decision_s: float = 600.0, keep_track: bool = False):
+        sc = rs.scenario
+        self.env, self.rs, self.mission, self.controller, self.levels = env, rs, mission, controller, levels
+        vessel = VESSELS[sc.vessel](heading_deg=0.0)
+        iy, ix = rs.base_cell
+        start_xy = (float(env.x_km[ix]), float(env.y_km[iy]))
+        self.sim = sim = Simulation(env, vessel, start_xy=start_xy, start_time=start_time,
+                                    dt_s=sc.dt_s, seed=seed, base_cell=rs.base_cell)
+        sim.moored = True
+        self.ctx = Context(env, rs, mission, levels, [])
+        self.ctx._t0 = sim.t_s
+        self.per = int(round(sc.step_hours * 3600 / sc.dt_s))      # engine steps per MDP step
+        self.every = max(1, int(round(decision_s / sc.dt_s)))
+        self.i = 0
+        self.k = int(mission.next_k(0, rs.n_cells)[0, rs.base])
+        self.track = [] if keep_track else None
+        s0 = self.state(True)
+        self.started = controller.start(sim, s0, self.ctx)
+        self.result = MissionResult(controller.name, str(sim.time)[:16], s0.w, "refused", False,
+                                    self.k, log=self.ctx.log)
+        if isinstance(controller, PolicyController) and controller.plan.solution is not None:
+            self.result.predicted = (controller.plan.pr_mis, controller.plan.pr_ret)
+        self.done = not self.started
+
+    def state(self, boundary: bool) -> State:
+        sim = self.sim
+        cy, cx = sim.cell
+        c = int(self.rs.index[cy, cx])
+        d = int(np.clip(round(sim.vessel.damage / DAMAGE_STEP), 0, N_DAMAGE - 1))
+        w = int(self.levels[self.env.time_index(sim.t_s)])
+        return State(self.i // self.per, boundary, self.k, w, d, c)
+
+    @property
+    def hours(self) -> float:
+        return (self.sim.t_s - self.ctx._t0) / 3600.0
+
+    def step(self) -> bool:
+        """Advance one engine step; False once the mission is over."""
+        if self.done:
+            return False
+        i, per, sim = self.i, self.per, self.sim
+        boundary = i % per == 0
+        if boundary and i > 0:
+            c = self.state(True).c
+            if c >= 0:
+                self.k = int(self.mission.next_k(i // per, self.rs.n_cells)[self.k, c])
+        if i == self.mission.horizon * per:
+            return self._finish()
+        if boundary or i % self.every == 0:
+            self.controller.act(sim, self.state(boundary), self.ctx)
+        if not sim.running:
+            return self._finish()
+        sim.step()
+        if self.track is not None and i % self.every == 0:
+            self.track.append((self.hours, sim.x_km, sim.y_km))
+        self.i += 1
+        if not sim.running:
+            return self._finish()
+        return True
+
+    def _finish(self) -> bool:
+        sim, r = self.sim, self.result
+        r.outcome = "timeout"
+        if sim.status is Status.HOME:
+            r.outcome = "home"
+        elif sim.status in LOST_STATUSES:
+            r.outcome = "lost"
+            r.lost_reason = sim.status.value
+        r.k_final = self.k
+        r.mission = r.outcome == "home" and self.k == self.mission.n_cp
+        r.hours = self.hours
+        if self.track is not None:
+            r.track = np.array(self.track)
+        self.done = True
+        return False
+
+
 def run_mission(env: Environment, rs: ResolvedScenario, mission: Mission, controller: Controller,
                 levels: np.ndarray, start_time, seed: int = 0, decision_s: float = 600.0,
                 keep_track: bool = False) -> MissionResult:
-    sc = rs.scenario
-    vessel = VESSELS[sc.vessel](heading_deg=0.0)
-    iy, ix = rs.base_cell
-    start_xy = (float(env.x_km[ix]), float(env.y_km[iy]))
-    sim = Simulation(env, vessel, start_xy=start_xy, start_time=start_time, dt_s=sc.dt_s,
-                     seed=seed, base_cell=rs.base_cell)
-    sim.moored = True
-    log: list[tuple[float, str]] = []
-    ctx = Context(env, rs, mission, levels, log)
-    ctx._t0 = sim.t_s
-    C = rs.n_cells
-    per = int(round(sc.step_hours * 3600 / sc.dt_s))
-    every = max(1, int(round(decision_s / sc.dt_s)))
-    H = mission.horizon
-    k = int(mission.next_k(0, C)[0, rs.base])
+    runner = MissionRunner(env, rs, mission, controller, levels, start_time, seed, decision_s,
+                           keep_track)
+    while runner.step():
+        pass
+    return runner.result
 
-    def state(i: int, boundary: bool) -> State:
-        cy, cx = sim.cell
-        c = int(rs.index[cy, cx])
-        d = int(np.clip(round(sim.vessel.damage / DAMAGE_STEP), 0, N_DAMAGE - 1))
-        w = int(levels[env.time_index(sim.t_s)])
-        return State(i // per, boundary, k, w, d, c)
 
-    s0 = state(0, True)
-    track = [] if keep_track else None
-    started = controller.start(sim, s0, ctx)
-    result = MissionResult(controller.name, str(sim.time)[:16], s0.w, "refused", False, k, log=log)
-    if isinstance(controller, PolicyController) and controller.plan.solution is not None:
-        result.predicted = (controller.plan.pr_mis, controller.plan.pr_ret)
-    if not started:
-        return result
-    outcome = "timeout"
-    for i in range(H * per + 1):
-        boundary = i % per == 0
-        if boundary and i > 0:
-            c = state(i, True).c
-            if c >= 0:
-                k = int(mission.next_k(i // per, C)[k, c])
-        if i == H * per:
-            break
-        if boundary or i % every == 0:
-            controller.act(sim, state(i, boundary), ctx)
-        if not sim.running:
-            break
-        sim.step()
-        if track is not None and i % every == 0:
-            track.append(((sim.t_s - ctx._t0) / 3600.0, sim.x_km, sim.y_km))
-        if not sim.running:
-            break
-    if sim.status is Status.HOME:
-        outcome = "home"
-    elif sim.status in LOST_STATUSES:
-        outcome = "lost"
-        result.lost_reason = sim.status.value
-    elif sim.status is Status.END_OF_DATA:
-        outcome = "timeout"
-    result.outcome = outcome
-    result.k_final = k
-    result.mission = outcome == "home" and k == mission.n_cp
-    result.hours = (sim.t_s - ctx._t0) / 3600.0
-    if track is not None:
-        result.track = np.array(track)
-    return result
+# --- loading a synthesised policy --------------------------------------------------
+@dataclass
+class _StoredSolution:
+    policy: np.ndarray
+
+
+@dataclass
+class StoredPlan:
+    """The parts of a ``Synthesis`` that ``PolicyController`` needs, read back from disk."""
+
+    start: bool
+    reason: str
+    pr_mis: float | None
+    pr_ret: float | None
+    solution: _StoredSolution | None
+
+
+@dataclass
+class LoadedPolicy:
+    controller: PolicyController
+    levels: np.ndarray          # weather state per map hour
+    state_names: list[str]
+    scenario: Scenario
+
+
+def load_policy(out_dir, scenario: Scenario | None = None) -> LoadedPolicy:
+    """The synthesised policy of a ``sailor-plan run`` output folder
+    (``plan.npz`` and ``summary.json``), ready for ``MissionRunner``. The
+    scenario defaults to the one stored in ``summary.json``."""
+    import json
+    from pathlib import Path
+    out = Path(out_dir)
+    z = np.load(out / "plan.npz")
+    summary = json.loads((out / "summary.json").read_text())
+    sc = scenario or Scenario.from_dict(summary["scenario"])
+    names = list(summary["chain"]["states"])
+    plans = {}
+    for w, name in enumerate(names):
+        info = summary["synthesis"].get(name, {})
+        key = f"policy_w{w}"
+        sol = _StoredSolution(z[key]) if key in z.files else None
+        reason = info.get("reason", "") or ("no policy stored" if sol is None else "")
+        plans[w] = StoredPlan(bool(info.get("start", False)) and sol is not None, reason,
+                              info.get("pr_mis"), info.get("pr_ret"), sol)
+    ctl = PolicyController(plans, z["V_ret"], sc.headings_deg, float(sc.p))
+    return LoadedPolicy(ctl, z["levels"], names, sc)

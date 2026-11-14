@@ -43,7 +43,7 @@ Each module of `src/simulator/mapbuilder/` has a note named after its import pat
 - [[engine.vessel]]: `Vessel` base class, `VesselOutput`, `ControlSpec`, heading and rudder control schemes
 - [[engine.saildrone]]: the Saildrone demo vessels
 - [[engine.simulation]]: the time-stepping loop, damage rolls, stop conditions
-- [[viewer.app]]: interactive viewer with keyboard control
+- [[viewer.app]]: interactive viewer with keyboard control, or a synthesised policy sailing a mission
 - [[viewer.cli]]: the `sailor-sim` command
 
 ## Planner modules

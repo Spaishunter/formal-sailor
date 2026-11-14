@@ -5,6 +5,10 @@ Key bindings for the vessel come from its ``ControlSpec`` list, so any vessel
 
     space   pause / resume          + / -   faster / slower
     m       cycle background field  z       zoom on the vessel / whole map
+
+With a ``MissionRunner`` (``planner.execute``) the runner's controller, e.g.
+the synthesised MDP policy, sails the drone instead of the keyboard, and the
+viewer draws the base, the checkpoints and the mission state.
 """
 
 from __future__ import annotations
@@ -13,7 +17,7 @@ import numpy as np
 import matplotlib.pyplot as plt
 from matplotlib.colors import ListedColormap
 from matplotlib.lines import Line2D
-from matplotlib.patches import Polygon, Wedge
+from matplotlib.patches import Circle, Polygon, Rectangle, Wedge
 
 from ..engine.simulation import Simulation
 from ..engine.vessel import wrap180
@@ -40,8 +44,11 @@ def _rotate(points: np.ndarray, heading_deg: float) -> np.ndarray:
 
 
 class Viewer:
-    def __init__(self, sim: Simulation, field: str = "wind", speed_index: int = 2):
-        self.sim = sim
+    def __init__(self, sim: Simulation, field: str = "wind", speed_index: int = 2,
+                 runner=None, state_names: list[str] | None = None):
+        self.runner = runner
+        self.state_names = state_names
+        self.sim = sim = runner.sim if runner is not None else sim
         self.env = sim.env
         self.field = field
         self.speed_index = speed_index
@@ -51,7 +58,7 @@ class Viewer:
         self._shown_field = ""
 
         self.key_actions: dict[str, tuple[str, float | None]] = {}
-        for c in sim.vessel.controls:
+        for c in ([] if runner is not None else sim.vessel.controls):
             self.key_actions[c.decrease_key] = (c.name, -1.0)
             self.key_actions[c.increase_key] = (c.name, +1.0)
             if c.reset_key:
@@ -127,6 +134,8 @@ class Viewer:
         self.boat = Polygon(np.zeros((4, 2)), closed=True, facecolor="orange",
                             edgecolor="black", zorder=6)
         ax.add_patch(self.boat)
+        if self.runner is not None:
+            self._build_mission()
         ax.legend(handles=[
             Line2D([], [], color="#ff5050", label="track"),
             Line2D([], [], color="yellow", ls="--", label="commanded heading"),
@@ -150,14 +159,45 @@ class Viewer:
         self.fig.text(0.98, 0.01, self.env.attribution, ha="right", fontsize=8, color="grey")
         self.fig.canvas.mpl_connect("key_press_event", self.on_key)
 
+    def _build_mission(self) -> None:
+        """Base cell and checkpoint discs of the runner's scenario."""
+        e, rs = self.env, self.runner.rs
+        iy, ix = rs.base_cell
+        h = e.cell_km / 2
+        self.ax.add_patch(Rectangle((e.x_km[ix] - h, e.y_km[iy] - h), 2 * h, 2 * h, fill=False,
+                                    edgecolor="black", lw=2, zorder=5))
+        self.ax.text(e.x_km[ix], e.y_km[iy] - h, "base", ha="center", va="top", fontsize=8,
+                     zorder=5)
+        sc = rs.scenario
+        self.cp_patches = []
+        for n, cp in enumerate(sc.checkpoints):
+            c = Circle((cp.x_km, cp.y_km), max(sc.checkpoint_radius_km, e.cell_km / 2),
+                       fill=False, lw=2, edgecolor="red", zorder=5)
+            self.ax.add_patch(c)
+            self.ax.text(cp.x_km, cp.y_km, str(n + 1), ha="center", va="center",
+                         fontsize=10, weight="bold", color="white", zorder=5)
+            self.cp_patches.append(c)
+
+    def _update_mission(self) -> None:
+        k, m = self.runner.k, self.runner.mission
+        for n, c in enumerate(self.cp_patches):
+            if k == m.failed:
+                c.set_edgecolor("grey")
+                c.set_linestyle(":")
+                continue
+            c.set_edgecolor("lime" if n < k else "yellow" if n == k else "red")
+            c.set_linestyle("-" if n <= k else "--")
+
     # --- interaction ----------------------------------------------------------
     def help_lines(self) -> list[str]:
         lines = []
-        for c in self.sim.vessel.controls:
+        for c in ([] if self.runner is not None else self.sim.vessel.controls):
             line = f"{c.decrease_key}/{c.increase_key}: {c.label} -/+{c.step:g} {c.units}"
             if c.reset_key:
                 line += f", {c.reset_key}: centre"
             lines.append(line)
+        if self.runner is not None:
+            lines.append(f"controller: {self.runner.controller.name}")
         lines += ["space: pause   +/-: sim speed", "m: map field   z: zoom"]
         return lines
 
@@ -187,8 +227,15 @@ class Viewer:
     # --- drawing ------------------------------------------------------------------
     def update(self, _frame, advance: bool = True):
         sim, v, e = self.sim, self.sim.vessel, self.env
-        if advance and not self.paused and sim.running:
-            sim.run(SPEEDS[self.speed_index])
+        if advance and not self.paused:
+            if self.runner is not None:
+                for _ in range(SPEEDS[self.speed_index]):
+                    if not self.runner.step():
+                        break
+            elif sim.running:
+                sim.run(SPEEDS[self.speed_index])
+        if self.runner is not None:
+            self._update_mission()
         s = sim.sample()
 
         ti = e.time_index(sim.t_s)
@@ -250,6 +297,10 @@ class Viewer:
         self.info.set_text(self._info_text(s, twa))
         tstr = np.datetime_as_string(sim.time, unit="m").replace("T", " ")
         state = "PAUSED" if self.paused and sim.running else sim.status.value.upper()
+        if self.runner is not None and self.runner.done:
+            r = self.runner.result
+            state = "MISSION " + ("COMPLETE" if r.mission else
+                                  f"{r.outcome.upper()} ({r.k_final}/{self.runner.mission.n_cp})")
         self.title.set_text(f"{v.name}  |  {tstr} UTC  |  {state}  |  "
                             f"x{SPEEDS[self.speed_index] * sim.dt_s / 60:g} min/frame")
         return ()
@@ -260,8 +311,11 @@ class Viewer:
         if self._grid is not None:
             lat, lon = self._grid.unproject(sim.x_km, sim.y_km)
             pos += f"\n({float(lat):.3f}°, {float(lon):.3f}°)"
-        ctrl = "\n".join(f"{c.label:<15}{v.get_control(c.name):7.1f} {c.units}"
-                         for c in v.controls)
+        if self.runner is not None:
+            ctrl = "\n".join(self._mission_lines())
+        else:
+            ctrl = "\n".join(f"{c.label:<15}{v.get_control(c.name):7.1f} {c.units}"
+                             for c in v.controls)
         side = "stbd" if twa >= 0 else "port"
         lines = [
             pos, "",
@@ -286,6 +340,33 @@ class Viewer:
                 f" {np.datetime_as_string(self.env.time_at(t), unit='m')[5:].replace('T', ' ')} {msg}"
                 for t, msg in sim.events[-3:]]
         return "\n".join(lines)
+
+    def _mission_lines(self) -> list[str]:
+        r = self.runner
+        m, sc = r.mission, r.rs.scenario
+        st = r.state(False)
+        name = (self.state_names[st.w] if self.state_names and st.w < len(self.state_names)
+                else str(st.w))
+        if r.k < m.n_cp:
+            cp = sc.checkpoints[r.k]
+            goal = f"checkpoint {r.k + 1}/{m.n_cp} in {cp.open_h:g}-{cp.close_h:g} h"
+        elif r.k == m.n_cp:
+            goal = "all visited: return to base"
+        else:
+            goal = "window missed: return to base"
+        lines = [f"{'mission time':<15}{r.hours:7.1f} h   MDP step {st.t_step}",
+                 f"{'goal':<15}{goal}",
+                 f"{'weather state':<15}{name}"]
+        ctl = r.controller
+        if hasattr(ctl, "v_ret"):
+            mon = "return policy" if ctl.below else "mission policy"
+            lines += [f"{'policy action':<15}{ctl.action or '-'}",
+                      f"{'V_ret monitor':<15}{ctl.v_ret:7.3f}  (p = {ctl.p:g}) -> {mon}"]
+            if r.result.predicted is not None:
+                pm, pr = r.result.predicted
+                lines.append(f"{'predicted':<15}Pr(mis) {pm:.3f}  Pr(ret) {pr:.3f}")
+        lines += [f" t+{t:5.1f} h  {msg[:38]}" for t, msg in r.ctx.log[-3:]]
+        return lines
 
     def show(self) -> None:
         from matplotlib.animation import FuncAnimation

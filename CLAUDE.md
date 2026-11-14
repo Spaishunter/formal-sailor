@@ -39,6 +39,7 @@ sailor-map preview data/maps/<map>.nc --index 0
 sailor-map animate data/maps/<map>.nc --every 3
 sailor-sim view data/maps/<map>.nc [--vessel saildrone-rudder]   # interactive; --synthetic needs no map
 sailor-sim view --synthetic --steps 120 --snapshot out.png        # headless check of the viewer
+sailor-sim view data/maps/synthetic_season.nc --policy results/synthetic --start 2025-10-03   # policy sails a mission
 sailor-plan synth-season data/maps/synthetic_season.nc             # planner demo map, no network
 sailor-plan run data/maps/synthetic_season.nc --scenario scenarios/synthetic.json --out results/synthetic --workers 6
 ```

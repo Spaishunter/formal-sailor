@@ -13,8 +13,8 @@ from simulator.engine import Environment, Saildrone, Simulation, Status, synthet
 from simulator.engine.environment import EnvSample
 from simulator.planner.batch import ALIVE, BatchSim
 from simulator.planner.estimate import N_DAMAGE, TransitionModel, estimate
-from simulator.planner.execute import (PolicyController, ThresholdController, WaypointController,
-                                       run_mission)
+from simulator.planner.execute import (MissionRunner, PolicyController, ThresholdController,
+                                       WaypointController, load_policy, run_mission)
 from simulator.planner.scenario import Checkpoint, Scenario
 from simulator.planner.solve import (Mission, almost_sure_region, forward_eval, simulate_mdp, solve,
                                      solve_return, synthesize, synthesize_all, tradeoff)
@@ -390,6 +390,55 @@ def test_controllers_run_missions(small):
         assert r.mission == (r.outcome == "home" and r.k_final == mission.n_cp)
         if r.outcome != "refused":
             assert r.track is not None and len(r.track) > 0
+
+
+def _write_policy(small, out, p=0.9):
+    """A results folder in the layout of ``run_pipeline``."""
+    model, mission, ret = small["model"], small["mission"], small["ret"]
+    plans = synthesize_all(model, mission, p, 0, ret)
+    out.mkdir(parents=True, exist_ok=True)
+    save = dict(V_ret=ret.V_ret.astype(np.float32), levels=small["st"])
+    for w, s in plans.items():
+        if s.solution is not None:
+            save[f"policy_w{w}"] = s.solution.policy
+    np.savez_compressed(out / "plan.npz", **save)
+    names = [WeatherSpace().name(w) for w in range(model.n_w)]
+    sc = small["sc"].to_dict() | dict(p=p)
+    summary = dict(scenario=sc, chain=dict(states=names), synth_p=p, synthesis={
+        names[w]: dict(start=s.start, reason=s.reason, pr_mis=s.pr_mis, pr_ret=s.pr_ret)
+        for w, s in plans.items()})
+    (out / "summary.json").write_text(json.dumps(summary, default=float))
+    return plans
+
+
+def test_stored_policy_drives_runner_and_viewer(small, tmp_path):
+    import matplotlib
+    matplotlib.use("Agg")
+    from simulator.viewer.app import Viewer
+    from simulator.viewer.cli import main as sim_main
+
+    env, rs, mission = small["env"], small["rs"], small["mission"]
+    _write_policy(small, tmp_path / "res")
+    pol = load_policy(tmp_path / "res")
+    assert pol.scenario.p == 0.9 and len(pol.state_names) == small["model"].n_w
+    t0 = env.times[24 * 17]
+    ref = run_mission(env, rs, mission, load_policy(tmp_path / "res").controller, pol.levels, t0,
+                      seed=3)
+    runner = MissionRunner(env, rs, mission, pol.controller, pol.levels, t0, seed=3)
+    v = Viewer(None, runner=runner, state_names=pol.state_names)
+    assert v.sim is runner.sim and not v.key_actions          # the policy sails, not the keys
+    while not runner.done:
+        v.update(None)
+    r = runner.result
+    assert (r.outcome, r.k_final, r.mission) == (ref.outcome, ref.k_final, ref.mission)
+    assert r.hours == pytest.approx(ref.hours)
+    assert "mission time" in v.info.get_text()
+
+    small["ds"].to_netcdf(tmp_path / "m.nc")
+    snap = tmp_path / "v.png"
+    assert sim_main(["view", str(tmp_path / "m.nc"), "--policy", str(tmp_path / "res"),
+                     "--start", str(t0)[:13], "--steps", "200", "--snapshot", str(snap)]) == 0
+    assert snap.exists()
 
 
 def test_cli_synth_season(tmp_path):

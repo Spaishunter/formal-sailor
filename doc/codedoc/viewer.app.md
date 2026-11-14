@@ -9,11 +9,11 @@ Part of [[engine]].
 
 ## Purpose
 
-Interactive matplotlib window that runs a [[engine.simulation]] live and lets you steer the vessel from the keyboard.
+Interactive matplotlib window that runs a [[engine.simulation]] live and lets you steer the vessel from the keyboard, or watch a synthesised policy sail a mission ([[#Policy mode]]).
 
 ## Public API
 
-`Viewer(sim, field="wind", speed_index=2)` builds the figure and draws the first frame. `show()` starts a `FuncAnimation` (50 ms per frame) and opens the window. `update(frame, advance=True)` and `on_key(event)` are public so tests can drive the viewer headless.
+`Viewer(sim, field="wind", speed_index=2, runner=None, state_names=None)` builds the figure and draws the first frame. `show()` starts a `FuncAnimation` (50 ms per frame) and opens the window. `update(frame, advance=True)` and `on_key(event)` are public so tests can drive the viewer headless.
 
 `SPEEDS = (1, 2, 5, 10, 20, 60)` are the simulation steps per frame; `FIELDS = ("wind", "waves", "current")`.
 
@@ -34,6 +34,14 @@ Interactive matplotlib window that runs a [[engine.simulation]] live and lets yo
 | `m` | cycle the background field |
 | `z` | zoom to ±15 km around the vessel, or back to the whole map |
 
+## Policy mode
+
+With `runner` (a [[planner.execute#MissionRunner]]) the viewer steps the runner instead of the simulation, so the runner's controller sails the drone; `sim` is taken from the runner and the vessel's control keys are off. Extra drawing:
+
+- the base cell (black square) and the checkpoints (numbered discs of the scenario radius, at least half a cell): green = visited, yellow = next, red dashed = later, grey dotted = a window was missed (automaton failed);
+- in the info panel: mission time and MDP step, the goal (next checkpoint and its window, or return), the weather state (`state_names`), the policy action, the V_ret* monitor value against p and whether the return policy is in force, the predicted Pr(mis) and Pr(ret), and the last three mission-log lines;
+- in the title: MISSION COMPLETE, or the outcome and checkpoints reached, once the runner is done.
+
 ## How it works
 
 - The background mesh and arrows are redrawn only when the hour index or the field changes. The colour scale is 0 to the 99.5th percentile over all times, as in [[mapbuilder.preview]].
@@ -46,8 +54,8 @@ Interactive matplotlib window that runs a [[engine.simulation]] live and lets yo
 
 ## Tests
 
-`tests/test_viewer.py`: key handling for heading and rudder vessels, pause, sim speed, field cycling and zoom, all under Agg. See [[testing]].
+`tests/test_viewer.py`: key handling for heading and rudder vessels, pause, sim speed, field cycling and zoom, all under Agg. Policy mode: `tests/test_planner.py::test_stored_policy_drives_runner_and_viewer`. See [[testing]].
 
 ## Related
 
-[[viewer.cli]] · [[engine.vessel#ControlSpec]] · [[engine.simulation]]
+[[viewer.cli]] · [[engine.vessel#ControlSpec]] · [[engine.simulation]] · [[planner.execute]]

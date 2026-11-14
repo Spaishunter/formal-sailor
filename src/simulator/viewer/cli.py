@@ -35,6 +35,28 @@ def _make_sim(args) -> Simulation:
                       start_time=args.start, dt_s=args.dt, seed=args.seed)
 
 
+def _make_runner(args):
+    """MissionRunner with the synthesised policy of ``args.policy``."""
+    import numpy as np
+    from ..planner.cli import _load
+    from ..planner.execute import MissionRunner, load_policy
+    from ..planner.scenario import Scenario
+    from ..planner.solve import Mission
+
+    if not args.map:
+        raise ValueError("--policy needs the map the policy was synthesised on")
+    env = Environment(_load(args.map))
+    pol = load_policy(args.policy, Scenario.load(args.scenario) if args.scenario else None)
+    if pol.levels.size != env.times.size:
+        raise ValueError(f"the policy's weather labels cover {pol.levels.size} hours, the map "
+                         f"{env.times.size}: use the map the policy was synthesised on")
+    sc = pol.scenario
+    rs = sc.resolve(env)
+    start = np.datetime64(args.start or sc.test[0], "h")
+    return MissionRunner(env, rs, Mission.from_scenario(rs), pol.controller, pol.levels,
+                         start, seed=args.seed or 0, keep_track=False), pol.state_names
+
+
 def main(argv: list[str] | None = None) -> int:
     ap = argparse.ArgumentParser(prog="sailor-sim", description=__doc__)
     sub = ap.add_subparsers(dest="cmd", required=True)
@@ -45,14 +67,23 @@ def main(argv: list[str] | None = None) -> int:
     v.add_argument("--snapshot", type=Path,
                    help="save one PNG after --steps steps instead of opening a window")
     v.add_argument("--steps", type=int, default=0, help="steps to run before --snapshot")
+    v.add_argument("--policy", type=Path,
+                   help="sailor-plan run output folder: the synthesised policy sails the drone")
+    v.add_argument("--scenario", type=Path,
+                   help="with --policy: scenario JSON (default: the one stored with the policy)")
 
     r = sub.add_parser("run", help="headless run holding the initial heading")
     _add_common(r)
     r.add_argument("--hours", type=float, default=24.0)
 
     args = ap.parse_args(argv)
+    runner = names = None
     try:
-        sim = _make_sim(args)
+        if getattr(args, "policy", None):
+            runner, names = _make_runner(args)
+            sim = runner.sim
+        else:
+            sim = _make_sim(args)
     except ValueError as exc:
         print(f"error: {exc}", file=sys.stderr)
         return 2
@@ -71,8 +102,14 @@ def main(argv: list[str] | None = None) -> int:
         matplotlib.use("Agg")
     from .app import Viewer
 
-    sim.run(args.steps)
-    viewer = Viewer(sim, field=args.field)
+    if runner is not None:
+        for _ in range(args.steps):
+            if not runner.step():
+                break
+        viewer = Viewer(sim, field=args.field, speed_index=4, runner=runner, state_names=names)
+    else:
+        sim.run(args.steps)
+        viewer = Viewer(sim, field=args.field)
     if args.snapshot:
         args.snapshot.parent.mkdir(parents=True, exist_ok=True)
         viewer.fig.savefig(args.snapshot, dpi=110)

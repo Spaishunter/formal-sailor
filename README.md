@@ -91,11 +91,14 @@ sailor-sim view data/maps/<map>.nc            # Saildrone with a heading autopil
 sailor-sim view data/maps/<map>.nc --vessel saildrone-rudder --x -20 --y 10
 sailor-sim view --synthetic                   # made-up map, no build needed
 sailor-sim run data/maps/<map>.nc --heading 135 --hours 24   # headless
+sailor-sim view data/maps/synthetic_season.nc --policy results/synthetic --start 2025-10-03   # the MDP policy sails
 ```
 
 In the viewer, left/right steer (target heading or rudder), space pauses, `+`/`-`
 change the simulation speed, `m` cycles wind/waves/current, and `z` zooms on the
-vessel. Vessels, controls and the engine are described in
+vessel. With `--policy` the synthesised MDP policy of a `sailor-plan run` folder
+sails a full mission instead: base, checkpoints, the runtime monitor's V_ret and
+the policy's actions are shown live. Vessels, controls and the engine are described in
 [engine](doc/codedoc/engine.md).
 
 ## Quick start: plan a mission
