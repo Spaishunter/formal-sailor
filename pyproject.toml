@@ -22,11 +22,12 @@ dependencies = [
 ]
 
 [project.optional-dependencies]
-dev = ["pytest>=8", "responses>=0.25"]
+dev = ["pytest>=8", "responses>=0.25", "pymdptoolbox>=4.0b3"]
 
 [project.scripts]
 sailor-map = "simulator.mapbuilder.cli:main"
 sailor-sim = "simulator.viewer.cli:main"
+sailor-plan = "simulator.planner.cli:main"
 
 [tool.hatch.build.targets.wheel]
 packages = ["src/simulator"]

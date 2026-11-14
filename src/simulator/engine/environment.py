@@ -212,3 +212,104 @@ def synthetic_map(size: int = 30, cell_km: float = 5.0, hours: int = 72,
                     grid_size=size, grid_centre_lat=0.0, grid_centre_lon=0.0,
                     attribution="synthetic data (no Open-Meteo)")
     return ds
+
+
+def synthetic_season(size: int = 20, cell_km: float = 5.0, days: int = 60, seed: int = 0,
+                     start: str = "2025-06-01T00:00", storm_every_days: float = 6.0,
+                     coast_cells: int = 2, jet_at: float = 0.7,
+                     jet_speed: float = 1.6) -> xr.Dataset:
+    """A long made-up map that resembles the proposal's area (no network).
+
+    Land along the western edge (a slightly wavy coast about ``coast_cells``
+    wide), a northward jet like the Gulf Stream centred at ``jet_at`` of the
+    width (0 = west, 1 = east), trade-like background wind, and storms that
+    arrive on average every ``storm_every_days`` days, build up over about a
+    day and cross the area. Waves follow the wind with a lag and are higher
+    where the wind blows against the jet. Same variables as a real map, seeded,
+    float32. Used by the planner's tests and demo; real maps replace it unchanged.
+    """
+    rng = np.random.default_rng(seed)
+    hours = int(days * 24) + 1
+    x = (np.arange(size) - (size - 1) / 2.0) * cell_km
+    y = x.copy()
+    xx, yy = np.meshgrid(x, y)
+    half = size * cell_km / 2.0
+    tt = np.arange(hours, dtype=float)
+    times = np.datetime64(start, "ns") + np.arange(hours) * np.timedelta64(1, "h")
+
+    coast = coast_cells + np.round(0.8 * np.sin(np.arange(size) / 3.0)).astype(int)
+    land = np.arange(size)[None, :] < coast[:, None]
+
+    def ou(mean: float, sd: float, tau_h: float) -> np.ndarray:
+        """Hourly Ornstein-Uhlenbeck series."""
+        a = np.exp(-1.0 / tau_h)
+        out = np.empty(hours)
+        out[0] = mean
+        noise = rng.normal(0.0, sd * np.sqrt(1 - a * a), hours)
+        for i in range(1, hours):
+            out[i] = mean + a * (out[i - 1] - mean) + noise[i]
+        return out
+
+    bg_speed = np.clip(ou(7.0, 2.0, 24.0), 1.0, None)
+    bg_from = np.radians(ou(90.0, 40.0, 36.0))
+    shape = (hours, size, size)
+    e = np.broadcast_to((-bg_speed * np.sin(bg_from))[:, None, None], shape).copy()  # air motion
+    n = np.broadcast_to((-bg_speed * np.cos(bg_from))[:, None, None], shape).copy()
+
+    # storms: systems larger than the map with counter-clockwise, slightly inward flow
+    t = rng.exponential(storm_every_days * 24.0)
+    while t < hours:
+        peak = rng.uniform(11.0, 21.0)
+        heading = np.radians(rng.uniform(0.0, 360.0))
+        vel = rng.uniform(15.0, 35.0)                       # km/h
+        radius = rng.uniform(1.0, 2.0) * half
+        dt = tt - t
+        amp = peak * np.exp(-0.5 * (dt / 18.0) ** 2)
+        cx = (dt * vel * np.sin(heading))[:, None, None] + rng.uniform(-half, half)
+        cy = (dt * vel * np.cos(heading))[:, None, None] + rng.uniform(-half, half)
+        rx, ry = xx[None] - cx, yy[None] - cy
+        r = np.hypot(rx, ry) + 1e-6
+        w = amp[:, None, None] * np.exp(-0.5 * (r / radius) ** 2)
+        e += w * (-ry / r * 0.94 - rx / r * 0.34)
+        n += w * (rx / r * 0.94 - ry / r * 0.34)
+        t += rng.exponential(storm_every_days * 24.0) + 24.0
+    speed = np.hypot(e, n)
+    wind_from = np.degrees(np.arctan2(-e, -n)) % 360.0
+    gusts = speed * (1.3 + 0.1 * rng.random(shape))
+
+    core = (-half + jet_at * 2 * half) + 6.0 * np.sin(tt / (24 * 5.0))[:, None, None]
+    jet = jet_speed * np.exp(-0.5 * ((xx[None] - core) / (0.24 * half)) ** 2)
+    cu = np.full(shape, 0.05)
+    cv = 0.1 + jet
+
+    target = 0.3 + 0.0115 * speed ** 2
+    against = np.clip(np.cos(np.radians(wind_from)), 0.0, None) * np.clip(jet / jet_speed, 0, 1)
+    target *= 1.0 + 0.5 * against
+    hs = np.empty_like(target)
+    hs[0] = target[0]
+    a = 1.0 - np.exp(-1.0 / 4.0)
+    for i in range(1, hours):
+        hs[i] = hs[i - 1] + a * (target[i] - hs[i - 1])
+    swell_h = np.broadcast_to((0.8 + 0.3 * np.sin(tt / 50.0))[:, None, None], shape)
+
+    marine = np.where(land[None], np.nan, 1.0)
+    data = {
+        "wind_speed": speed, "wind_direction": wind_from,
+        "wind_u": e, "wind_v": n, "wind_gusts": gusts,
+        "wave_height": hs * marine, "wave_direction": wind_from * marine,
+        "wave_period": (3.0 + 1.2 * np.sqrt(hs)) * marine,
+        "swell_height": swell_h * marine,
+        "swell_direction": np.full(shape, 100.0) * marine,
+        "swell_period": np.full(shape, 10.0) * marine,
+        "current_u": cu * marine, "current_v": cv * marine,
+    }
+    ds = xr.Dataset({k: (("time", "y", "x"), np.asarray(v, dtype=np.float32))
+                     for k, v in data.items()},
+                    coords={"time": times, "y": y, "x": x})
+    ds["current_speed"] = np.hypot(ds.current_u, ds.current_v)
+    ds["land_mask"] = (("y", "x"), land)
+    ds["land_fraction"] = (("y", "x"), land.astype(np.float32))
+    ds.attrs.update(title="formal-sailor synthetic season", grid_cell_km=cell_km,
+                    grid_size=size, grid_centre_lat=0.0, grid_centre_lon=0.0,
+                    time_step_hours=1, attribution="synthetic data (no Open-Meteo)")
+    return ds

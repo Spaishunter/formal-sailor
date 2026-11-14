@@ -30,6 +30,7 @@ class SaildroneHull(Vessel):
     damage_gust_coeff: ClassVar[float] = 0.01
     damage_wave_limit_m: ClassVar[float] = 5.0
     damage_wave_coeff: ClassVar[float] = 0.04
+    damage_beam_coeff: ClassVar[float] = 1.0      # beam seas double the wave hazard
     damage_per_event: ClassVar[float] = 0.25
     damage_speed_loss: ClassVar[float] = 0.5
 
