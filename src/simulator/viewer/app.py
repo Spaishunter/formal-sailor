@@ -5,6 +5,7 @@ Key bindings for the vessel come from its ``ControlSpec`` list, so any vessel
 
     space   pause / resume          + / -   faster / slower
     m       cycle background field  z       zoom on the vessel / whole map
+    c       current overlay on / back to the previous field
 
 With a ``MissionRunner`` (``planner.execute``) the runner's controller, e.g.
 the synthesised MDP policy, sails the drone instead of the keyboard, and the
@@ -51,6 +52,7 @@ class Viewer:
         self.sim = sim = runner.sim if runner is not None else sim
         self.env = sim.env
         self.field = field
+        self._before_current = "wind" if field == "current" else field
         self.speed_index = speed_index
         self.paused = False
         self.zoomed = False
@@ -63,7 +65,7 @@ class Viewer:
             self.key_actions[c.increase_key] = (c.name, +1.0)
             if c.reset_key:
                 self.key_actions[c.reset_key] = (c.name, None)
-        _free_keys(set(self.key_actions) | {" ", "+", "=", "-", "m", "z"})
+        _free_keys(set(self.key_actions) | {" ", "+", "=", "-", "m", "z", "c"})
 
         self._grid = None
         try:
@@ -198,7 +200,7 @@ class Viewer:
             lines.append(line)
         if self.runner is not None:
             lines.append(f"controller: {self.runner.controller.name}")
-        lines += ["space: pause   +/-: sim speed", "m: map field   z: zoom"]
+        lines += ["space: pause   +/-: sim speed", "m: map field   c: current   z: zoom"]
         return lines
 
     def on_key(self, event) -> None:
@@ -218,6 +220,11 @@ class Viewer:
             self.speed_index = max(0, self.speed_index - 1)
         elif key == "m":
             self.field = FIELDS[(FIELDS.index(self.field) + 1) % len(FIELDS)]
+        elif key == "c":
+            if self.field == "current":
+                self.field = self._before_current
+            else:
+                self._before_current, self.field = self.field, "current"
         elif key == "z":
             self.zoomed = not self.zoomed
         else:

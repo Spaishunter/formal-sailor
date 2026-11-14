@@ -32,6 +32,7 @@ Interactive matplotlib window that runs a [[engine.simulation]] live and lets yo
 | space | pause / resume |
 | `+` / `-` | faster / slower (`SPEEDS`) |
 | `m` | cycle the background field |
+| `c` | switch the background to the current; again: back to the previous field |
 | `z` | zoom to ±15 km around the vessel, or back to the whole map |
 
 ## Policy mode

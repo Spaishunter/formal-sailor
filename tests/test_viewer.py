@@ -36,6 +36,10 @@ def test_heading_keys_and_global_keys(env):
     assert v.speed_index == 3
     v.on_key(key("m"))
     assert v.field == "waves"
+    v.on_key(key("c"))
+    assert v.field == "current"
+    v.on_key(key("c"))
+    assert v.field == "waves"               # back to the field before
     v.on_key(key(" "))
     t = sim.t_s
     v.update(0)
