@@ -4,7 +4,7 @@ This file provides guidance to Claude Code (claude.ai/code) when working with co
 
 ## Project
 
-Sailing-drone simulator for a university course (Formal Methods in Robotics & AI), built by a team of three. Component 1, the **map builder** (`src/simulator/mapbuilder/`), is done. A first **simulator engine** (`src/simulator/engine/`: vessels, damage, simulation loop) and **viewer** (`src/simulator/viewer/`, `sailor-sim`) exist. Planned next: a forecast layer, storm cells, checkpoints, and an MDP with a provably safe policy. Avoid heavyweight frameworks (no ROS or Gazebo).
+Sailing-drone simulator for a university course (Formal Methods in Robotics & AI), built by a team of three. Component 1, the **map builder** (`src/simulator/mapbuilder/`), is done. A first **simulator engine** (`src/simulator/engine/`: vessels, damage, base cell, simulation loop), **viewer** (`src/simulator/viewer/`, `sailor-sim`) and **planner** (`src/simulator/planner/`, `sailor-plan`: the course proposal's MDP abstraction, synthesis, runtime monitor and evaluation) exist. Optional later: a forecast layer and storm cells. Avoid heavyweight frameworks (no ROS or Gazebo).
 
 ## Use the code documentation first
 
@@ -39,6 +39,8 @@ sailor-map preview data/maps/<map>.nc --index 0
 sailor-map animate data/maps/<map>.nc --every 3
 sailor-sim view data/maps/<map>.nc [--vessel saildrone-rudder]   # interactive; --synthetic needs no map
 sailor-sim view --synthetic --steps 120 --snapshot out.png        # headless check of the viewer
+sailor-plan synth-season data/maps/synthetic_season.nc             # planner demo map, no network
+sailor-plan run data/maps/synthetic_season.nc --scenario scenarios/synthetic.json --out results/synthetic --workers 6
 ```
 
 `data/` is gitignored. It holds the built maps (`data/maps/`) and the permanent HTTP cache (`data/cache/open_meteo.sqlite`). A real build makes real API calls against rate-limited free quotas. Use `--dry-run` first, and prefer small maps when you only need to verify something.
@@ -57,3 +59,4 @@ These are summarised from the docs. The details and the reasons are in the linke
 - Tests must not hit the network. Use the `fake_api` and `build_kwargs` fixtures, and pass `today=TODAY`. → `testing.md`
 - Open-Meteo data is CC BY 4.0, and the attribution must stay in datasets and figures.
 - A vessel's only output is `VesselOutput(heading, speed through water)`; the engine adds the current. New vessels = control mixin + class attributes, registered in `VESSELS`. → `engine.md`
+- The planner's `BatchSim` copies the engine physics. Change one, change the other (and `test_batch_matches_simulation` must keep passing). → `planner.batch.md`

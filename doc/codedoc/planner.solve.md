@@ -1,0 +1,65 @@
+---
+tags: [codedoc, planner]
+source: src/simulator/planner/solve.py
+---
+
+# planner.solve
+
+Part of [[planner]].
+
+## Purpose
+
+Backward induction on the product of the MDP with the mission automaton: return values, the recoverable region, the shielded Lagrangian synthesis, the almost-sure region, and two independent checks of the result.
+
+## Public API
+
+### Mission
+
+The DFA for φ_mis: `Mission(checkpoints, windows, horizon)`, `from_scenario(rs)`, `return_only(H)`. States `k = 0 .. n_cp` (checkpoints visited), `failed = n_cp + 1`. `next_k(t, C)` gives the state after arriving in each cell at step t: advance if the cell belongs to the next checkpoint and t is inside its window, fail once that window has closed.
+
+### solve
+
+`solve(model, mission, mu=0, objective="lagrange", shield=None, store=True, store_values=False) -> Solution`
+
+Maximises Pr(mis) + μ Pr(ret) (μ = `LEXICOGRAPHIC` = ∞: return first), or Pr(ret) with `objective="return"`. Docking pays 1 to Pr(ret) and, with k = n_cp, 1 to Pr(mis); *lost* and the horizon pay 0. Ties go to the higher Pr(ret), then dock, wait, headings. `Solution`: `policy` (int8 [H, n_k, n_w, 4, C], action ids 0..K−1 headings, K wait, K+1 dock), optional value arrays, `v0_mis`, `v0_ret` at t = 0, `at(k, w, d, c)`.
+
+### Return values and shield
+
+`solve_return(model, H) -> (Shield, Solution)`: V_ret*[t, w, d, c] and π_ret. `Shield(V_ret, pi_ret, p)` is the runtime monitor: in states with V_ret* < p the policy is π_ret.
+
+### Synthesis
+
+| Function | Meaning |
+|---|---|
+| `synthesize_all(model, mission, p, k0, ret, min_mission=1e-3)` | per departure state w0: smallest μ (grid `MU_GRID`, then bisection) whose **shielded** policy has Pr(ret) ≥ p at s0 = (0, k0, w0, 0, base); returns `Synthesis` objects |
+| `synthesize(...)` | the same for one w0 |
+| `depart_value(model, V_ret, w0)` | best return probability over actions that leave the base |
+| `tradeoff(model, mission, ps, k0, ret)` | Pr(mis) [p, w0] at the smallest grid μ meeting each p |
+
+`Synthesis`: `feasible`, `v_ret_max` (= V_ret(s0)), `v_ret_depart`, `mu`, `pr_mis`, `pr_ret`, `mis_max` (Pr(mis) at μ = 0), `start`, `reason`, `solution`.
+
+### Checks and the almost-sure region
+
+| Function | Meaning |
+|---|---|
+| `forward_eval(model, sol, w0, k0)` | exact Pr(mission/home/lost/timeout) by pushing the distribution forward; equals the backward values |
+| `simulate_mdp(model, sol, w0, k0, n, rng)` | Monte Carlo inside the MDP (evaluation level a) |
+| `almost_sure_region(model, H)` | bool [n_w, 4, C] at t = 0: some policy returns with probability 1, as a graph fixed point on `model.support` (or the non-zeros of T); a state is safe only if it is safe for every next weather state |
+
+## How it works
+
+Per step t: E[V_{t+1}] over the next weather state (P_W), remap by `next_k(t + 1)`, then one sparse product `T[w] @ U` per weather state for all actions, damage levels, cells and automaton states at once (Pr(mis) and Pr(ret) side by side). The shield replaces the chosen action where V_ret* < p. One backward pass gives the values for every s0, so `synthesize_all` caches solves by μ and shares them across departure states.
+
+## Gotchas
+
+- V_ret(s0) is 1 whenever the drone may dock at departure, so the proposal's feasibility test never fails on its own. The planner refuses to start when the constrained Pr(mission) is not above `min_mission`; `v_ret_depart` shows the return probability of actually leaving.
+- The policy is deterministic; the exact optimum of the constrained problem may randomise between two policies, so the result is slightly conservative (as stated in the proposal).
+- The monitor is per state, not latched: if V_ret* climbs back above p (for example after a repair), the mission policy resumes.
+
+## Tests
+
+`test_return_values_on_a_line`, `test_mission_values_and_lagrangian_tradeoff`, `test_solver_matches_dense_reference` (an independent dense implementation), `test_solver_matches_pymdptoolbox` (skipped unless `pymdptoolbox` is installed), `test_almost_sure_region_on_a_line`, `test_mission_automaton`, `test_synthesis_meets_the_constraint_exactly`. See [[testing]].
+
+## Related
+
+[[planner.estimate]] · [[planner.execute]]

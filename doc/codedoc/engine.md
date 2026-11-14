@@ -70,10 +70,10 @@ The engine reads only the dataset; it never imports the fetch code or touches th
 - [[engine.environment]]: `Environment`, `EnvSample`, `synthetic_map`
 - [[engine.vessel]]: `Vessel`, `VesselOutput`, `ControlSpec`, `HeadingControl`, `RudderControl`
 - [[engine.saildrone]]: the Saildrone demo vessels
-- [[engine.simulation]]: `Simulation`, `Status`, `TrackPoint`
+- [[engine.simulation]]: `Simulation`, `Status`, `TrackPoint`, the base cell
 - [[viewer.app]]: the interactive matplotlib viewer
 - [[viewer.cli]]: the `sailor-sim` command
 
 ## Not modelled yet
 
-Leeway and windage (a vessel in irons only drifts with the current), apparent wind, checkpoints and base, repair, storm cells ([[roadmap#Storm cells]]), forecasts ([[roadmap#Forecast layer]]).
+Leeway and windage (a vessel in irons only drifts with the current), apparent wind, repair time (repair is instant in the base cell), storm cells ([[roadmap#Storm cells]]), forecasts ([[roadmap#Forecast layer]]). Checkpoints and missions live in the [[planner]].

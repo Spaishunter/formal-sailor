@@ -45,10 +45,12 @@ The tests never call Open-Meteo. `responses` intercepts every HTTP request, and 
 | `test_preview_cli.py` | [[mapbuilder.preview]] and [[mapbuilder.cli]] |
 | `test_engine.py` | [[engine.environment]], [[engine.vessel]], [[engine.simulation]] on `synthetic_map` data (no build, no network) |
 | `test_viewer.py` | [[viewer.app]] key handling and [[viewer.cli]], headless under Agg |
+| `test_planner.py` | engine extensions (beam seas, base, harbour), [[planner.batch]] against `Simulation`, [[planner.weather]], [[planner.scenario]], the automaton and [[planner.solve]] on hand-built models (incl. an independent dense reference and, if installed, pymdptoolbox), end to end on a small `synthetic_season`, the controllers, `sailor-plan` |
 
 ## Writing new tests
 
 - Use `fake_api` and `build_kwargs` for anything that calls `build_map`. Keep grids small (about 10–12 cells, 1–2 days) so the suite stays fast.
 - Assert `fake_api.calls == 0` when testing errors that must happen before fetching.
 - Pick test sites whose geography is known to be stable in GLOBE (see `test_landmask.py`).
+- Planner tests use `synthetic_season` ([[engine.environment#synthetic_season]]) or hand-built `TransitionModel`s (`line_model` in `test_planner.py`); keep maps at about 8 cells and a few samples.
 - Engine tests don't need `build_map`: use `synthetic_map` ([[engine.environment#synthetic_map]]) and overwrite fields for uniform conditions (the `calm` helper in `test_engine.py`).

@@ -15,7 +15,7 @@ a simplified MDP and test a provably safe policy against it.
 | Forecast layer: archived forecasts at several lead times | planned | [roadmap](doc/codedoc/roadmap.md) |
 | Storm cells: thresholds on wind, gusts, waves | planned | [roadmap](doc/codedoc/roadmap.md) |
 | Simulator engine and viewer: vessels, damage, manual control | first version | [engine](doc/codedoc/engine.md) |
-| Checkpoints, MDP, safe policy | planned | [roadmap](doc/codedoc/roadmap.md) |
+| Planner: MDP abstraction, synthesis with a 95% return guarantee, runtime monitor, evaluation | first version | [planner](doc/codedoc/planner.md) |
 
 ## Repository layout
 
@@ -24,12 +24,15 @@ src/simulator/          Python package (import name `simulator`)
   mapbuilder/           component 1: builds map datasets
   engine/               simulator engine: environment, vessels, simulation loop
   viewer/               interactive viewer and `sailor-sim` command
+  planner/              MDP abstraction, synthesis, evaluation, `sailor-plan` command
 tests/                  pytest suite (network always mocked)
 doc/codedoc/            code documentation (Markdown, Obsidian vault)
 doc/reports/            course reports
-scripts/                helper scripts
+scenarios/              mission scenarios for the planner (JSON)
+results/                planner results (reports and figures)
+scripts/                run_demo.sh, build_florida_2025.sh
 data/                   gitignored: built maps (data/maps/) and the HTTP cache (data/cache/)
-pyproject.toml          dependencies, `sailor-map` and `sailor-sim` commands, pytest config
+pyproject.toml          dependencies, `sailor-map`, `sailor-sim`, `sailor-plan` commands, pytest config
 CLAUDE.md               guidance for Claude Code in this repo
 ```
 
@@ -94,6 +97,23 @@ In the viewer, left/right steer (target heading or rudder), space pauses, `+`/`-
 change the simulation speed, `m` cycles wind/waves/current, and `z` zooms on the
 vessel. Vessels, controls and the engine are described in
 [engine](doc/codedoc/engine.md).
+
+## Quick start: plan a mission
+
+```bash
+# synthetic season, no network (about 30 min per run on 6 cores)
+sailor-plan synth-season data/maps/synthetic_season.nc
+sailor-plan run data/maps/synthetic_season.nc --scenario scenarios/synthetic.json --out results/synthetic --workers 6
+
+# the proposal's area off Florida: build 2025 month by month (one month per day of API quota)
+scripts/build_florida_2025.sh
+sailor-plan run data/maps/florida_2025.nc --scenario scenarios/florida.json --out results/florida --workers 6
+```
+
+`run` estimates the MDP from the map, synthesises the mission policy under the
+return constraint, evaluates it against two baselines and writes
+`report.md`, figures and `summary.json` into the output folder. See
+[planner](doc/codedoc/planner.md).
 
 ## Documentation
 

@@ -20,7 +20,7 @@ Entry point for the code docs of **formal-sailor**, a sailing-drone simulator fo
 | Forecast layer | planned | [[roadmap#Forecast layer]] |
 | Storm cells | planned | [[roadmap#Storm cells]] |
 | Simulator engine and viewer: vessels, damage, manual control | done (first version) | [[engine]] |
-| Checkpoints, MDP | planned | [[roadmap#MDP abstraction and synthesis]] |
+| Planner: MDP abstraction, synthesis, runtime monitor, evaluation | done (first version) | [[planner]] |
 
 ## Map builder modules
 
@@ -45,6 +45,21 @@ Each module of `src/simulator/mapbuilder/` has a note named after its import pat
 - [[engine.simulation]]: the time-stepping loop, damage rolls, stop conditions
 - [[viewer.app]]: interactive viewer with keyboard control
 - [[viewer.cli]]: the `sailor-sim` command
+
+## Planner modules
+
+`src/simulator/planner/`, overview in [[planner]]:
+
+- [[planner.scenario]]: mission scenario (base, checkpoints, windows, MDP settings) and its placement on a map
+- [[planner.weather]]: weather levels and wind sectors, the chain P_W, chain-sampled weather
+- [[planner.batch]]: vectorised engine physics for the Monte Carlo estimate
+- [[planner.estimate]]: the transition model P_CD
+- [[planner.solve]]: mission automaton, backward induction, shield, Lagrangian synthesis, almost-sure region
+- [[planner.execute]]: policy and baseline controllers in the simulator
+- [[planner.evaluate]]: evaluation levels b and c, metrics, intervals
+- [[planner.pipeline]]: the whole proposal in one call, and the report
+- [[planner.figures]]: result figures
+- [[planner.cli]]: the `sailor-plan` command
 
 ## Reference
 

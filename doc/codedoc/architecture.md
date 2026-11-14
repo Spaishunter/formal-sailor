@@ -14,10 +14,13 @@ src/simulator/          the Python package (import name `simulator`)
   mapbuilder/           component 1: map builder → [[mapbuilder]]
   engine/               simulator engine: environment, vessels, simulation loop → [[engine]]
   viewer/               interactive viewer and `sailor-sim` command → [[viewer.app]]
+  planner/              MDP abstraction, synthesis, monitor, evaluation, `sailor-plan` → [[planner]]
 tests/                  pytest suite, network mocked → [[testing]]
 doc/codedoc/            these notes (Obsidian vault)
 doc/reports/            course reports
-scripts/                helper scripts (empty so far)
+scenarios/              mission scenarios for the planner (JSON) → [[planner.scenario]]
+results/                planner results: report.md, figures, summary.json (models and plans are gitignored)
+scripts/                run_demo.sh (synthetic demo), build_florida_2025.sh (real map, monthly)
 data/                   gitignored: built maps (data/maps/) and the HTTP cache (data/cache/)
 ```
 
@@ -32,7 +35,8 @@ flowchart LR
     SIM --> VIEW[viewer: manual control]
     DS -. planned .-> FC[forecast layer]
     DS -. planned .-> ST[storm cells]
-    SIM -. planned .-> MDP[checkpoints, MDP abstraction + safe policy]
+    SIM --> MDP[planner: MDP abstraction, synthesis, monitor, evaluation]
+    DS --> MDP
 ```
 
 The **map dataset** is the contract between the map builder and everything after it. Its format is documented in [[dataset-format]], and every component reads it with `load_map` ([[mapbuilder.build#load_map]]). The planned components only read the dataset, so they don't depend on Open-Meteo or the network.
@@ -51,6 +55,8 @@ The **map dataset** is the contract between the map builder and everything after
 | Vessel interface | a vessel outputs only heading + speed through water; the engine adds the current ([[engine]]) | vessels stay swappable; current moves every vessel alike |
 | Vessel variants | control mixin + class attributes ([[engine.vessel]]) | steering (heading vs rudder) and hull/damage parameters vary independently |
 | Viewer | matplotlib `FuncAnimation`, key bindings from `ControlSpec` ([[viewer.app]]) | no extra GUI dependency; any vessel works without viewer changes |
+| MDP estimation | vectorised copy of the engine physics ([[planner.batch]]), tested against `Simulation` | millions of one-step runs in minutes instead of days |
+| Runtime monitor | built into the policy as a shield ([[planner.solve]]) | the computed probabilities are those of the controller that runs |
 
 ## Dependencies
 

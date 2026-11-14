@@ -15,31 +15,23 @@ The course proposal (`doc/reports/proposal.tex`) fixes the details: the area off
 ## Done
 
 - **Map builder:** [[mapbuilder]]. It produces the [[dataset-format]] for any centre, cell size, map size and date range (2025 onward).
-- **Simulator engine and viewer (first version):** [[engine]]. Vessel base class with swappable control schemes, a Saildrone demo vessel, wave losses, a damage model, grounding and map-edge checks, and an interactive viewer with keyboard control (`sailor-sim`).
+- **Simulator engine and viewer (first version):** [[engine]]. Vessel base class with swappable control schemes, a Saildrone demo vessel, wave losses, a damage model with the beam-sea factor, a base cell with repair, harbour mooring and docking, grounding and map-edge checks, and an interactive viewer with keyboard control (`sailor-sim`).
+- **Planner (first version):** [[planner]]. Everything in the proposal's approach: weather chain, Monte Carlo MDP, mission automaton, return values and R_p, shielded Lagrangian synthesis with the runtime monitor, almost-sure comparison, two baselines, evaluation at three levels, figures and a report (`sailor-plan`). Demonstrated on a synthetic season (`results/`).
 
 ## Planned
 
-The MDP track below is what the proposal commits to. Forecast layer and storm cells are not used by the proposal and are optional.
+The forecast layer and storm cells are not used by the proposal and are optional.
 
 ### Data for the proposal area
 
-- Choose the extent and cell size from the MDP's cost (about 120 N² states per time slice for an N × N grid, plus the simulation runs needed to estimate it), then build the map near 29° N for most of 2025, including the storm season (June to November), so there are training and held-out months. For scale, a 30 × 30 hourly map is about 1 MB per day (roughly 370 MB per year) and uses a large share of the daily Open-Meteo quota, so build it month by month with `--dry-run` first.
+- Build 2025 for the proposal's area with `scripts/build_florida_2025.sh` (29.0° N, 80.25° W, 30 × 30 cells of 5 km; about 2800 weighted calls per month, so one month per day of quota; resumable), then `sailor-plan run data/maps/florida_2025.nc --scenario scenarios/florida.json --out results/florida`. About 850 water cells: estimation scales linearly from the demo's 360 cells.
+- If the grid stays open in the proposal, choose extent and cell size from the MDP's cost: about `C · 4 · n_w · (n_cp + 2)` product states per time slice (120 N² for an N × N grid with three weather levels and five checkpoints) and `n_w · (K + 1) · 4 · C · samples` simulation runs.
 - Decide between Open-Meteo and the Copernicus provider (branch `feature/copernicus-provider`); the proposal's data paragraph and attribution must name the one used.
 
-### Engine extensions
+### Open modelling questions
 
-- **Beam-sea damage term:** multiply the wave term of the hazard by `1 + β sin²ψ`, with ψ the angle between heading and wave direction ([[engine.vessel#Vessel]]).
-- **Base and checkpoints:** a base cell with zero hazard that repairs the drone (`damage ← 0`), a dock action that ends the run as *home*, and checkpoint cells with time windows.
-- **Wait action:** no loiter mode exists. Pointing into the wind gives speed 0 and pure current drift, which may serve as "wait".
-- **Grounding:** decide whether `GROUNDED` counts as lost in the evaluation; leaving the map (`OUT_OF_BOUNDS`) does.
-- **Runs under sampled conditions:** estimating the MDP needs simulator runs with conditions drawn per weather level rather than replayed from a map, e.g. via datasets built like [[engine.environment#synthetic_map]].
-
-### MDP abstraction and synthesis
-
-- **Weather chain:** label each hour calm / building / storm from region-wide maximum gusts and wave height; count transitions at the MDP step Δ (3–6 h).
-- **Motion and damage:** for each water cell, damage level, action (K headings + wait + dock) and weather level, run the simulator from random start points for Δ and record the landing cell and number of damage events together. At about 33 µs per simulator step, 100 runs per configuration cost roughly 5–27 CPU-hours, so parallelise or vectorise.
-- **Synthesis:** product with the mission DFA (progress counter 0–5, *done*, *failed*), backward induction for the return values and the recoverable region `R_p`, Lagrangian bisection for the constrained mission policy, and a runtime monitor. A policy drives a vessel through `Vessel.set_control` and `Simulation.step` ([[engine.simulation]]); `Environment.cell_of` maps positions to cells ([[engine.environment]]).
-- **Evaluation:** the policy run inside the MDP, in the simulator with sampled weather, and in the simulator on held-out real weather; baselines are a straight-line waypoint follower and a threshold rule.
+- **Weather state:** three levels lose the wind direction and the persistence of real weather; `wind_sectors = 4` is implemented as an option. A richer spatial weather model or an adversarial weather player (stochastic game) are the extensions the proposal asks the instructor about.
+- **Repair time:** repair is instant in the base cell.
 
 ### Forecast layer
 

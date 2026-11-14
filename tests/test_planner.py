@@ -397,3 +397,15 @@ def test_cli_synth_season(tmp_path):
     out = tmp_path / "s.nc"
     assert main(["synth-season", str(out), "--size", "6", "--days", "3"]) == 0
     assert out.exists()
+
+
+def test_concat_rejoins_split_maps():
+    from simulator.planner.cli import concat_maps
+    ds = synthetic_season(size=6, cell_km=5.0, days=4, seed=0)
+    a, b = ds.isel(time=slice(0, 50)), ds.isel(time=slice(49, None))
+    out = concat_maps([a, b])
+    assert out.sizes["time"] == ds.sizes["time"]
+    assert np.allclose(out.wind_speed.values, ds.wind_speed.values)
+    assert (out.land_mask.values == ds.land_mask.values).all()
+    with pytest.raises(ValueError):
+        concat_maps([ds.isel(time=slice(0, 10)), ds.isel(time=slice(20, 30))])
