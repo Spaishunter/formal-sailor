@@ -6,6 +6,7 @@ Key bindings for the vessel come from its ``ControlSpec`` list, so any vessel
     space   pause / resume          + / -   faster / slower
     m       cycle background field  z       zoom on the vessel / whole map
     c       current overlay on / back to the previous field
+    r       restart the run (needs a ``restart`` function)
 
 With a ``MissionRunner`` (``planner.execute``) the runner's controller, e.g.
 the synthesised MDP policy, sails the drone instead of the keyboard, and the
@@ -46,7 +47,9 @@ def _rotate(points: np.ndarray, heading_deg: float) -> np.ndarray:
 
 class Viewer:
     def __init__(self, sim: Simulation, field: str = "wind", speed_index: int = 2,
-                 runner=None, state_names: list[str] | None = None):
+                 runner=None, state_names: list[str] | None = None, restart=None):
+        self.restart = restart          # () -> new Simulation, or new MissionRunner in policy mode
+        self.restarts = 0
         self.runner = runner
         self.state_names = state_names
         self.sim = sim = runner.sim if runner is not None else sim
@@ -65,7 +68,7 @@ class Viewer:
             self.key_actions[c.increase_key] = (c.name, +1.0)
             if c.reset_key:
                 self.key_actions[c.reset_key] = (c.name, None)
-        _free_keys(set(self.key_actions) | {" ", "+", "=", "-", "m", "z", "c"})
+        _free_keys(set(self.key_actions) | {" ", "+", "=", "-", "m", "z", "c", "r"})
 
         self._grid = None
         try:
@@ -201,6 +204,8 @@ class Viewer:
         if self.runner is not None:
             lines.append(f"controller: {self.runner.controller.name}")
         lines += ["space: pause   +/-: sim speed", "m: map field   c: current   z: zoom"]
+        if self.restart is not None:
+            lines.append("r: restart")
         return lines
 
     def on_key(self, event) -> None:
@@ -225,11 +230,25 @@ class Viewer:
                 self.field = self._before_current
             else:
                 self._before_current, self.field = self.field, "current"
+        elif key == "r":
+            if self.restart is None:
+                return
+            self._restart()
         elif key == "z":
             self.zoomed = not self.zoomed
         else:
             return
         self.update(None, advance=False)
+
+    def _restart(self) -> None:
+        """Start the run again: a fresh simulation (or mission) from the restart function."""
+        new = self.restart()
+        if self.runner is not None:
+            self.runner, self.sim = new, new.sim
+        else:
+            self.sim = new
+        self.restarts += 1
+        self._shown_ti = -1                       # redraw the background for the start hour
 
     # --- drawing ------------------------------------------------------------------
     def update(self, _frame, advance: bool = True):

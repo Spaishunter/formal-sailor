@@ -96,7 +96,7 @@ sailor-sim view data/maps/synthetic_season.nc --policy results/synthetic --start
 
 In the viewer, left/right steer (target heading or rudder), space pauses, `+`/`-`
 change the simulation speed, `m` cycles wind/waves/current, `c` jumps to the
-current and back, and `z` zooms on the
+current and back, `r` restarts the run, and `z` zooms on the
 vessel. With `--policy` the synthesised MDP policy of a `sailor-plan run` folder
 sails a full mission instead: base, checkpoints, the runtime monitor's V_ret and
 the policy's actions are shown live. Vessels, controls and the engine are described in

@@ -50,6 +50,21 @@ def test_heading_keys_and_global_keys(env):
     plt.close(v.fig)
 
 
+def test_restart_key(env):
+    def new():
+        return Simulation(env, Saildrone(heading_deg=90), start_xy=(15, 0))
+    v = Viewer(new(), restart=new)
+    first = v.sim
+    v.update(0)
+    v.update(0)
+    assert first.t_s > first.track[0].t_s
+    v.on_key(key("r"))
+    assert v.sim is not first and v.restarts == 1
+    assert v.sim.t_s == v.sim.track[0].t_s and (v.sim.x_km, v.sim.y_km) == (15, 0)
+    assert "r: restart" in v.info.get_text()
+    plt.close(v.fig)
+
+
 def test_rudder_keys_and_reset(env):
     sim = Simulation(env, SaildroneRudder(), start_xy=(15, 0))
     v = Viewer(sim, field="current")

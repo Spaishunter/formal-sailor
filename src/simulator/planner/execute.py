@@ -134,6 +134,7 @@ class PolicyController(Controller):
         plan = self.plans[s.w]
         self.plan = plan
         self.below = False
+        self.action, self.v_ret = "", float("nan")
         self.mode = "wait"
         if not plan.start:
             ctx.say(sim, f"refused: {plan.reason}")

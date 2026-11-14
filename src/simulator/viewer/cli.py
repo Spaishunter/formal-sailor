@@ -53,8 +53,12 @@ def _make_runner(args):
     sc = pol.scenario
     rs = sc.resolve(env)
     start = np.datetime64(args.start or sc.test[0], "h")
-    return MissionRunner(env, rs, Mission.from_scenario(rs), pol.controller, pol.levels,
-                         start, seed=args.seed or 0, keep_track=False), pol.state_names
+    mission = Mission.from_scenario(rs)
+
+    def new_runner() -> MissionRunner:
+        return MissionRunner(env, rs, mission, pol.controller, pol.levels, start,
+                             seed=args.seed or 0)
+    return new_runner, pol.state_names
 
 
 def main(argv: list[str] | None = None) -> int:
@@ -80,7 +84,8 @@ def main(argv: list[str] | None = None) -> int:
     runner = names = None
     try:
         if getattr(args, "policy", None):
-            runner, names = _make_runner(args)
+            new_runner, names = _make_runner(args)
+            runner = new_runner()
             sim = runner.sim
         else:
             sim = _make_sim(args)
@@ -106,10 +111,11 @@ def main(argv: list[str] | None = None) -> int:
         for _ in range(args.steps):
             if not runner.step():
                 break
-        viewer = Viewer(sim, field=args.field, speed_index=4, runner=runner, state_names=names)
+        viewer = Viewer(sim, field=args.field, speed_index=4, runner=runner, state_names=names,
+                        restart=new_runner)
     else:
         sim.run(args.steps)
-        viewer = Viewer(sim, field=args.field)
+        viewer = Viewer(sim, field=args.field, restart=lambda: _make_sim(args))
     if args.snapshot:
         args.snapshot.parent.mkdir(parents=True, exist_ok=True)
         viewer.fig.savefig(args.snapshot, dpi=110)

@@ -13,7 +13,7 @@ Interactive matplotlib window that runs a [[engine.simulation]] live and lets yo
 
 ## Public API
 
-`Viewer(sim, field="wind", speed_index=2, runner=None, state_names=None)` builds the figure and draws the first frame. `show()` starts a `FuncAnimation` (50 ms per frame) and opens the window. `update(frame, advance=True)` and `on_key(event)` are public so tests can drive the viewer headless.
+`Viewer(sim, field="wind", speed_index=2, runner=None, state_names=None, restart=None)` builds the figure and draws the first frame. `show()` starts a `FuncAnimation` (50 ms per frame) and opens the window. `restart` is a function returning a fresh `Simulation` (or a fresh `MissionRunner` in policy mode); with it, `r` starts the run again and `restarts` counts how often. `update(frame, advance=True)` and `on_key(event)` are public so tests can drive the viewer headless.
 
 `SPEEDS = (1, 2, 5, 10, 20, 60)` are the simulation steps per frame; `FIELDS = ("wind", "waves", "current")`.
 
@@ -33,6 +33,7 @@ Interactive matplotlib window that runs a [[engine.simulation]] live and lets yo
 | `+` / `-` | faster / slower (`SPEEDS`) |
 | `m` | cycle the background field |
 | `c` | switch the background to the current; again: back to the previous field |
+| `r` | restart: a fresh simulation (or mission) from the start; only with a `restart` function, which `sailor-sim view` always passes |
 | `z` | zoom to ±15 km around the vessel, or back to the whole map |
 
 ## Policy mode
@@ -46,6 +47,7 @@ With `runner` (a [[planner.execute#MissionRunner]]) the viewer steps the runner 
 ## How it works
 
 - The background mesh and arrows are redrawn only when the hour index or the field changes. The colour scale is 0 to the 99.5th percentile over all times, as in [[mapbuilder.preview]].
+- A restart replays with the same `--seed`, so a policy mission restarted with a fixed seed is identical to the first run; the weather is the map's and never changes.
 - On start it removes the keys it uses from matplotlib's default `keymap.*` shortcuts (e.g. left/right are "back/forward" by default).
 - Lat/lon are computed with [[mapbuilder.grid#GridSpec]] from the dataset's `grid_centre_*` attributes.
 

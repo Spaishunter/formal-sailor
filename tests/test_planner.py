@@ -4,6 +4,7 @@ No network: everything runs on synthetic maps or hand-built models."""
 from __future__ import annotations
 
 import json
+from types import SimpleNamespace
 
 import numpy as np
 import pytest
@@ -424,8 +425,14 @@ def test_stored_policy_drives_runner_and_viewer(small, tmp_path):
     t0 = env.times[24 * 17]
     ref = run_mission(env, rs, mission, load_policy(tmp_path / "res").controller, pol.levels, t0,
                       seed=3)
-    runner = MissionRunner(env, rs, mission, pol.controller, pol.levels, t0, seed=3)
-    v = Viewer(None, runner=runner, state_names=pol.state_names)
+    def new_runner():
+        return MissionRunner(env, rs, mission, pol.controller, pol.levels, t0, seed=3)
+    runner = new_runner()
+    v = Viewer(None, runner=runner, state_names=pol.state_names, restart=new_runner)
+    v.update(None)
+    v.on_key(SimpleNamespace(key="r"))                       # restart: a fresh mission
+    assert v.runner is not runner and v.runner.i == 0 and v.sim is v.runner.sim
+    runner = v.runner
     assert v.sim is runner.sim and not v.key_actions          # the policy sails, not the keys
     while not runner.done:
         v.update(None)
