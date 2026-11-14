@@ -39,7 +39,7 @@
     "checkpoint_radius_km": 6.0,
     "step_hours": 3,
     "horizon_days": 14,
-    "n_headings": 8,
+    "n_headings": 16,
     "p": 0.95,
     "synth_p": null,
     "min_mission": 0.001,
@@ -128,25 +128,25 @@
     "notes": [],
     "outcome_share": {
       "calm": {
-        "alive": 0.83141,
-        "destroyed": 7e-05,
-        "out_of_bounds": 0.12314,
-        "grounded": 0.04538
+        "alive": 0.82399,
+        "destroyed": 8e-05,
+        "out_of_bounds": 0.12748,
+        "grounded": 0.04844
       },
       "building": {
-        "alive": 0.78299,
-        "destroyed": 0.00072,
-        "out_of_bounds": 0.15137,
-        "grounded": 0.06492
+        "alive": 0.77204,
+        "destroyed": 0.0007,
+        "out_of_bounds": 0.15825,
+        "grounded": 0.06902
       },
       "storm": {
-        "alive": 0.75844,
-        "destroyed": 0.03751,
-        "out_of_bounds": 0.14751,
-        "grounded": 0.05654
+        "alive": 0.74919,
+        "destroyed": 0.03699,
+        "out_of_bounds": 0.15383,
+        "grounded": 0.05999
       }
     },
-    "seconds": 212.4
+    "seconds": 396.6
   },
   "synthesis": {
     "calm": {
@@ -155,10 +155,10 @@
       "reason": "",
       "v_ret_s0": 1.0,
       "v_ret_depart": 1.0000000000000007,
-      "mu": 0.034794571632367405,
-      "pr_mis": 0.825762145965472,
-      "pr_ret": 0.9502324147605775,
-      "pr_mis_unconstrained": 0.8258357330684029,
+      "mu": 0.0,
+      "pr_mis": 0.9612079998974896,
+      "pr_ret": 0.9862318929412139,
+      "pr_mis_unconstrained": 0.9612079998974896,
       "share": 0.8985655737704918
     },
     "building": {
@@ -167,10 +167,10 @@
       "reason": "",
       "v_ret_s0": 1.0,
       "v_ret_depart": 1.0000000000000007,
-      "mu": 0.06238918839931486,
-      "pr_mis": 0.8241393499152625,
-      "pr_ret": 0.9501441323307286,
-      "pr_mis_unconstrained": 0.824300558770158,
+      "mu": 0.0,
+      "pr_mis": 0.959263232866087,
+      "pr_ret": 0.9852735563146335,
+      "pr_mis_unconstrained": 0.959263232866087,
       "share": 0.06898907103825136
     },
     "storm": {
@@ -179,10 +179,10 @@
       "reason": "",
       "v_ret_s0": 1.0,
       "v_ret_depart": 1.0000000000000007,
-      "mu": 0.16350634827105864,
-      "pr_mis": 0.8105932546681228,
-      "pr_ret": 0.9500476544445473,
-      "pr_mis_unconstrained": 0.8113164659620733,
+      "mu": 0.0,
+      "pr_mis": 0.9555289920821936,
+      "pr_ret": 0.9834326856039153,
+      "pr_mis_unconstrained": 0.9555289920821936,
       "share": 0.03244535519125683
     }
   },
@@ -191,179 +191,179 @@
     {
       "p": 0.8,
       "w0": "calm",
-      "pr_mis": 0.8289
+      "pr_mis": 0.9636
     },
     {
       "p": 0.8,
       "w0": "building",
-      "pr_mis": 0.8275
+      "pr_mis": 0.9617
     },
     {
       "p": 0.8,
       "w0": "storm",
-      "pr_mis": 0.8149
+      "pr_mis": 0.9582
     },
     {
       "p": 0.85,
       "w0": "calm",
-      "pr_mis": 0.8286
+      "pr_mis": 0.9633
     },
     {
       "p": 0.85,
       "w0": "building",
-      "pr_mis": 0.8272
+      "pr_mis": 0.9615
     },
     {
       "p": 0.85,
       "w0": "storm",
-      "pr_mis": 0.8145
+      "pr_mis": 0.9579
     },
     {
       "p": 0.9,
       "w0": "calm",
-      "pr_mis": 0.8282
+      "pr_mis": 0.9628
     },
     {
       "p": 0.9,
       "w0": "building",
-      "pr_mis": 0.8268
+      "pr_mis": 0.961
     },
     {
       "p": 0.9,
       "w0": "storm",
-      "pr_mis": 0.814
+      "pr_mis": 0.9573
     },
     {
       "p": 0.93,
       "w0": "calm",
-      "pr_mis": 0.8269
+      "pr_mis": 0.9622
     },
     {
       "p": 0.93,
       "w0": "building",
-      "pr_mis": 0.8254
+      "pr_mis": 0.9603
     },
     {
       "p": 0.93,
       "w0": "storm",
-      "pr_mis": 0.8126
+      "pr_mis": 0.9566
     },
     {
       "p": 0.95,
       "w0": "calm",
-      "pr_mis": 0.8255
+      "pr_mis": 0.9612
     },
     {
       "p": 0.95,
       "w0": "building",
-      "pr_mis": 0.824
+      "pr_mis": 0.9593
     },
     {
       "p": 0.95,
       "w0": "storm",
-      "pr_mis": 0.809
+      "pr_mis": 0.9555
     },
     {
       "p": 0.97,
       "w0": "calm",
-      "pr_mis": 0.8128
+      "pr_mis": 0.9606
     },
     {
       "p": 0.97,
       "w0": "building",
-      "pr_mis": 0.8109
+      "pr_mis": 0.9586
     },
     {
       "p": 0.97,
       "w0": "storm",
-      "pr_mis": 0.7969
+      "pr_mis": 0.9547
     },
     {
       "p": 0.99,
       "w0": "calm",
-      "pr_mis": 0.7483
+      "pr_mis": 0.9548
     },
     {
       "p": 0.99,
       "w0": "building",
-      "pr_mis": 0.7437
+      "pr_mis": 0.9525
     },
     {
       "p": 0.99,
       "w0": "storm",
-      "pr_mis": 0.7201
+      "pr_mis": 0.9481
     }
   ],
   "regions": {
-    "Rp_share": 0.7988425925925926,
-    "Rp_share_lambda0_zero": 0.8425925925925926,
-    "AS_share": 0.005555555555555556,
+    "Rp_share": 0.8497685185185185,
+    "Rp_share_lambda0_zero": 0.8780092592592592,
+    "AS_share": 0.004629629629629629,
     "AS_subset_of_Rp_lambda0_zero": true,
     "per_level": {
       "calm": {
-        "Rp_d0": 0.9472222222222222,
-        "AS_d0": 0.008333333333333333
+        "Rp_d0": 0.9527777777777777,
+        "AS_d0": 0.002777777777777778
       },
       "building": {
-        "Rp_d0": 0.9888888888888889,
+        "Rp_d0": 0.9944444444444445,
         "AS_d0": 0.011111111111111112
       },
       "storm": {
-        "Rp_d0": 0.9888888888888889,
+        "Rp_d0": 0.9972222222222222,
         "AS_d0": 0.002777777777777778
       }
     }
   },
   "mdp_check": {
     "calm": {
-      "predicted_mis": 0.825762145965472,
-      "predicted_ret": 0.9502324147605775,
+      "predicted_mis": 0.9612079998974896,
+      "predicted_ret": 0.9862318929412139,
       "simulated": {
-        "home": 0.9452,
-        "mission": 0.814,
-        "lost": 0.0548,
+        "home": 0.987,
+        "mission": 0.9634,
+        "lost": 0.013,
         "timeout": 0.0
       },
       "n": 5000,
       "exact": {
-        "mission": 0.8257621459654745,
-        "home": 0.9502324147605803,
-        "lost": 0.04976758479095676,
-        "timeout": 4.485102281445645e-10
+        "mission": 0.9612079998974908,
+        "home": 0.9862318929412154,
+        "lost": 0.013768107058808366,
+        "timeout": 2.422096358399898e-14
       }
     },
     "building": {
-      "predicted_mis": 0.8241393499152625,
-      "predicted_ret": 0.9501441323307286,
+      "predicted_mis": 0.959263232866087,
+      "predicted_ret": 0.9852735563146335,
       "simulated": {
-        "home": 0.9484,
-        "mission": 0.8184,
-        "lost": 0.0516,
+        "home": 0.9864,
+        "mission": 0.9586,
+        "lost": 0.0136,
         "timeout": 0.0
       },
       "n": 5000,
       "exact": {
-        "mission": 0.8241393499152642,
-        "home": 0.95014413233073,
-        "lost": 0.049855867220905556,
-        "timeout": 4.484104840148083e-10
+        "mission": 0.9592632328660876,
+        "home": 0.9852735563146345,
+        "lost": 0.014726443685388156,
+        "timeout": 2.4418060842259942e-14
       }
     },
     "storm": {
-      "predicted_mis": 0.8105932546681228,
-      "predicted_ret": 0.9500476544445473,
+      "predicted_mis": 0.9555289920821936,
+      "predicted_ret": 0.9834326856039153,
       "simulated": {
-        "home": 0.9528,
-        "mission": 0.8118,
-        "lost": 0.0472,
+        "home": 0.9806,
+        "mission": 0.9542,
+        "lost": 0.0194,
         "timeout": 0.0
       },
       "n": 5000,
       "exact": {
-        "mission": 0.810593254668123,
-        "home": 0.9500476544445475,
-        "lost": 0.04995234510467408,
-        "timeout": 4.5082322741969457e-10
+        "mission": 0.9555289920821942,
+        "home": 0.9834326856039165,
+        "lost": 0.016567314396106377,
+        "timeout": 2.4728372750185954e-14
       }
     }
   },
@@ -372,24 +372,23 @@
       "level": "b",
       "controller": "mdp-policy",
       "n": 100,
-      "mission": 0.89,
-      "returned": 0.97,
-      "lost": 0.03,
+      "mission": 0.99,
+      "returned": 0.99,
+      "lost": 0.01,
       "timeout": 0.0,
       "refused": 0.0,
       "mission_ci": [
-        0.8136853697209698,
-        0.9374586804477487
+        0.9455124752390653,
+        0.9982326134344526
       ],
       "returned_ci": [
-        0.915479219195973,
-        0.9897456617765851
+        0.9455124752390653,
+        0.9982326134344526
       ],
-      "pred_mission": 0.8254263122185208,
-      "pred_returned": 0.9502269539056598,
+      "pred_mission": 0.9610555244005557,
+      "pred_returned": 0.9861567420619369,
       "lost_reasons": {
-        "grounded": 2,
-        "out of bounds": 1
+        "lost (damage)": 1
       }
     },
     {
@@ -440,23 +439,23 @@
       "level": "c",
       "controller": "mdp-policy",
       "n": 47,
-      "mission": 0.2765957446808511,
-      "returned": 0.8723404255319149,
-      "lost": 0.1276595744680851,
+      "mission": 0.3617021276595745,
+      "returned": 0.723404255319149,
+      "lost": 0.2765957446808511,
       "timeout": 0.0,
       "refused": 0.0,
       "mission_ci": [
-        0.12,
-        0.42857142857142855
+        0.15611733490566038,
+        0.5660377358490566
       ],
       "returned_ci": [
-        0.7186383928571428,
-        0.9688733552631572
+        0.5364686040477427,
+        0.8636363636363636
       ],
-      "pred_mission": 0.8247939188613856,
-      "pred_returned": 0.9502206215489161,
+      "pred_mission": 0.9608455100369386,
+      "pred_returned": 0.9860532201324502,
       "lost_reasons": {
-        "out of bounds": 5,
+        "out of bounds": 12,
         "lost (damage)": 1
       }
     },
@@ -501,24 +500,24 @@
       ],
       "lost_reasons": {
         "out of bounds": 27,
-        "grounded": 1,
-        "lost (damage)": 1
+        "lost (damage)": 1,
+        "grounded": 1
       }
     }
   ],
   "example_log": [
     [
       0.0,
-      "departure level 0: predicted Pr(mis)=0.826, Pr(ret)=0.950"
+      "departure level 0: predicted Pr(mis)=0.961, Pr(ret)=0.986"
     ]
   ],
   "timings_s": {
-    "estimate": 212.5,
-    "synthesis": 28.8,
-    "tradeoff": 19.5,
-    "almost_sure": 111.4,
-    "eval_b": 40.2,
-    "eval_c": 14.8,
-    "total": 479.8
+    "estimate": 396.9,
+    "synthesis": 4.8,
+    "tradeoff": 15.3,
+    "almost_sure": 199.6,
+    "eval_b": 40.0,
+    "eval_c": 14.0,
+    "total": 723.9
   }
 }

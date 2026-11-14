@@ -11,7 +11,7 @@
   "checkpoint_radius_km": 6.0,
   "step_hours": 3,
   "horizon_days": 14,
-  "n_headings": 8,
+  "n_headings": 16,
   "p": 0.95,
   "weather": {"building_gust_mps": 15.0, "building_wave_m": 3.0, "storm_gust_mps": 22.0, "storm_wave_m": 5.0},
   "train": ["2025-06-01", "2025-09-30"],

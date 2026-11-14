@@ -101,7 +101,8 @@ def run_pipeline(ds: xr.Dataset, sc: Scenario, out_dir: str | Path, samples: int
             m = TransitionModel.load(path)
             if (m.meta.get("n_samples") == n and m.meta.get("seed") == seed
                     and m.n_cells == rs.n_cells and m.meta.get("lambda0") == cls.damage_base_per_h
-                    and m.n_w == nw):
+                    and m.n_w == nw and m.step_hours == sc.step_hours
+                    and np.array_equal(m.headings_deg, sc.headings_deg)):
                 log(f"reusing {path.name}")
                 return m
         log(f"estimating {path.name}: {n} runs per (level, action, damage, cell)")

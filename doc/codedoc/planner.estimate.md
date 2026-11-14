@@ -40,7 +40,7 @@ For every weather state w, action a (K headings, then wait), damage level d and 
 
 ## Gotchas
 
-- Cost is `n_w · (K + 1) · 4 · C · n_samples` runs of `Δ / dt_s` steps. 360 cells, 3 states, 100 samples: about 4 minutes. Real cell counts (≈ 850 for 30 × 30 off Florida) scale linearly; with 4 wind sectors, × 4.
+- Cost is `n_w · (K + 1) · 4 · C · n_samples` runs of `Δ / dt_s` steps. 360 cells, 3 states, 100 samples: about 4 minutes with 8 headings, 7 minutes with 16 (6 workers). Real cell counts (≈ 850 for 30 × 30 off Florida) scale linearly; with 4 wind sectors, × 4.
 - Estimates are only as good as the training period: a storm state seen in a few hours gives a noisy P_CD.
 
 ## Tests

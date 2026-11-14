@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Reproduce results/synthetic and results/synthetic_sectors (no network, ~1 h on 6 cores).
+# Reproduce results/synthetic and results/synthetic_sectors (no network, ~1.5 h on 6 cores with 16 headings).
 set -euo pipefail
 cd "$(dirname "$0")/.."
 PY=${PY:-.venv/bin/python}

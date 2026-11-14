@@ -19,7 +19,7 @@ Writes into `out_dir`:
 
 | File | Content |
 |---|---|
-| `model.npz`, `model_as.npz` | the main model and the λ0 = 0 model with supports ([[planner.estimate]]); reused when samples, seed, cells, λ0 and weather states match |
+| `model.npz`, `model_as.npz` | the main model and the λ0 = 0 model with supports ([[planner.estimate]]); reused when samples, seed, cells, λ0, weather states, headings and step length match |
 | `plan.npz` | V_ret*, π_ret, R_p, almost-sure region, weather states per hour, the policy per departure state |
 | `summary.json` | every number of the report |
 | `missions.csv` | one row per mission and controller |

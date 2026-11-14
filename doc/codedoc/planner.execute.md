@@ -47,6 +47,7 @@ Waiting means pointing into the wind (no headway, drift with the current), moore
 
 - Checkpoint visits count only at step boundaries, for all controllers, so the comparison uses the specification's time grid.
 - Baselines may dock at any decision time; the policy only at boundaries.
+- A heading action is held for the whole step Δ: the policy cannot tack within a step. When the wind turns against the chosen heading the drone stalls in the no-go cone. On the synthetic test period (16 headings) that is about 39 % of the policy's sailing time with one wind sector and 25 % with four (8 headings: 43 % and 29 %). A course-made-good action with automatic tacking would remove it, but [[planner.batch]] and the estimate would have to follow.
 
 ## Tests
 
