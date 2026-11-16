@@ -1,0 +1,48 @@
+---
+tags: [codedoc, viewer]
+source: src/simulator/viewer/multi.py
+---
+
+# viewer.multi
+
+Part of [[engine]].
+
+## Purpose
+
+Several synthesised policies sailing the same mission in one window, one boat each, so they can be compared directly.
+
+## Public API
+
+`MultiViewer(policies, field="wind", speed_index=4)`: `policies` is a list of `(name, make_runner, state_names)`; `make_runner()` returns a fresh [[planner.execute#MissionRunner]] and is called again on restart. `update(frame, advance=True)` and `on_key(event)` as in [[viewer.app]]; `runners`, `boats`, `restarts` for tests.
+
+`COLOURS`: boat colours, in the order of `policies`.
+
+Started by `sailor-sim view MAP --policy A --policy B ...` ([[viewer.cli]]).
+
+## Layout
+
+- **Map**: background field, base, the accepted cells of every checkpoint (white, numbered), and per policy a track and a boat in its colour (faded once it has failed).
+- **Panel**: mission time; per policy, its name in the boat's colour, then status (next checkpoint, returning, MISSION COMPLETE, LOST (reason), …), checkpoints done, the policy's action, V_ret* and whether the monitor's return policy is in force, weather state, damage, speed over ground and distance sailed.
+- **Title**: number of policies, UTC time, RUNNING / PAUSED / ALL DONE, minutes per frame.
+
+## Keys
+
+space pause, `+`/`-` speed, `m` cycle wind/waves/current/risk, `c` current on/off, `h` damage risk on/off ([[viewer.app#Risk overlays]]), `r` restart every boat. No vessel keys and no zoom.
+
+## How it works
+
+- A subclass of `Viewer` that replaces the figure, `update` and the panel and reuses the background fields, colour scales and risk map.
+- Every frame each runner takes the same number of engine steps, so the boats share one clock and the same weather; a finished runner stops and the clock follows the boats still sailing.
+- All runners use the same start time and seed. The checkpoints and base are drawn from the first policy's scenario; the policies are expected to share the mission.
+
+## Gotchas
+
+- Each policy's `plan.npz` is loaded in full (≈ 230 MB for 8 sectors), so several 8-sector policies need a few GB of memory.
+
+## Tests
+
+`tests/test_planner.py::test_multi_viewer_sails_policies_in_lockstep`. See [[testing]].
+
+## Related
+
+[[viewer.app]] · [[viewer.cli]] · [[planner.execute]]

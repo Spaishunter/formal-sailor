@@ -44,6 +44,7 @@ Each module of `src/simulator/mapbuilder/` has a note named after its import pat
 - [[engine.saildrone]]: the Saildrone demo vessels
 - [[engine.simulation]]: the time-stepping loop, damage rolls, stop conditions
 - [[viewer.app]]: interactive viewer with keyboard control, or a synthesised policy sailing a mission
+- [[viewer.multi]]: several policies sailing one mission side by side in one window
 - [[viewer.cli]]: the `sailor-sim` command
 
 ## Planner modules

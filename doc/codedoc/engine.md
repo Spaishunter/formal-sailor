@@ -72,6 +72,7 @@ The engine reads only the dataset; it never imports the fetch code or touches th
 - [[engine.saildrone]]: the Saildrone demo vessels
 - [[engine.simulation]]: `Simulation`, `Status`, `TrackPoint`, the base cell
 - [[viewer.app]]: the interactive matplotlib viewer
+- [[viewer.multi]]: several policies in one window
 - [[viewer.cli]]: the `sailor-sim` command
 
 ## Not modelled yet

@@ -500,6 +500,43 @@ def test_stored_policy_drives_runner_and_viewer(small, tmp_path):
     assert snap.exists()
 
 
+def test_multi_viewer_sails_policies_in_lockstep(small, tmp_path):
+    import matplotlib
+    matplotlib.use("Agg")
+    import matplotlib.pyplot as plt
+    from simulator.viewer.cli import main as sim_main
+    from simulator.viewer.multi import MultiViewer
+
+    env, rs, mission = small["env"], small["rs"], small["mission"]
+    _write_policy(small, tmp_path / "a", p=0.9)
+    _write_policy(small, tmp_path / "b", p=0.5)
+    t0 = env.times[24 * 17]
+    pols = []
+    for name in ("a", "b"):
+        pol = load_policy(tmp_path / name)
+        pols.append((name, lambda pol=pol: MissionRunner(env, rs, mission, pol.controller,
+                                                         pol.levels, t0, seed=1),
+                     pol.state_names))
+    v = MultiViewer(pols)
+    assert len(v.runners) == 2 and len(v.boats) == 2
+    for _ in range(5):
+        v.update(None)
+    running = [r for r in v.runners if not r.done]
+    assert len({r.sim.t_s for r in running}) <= 1            # same clock for every boat
+    v.on_key(SimpleNamespace(key="r"))
+    assert v.restarts == 1 and all(r.i == 0 for r in v.runners)
+    v.on_key(SimpleNamespace(key="h"))
+    assert v.field == "risk"
+    plt.close(v.fig)
+
+    small["ds"].to_netcdf(tmp_path / "m.nc")
+    snap = tmp_path / "multi.png"
+    assert sim_main(["view", str(tmp_path / "m.nc"), "--policy", str(tmp_path / "a"),
+                     "--policy", str(tmp_path / "b"), "--start", str(t0)[:13],
+                     "--steps", "100", "--snapshot", str(snap)]) == 0
+    assert snap.exists()
+
+
 def test_cli_synth_season(tmp_path):
     from simulator.planner.cli import main
     out = tmp_path / "s.nc"

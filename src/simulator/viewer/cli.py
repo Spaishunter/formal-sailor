@@ -35,18 +35,21 @@ def _make_sim(args) -> Simulation:
                       start_time=args.start, dt_s=args.dt, seed=args.seed)
 
 
-def _make_runner(args):
-    """MissionRunner with the synthesised policy of ``args.policy``."""
-    import numpy as np
+def _load_policy_env(args) -> Environment:
     from ..planner.cli import _load
+    if not args.map:
+        raise ValueError("--policy needs the map the policy was synthesised on")
+    return Environment(_load(args.map))
+
+
+def _make_runner(args, policy: Path, env: Environment):
+    """(factory of fresh MissionRunners, weather state names) for one policy folder."""
+    import numpy as np
     from ..planner.execute import MissionRunner, load_policy
     from ..planner.scenario import Scenario
     from ..planner.solve import Mission
 
-    if not args.map:
-        raise ValueError("--policy needs the map the policy was synthesised on")
-    env = Environment(_load(args.map))
-    pol = load_policy(args.policy, Scenario.load(args.scenario) if args.scenario else None)
+    pol = load_policy(policy, Scenario.load(args.scenario) if args.scenario else None)
     if pol.levels.size != env.times.size:
         raise ValueError(f"the policy's weather labels cover {pol.levels.size} hours, the map "
                          f"{env.times.size}: use the map the policy was synthesised on")
@@ -71,8 +74,9 @@ def main(argv: list[str] | None = None) -> int:
     v.add_argument("--snapshot", type=Path,
                    help="save one PNG after --steps steps instead of opening a window")
     v.add_argument("--steps", type=int, default=0, help="steps to run before --snapshot")
-    v.add_argument("--policy", type=Path,
-                   help="sailor-plan run output folder: the synthesised policy sails the drone")
+    v.add_argument("--policy", type=Path, action="append",
+                   help="sailor-plan run output folder: the synthesised policy sails the drone; "
+                        "repeat it to sail several policies side by side in one window")
     v.add_argument("--scenario", type=Path,
                    help="with --policy: scenario JSON (default: the one stored with the policy)")
 
@@ -82,9 +86,13 @@ def main(argv: list[str] | None = None) -> int:
 
     args = ap.parse_args(argv)
     runner = names = None
+    policies = getattr(args, "policy", None) or []
     try:
-        if getattr(args, "policy", None):
-            new_runner, names = _make_runner(args)
+        if len(policies) > 1:
+            env = _load_policy_env(args)
+            multi = [(p.name, *_make_runner(args, p, env)) for p in policies]
+        elif policies:
+            new_runner, names = _make_runner(args, policies[0], _load_policy_env(args))
             runner = new_runner()
             sim = runner.sim
         else:
@@ -107,12 +115,19 @@ def main(argv: list[str] | None = None) -> int:
         matplotlib.use("Agg")
     from .app import Viewer
 
-    if runner is not None:
+    if len(policies) > 1:
+        from .multi import MultiViewer
+        viewer = MultiViewer(multi, field=args.field)
+        for _ in range(args.steps):
+            if not any([r.step() for r in viewer.runners]):
+                break
+        viewer.update(None, advance=False)
+    elif runner is not None:
         for _ in range(args.steps):
             if not runner.step():
                 break
         viewer = Viewer(sim, field=args.field, speed_index=4, runner=runner, state_names=names,
-                        restart=new_runner, label=f"policy {args.policy.name}")
+                        restart=new_runner, label=f"policy {policies[0].name}")
     else:
         sim.run(args.steps)
         viewer = Viewer(sim, field=args.field, restart=lambda: _make_sim(args))

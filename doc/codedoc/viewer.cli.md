@@ -19,6 +19,7 @@ sailor-sim view data/maps/<map>.nc [--vessel saildrone|saildrone-rudder] [--x KM
                 [--snapshot out.png --steps N]
 sailor-sim view --synthetic            # no map file needed
 sailor-sim view <map>.nc --policy results/<run> [--scenario S.json] [--start ISO]   # the policy sails
+sailor-sim view <map>.nc --policy results/A --policy results/B ...                  # several policies, one window
 sailor-sim run  <map>.nc|--synthetic [--heading DEG] [--hours H] ...
 ```
 
@@ -33,6 +34,7 @@ sailor-sim run  <map>.nc|--synthetic [--heading DEG] [--hours H] ...
 | `--seed` | damage random seed |
 | `view --snapshot PATH --steps N` | run N steps headless and save a PNG instead of opening a window |
 | `view --policy DIR` | a `sailor-plan run` output folder: the synthesised policy sails a mission from the base ([[viewer.app#Policy mode]], [[planner.execute#load_policy]]). The map must be the one the policy was synthesised on (checked by the number of hours). Starts at 20 steps per frame |
+| `view --policy A --policy B …` | several policies sail the same mission in one window, one boat each ([[viewer.multi]]) |
 | `view --scenario S.json` | with `--policy`: override the scenario stored in `summary.json` |
 | `view --start ISO` | with `--policy`: departure time, default the start of the scenario's test period; `--x/--y/--heading/--vessel/--dt` do not apply, the scenario sets them |
 | `run --hours H` | headless run holding the initial controls; prints events and the final state |
