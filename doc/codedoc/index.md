@@ -20,7 +20,8 @@ Entry point for the code docs of **formal-sailor**, a sailing-drone simulator fo
 | Forecast layer | planned | [[roadmap#Forecast layer]] |
 | Storm cells | planned | [[roadmap#Storm cells]] |
 | Simulator engine and viewer: vessels, damage, manual control | done (first version) | [[engine]] |
-| Planner: MDP abstraction, synthesis, runtime monitor, evaluation | done (first version) | [[planner]] |
+| Planner: MDP abstraction, synthesis, runtime monitor, evaluation (original proposal) | done (first version) | [[planner]] |
+| Receding-horizon planner: daily forecast MDP, loss bound δ, abort (updated proposal) | done (first version) | [[rhplan]] |
 
 ## Map builder modules
 
@@ -54,6 +55,7 @@ Each module of `src/simulator/mapbuilder/` has a note named after its import pat
 - [[planner.scenario]]: mission scenario (base, checkpoints, windows, MDP settings) and its placement on a map
 - [[planner.weather]]: weather levels and wind sectors, the chain P_W, chain-sampled weather
 - [[planner.batch]]: vectorised engine physics for the Monte Carlo estimate
+- [[planner.batch_torch]]: the same physics on the GPU (PyTorch: Apple MPS, CUDA)
 - [[planner.estimate]]: the transition model P_CD
 - [[planner.solve]]: mission automaton, backward induction, shield, Lagrangian synthesis, almost-sure region
 - [[planner.execute]]: policy and baseline controllers in the simulator
@@ -61,6 +63,18 @@ Each module of `src/simulator/mapbuilder/` has a note named after its import pat
 - [[planner.pipeline]]: the whole proposal in one call, and the report
 - [[planner.figures]]: result figures
 - [[planner.cli]]: the `sailor-plan` command
+
+## Receding-horizon planner modules
+
+`src/simulator/rhplan/`, overview in [[rhplan]] (the updated proposal, `doc/reports/proposal2.tex`):
+
+- [[rhplan.config]]: `RHScenario` and `ForecastSpec`
+- [[rhplan.forecast]]: perfect, synthetic and archived forecasts; the level (b) weather
+- [[rhplan.abstraction]]: the window MDP from one forecast (rollouts, Poisson damage, checkpoint masks)
+- [[rhplan.synth]]: progress automaton, V_safe, shield, Lagrangian bisection, LP, almost-sure region
+- [[rhplan.runner]]: model store, daily replanning, controllers, missions at levels a, b, c
+- [[rhplan.pipeline]]: evaluation, metrics, figures and report
+- [[rhplan.cli]]: the `sailor-rhplan` command
 
 ## Reference
 

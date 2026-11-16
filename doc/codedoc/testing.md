@@ -45,6 +45,7 @@ The tests never call Open-Meteo. `responses` intercepts every HTTP request, and 
 | `test_preview_cli.py` | [[mapbuilder.preview]] and [[mapbuilder.cli]] |
 | `test_engine.py` | [[engine.environment]], [[engine.vessel]], [[engine.simulation]] on `synthetic_map` data (no build, no network) |
 | `test_viewer.py` | [[viewer.app]] key handling and [[viewer.cli]], headless under Agg |
+| `test_rhplan.py` | [[rhplan]]: hazard integration and visited cells in [[planner.batch]], the edge geofence, [[planner.batch_torch]] against numpy (CPU exact, MPS if present), forecasters, window-model invariants, the solver against an independent dense reference on a hand-built line, LP vs Lagrangian, abort, shield, almost-sure region, controllers and level a, the viewer on a receding-horizon mission, `sailor-rhplan plan` |
 | `test_planner.py` | engine extensions (beam seas, base, harbour), [[planner.batch]] against `Simulation`, [[planner.weather]], [[planner.scenario]], the automaton and [[planner.solve]] on hand-built models (incl. an independent dense reference and, if installed, pymdptoolbox), end to end on a small `synthetic_season`, the controllers, `sailor-plan` |
 
 ## Writing new tests

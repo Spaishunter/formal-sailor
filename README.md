@@ -15,7 +15,8 @@ a simplified MDP and test a provably safe policy against it.
 | Forecast layer: archived forecasts at several lead times | planned | [roadmap](doc/codedoc/roadmap.md) |
 | Storm cells: thresholds on wind, gusts, waves | planned | [roadmap](doc/codedoc/roadmap.md) |
 | Simulator engine and viewer: vessels, damage, manual control | first version | [engine](doc/codedoc/engine.md) |
-| Planner: MDP abstraction, synthesis with a 95% return guarantee, runtime monitor, evaluation | first version | [planner](doc/codedoc/planner.md) |
+| Planner: MDP abstraction, synthesis with a 95% return guarantee, runtime monitor, evaluation (original proposal) | first version | [planner](doc/codedoc/planner.md) |
+| Receding-horizon planner: daily forecast MDP, loss bound δ, abort, GPU rollouts (updated proposal) | first version | [rhplan](doc/codedoc/rhplan.md) |
 
 ## Repository layout
 
@@ -25,6 +26,7 @@ src/simulator/          Python package (import name `simulator`)
   engine/               simulator engine: environment, vessels, simulation loop
   viewer/               interactive viewer and `sailor-sim` command
   planner/              MDP abstraction, synthesis, evaluation, `sailor-plan` command
+  rhplan/               receding-horizon planner of the updated proposal, `sailor-rhplan` command
 tests/                  pytest suite (network always mocked)
 doc/codedoc/            code documentation (Markdown, Obsidian vault)
 doc/reports/            course reports
@@ -32,7 +34,7 @@ scenarios/              mission scenarios for the planner (JSON)
 results/                planner results (reports and figures)
 scripts/                run_demo.sh, build_florida_2025.sh
 data/                   gitignored: built maps (data/maps/) and the HTTP cache (data/cache/)
-pyproject.toml          dependencies, `sailor-map`, `sailor-sim`, `sailor-plan` commands, pytest config
+pyproject.toml          dependencies, `sailor-map`, `sailor-sim`, `sailor-plan`, `sailor-rhplan` commands, pytest config
 CLAUDE.md               guidance for Claude Code in this repo
 ```
 

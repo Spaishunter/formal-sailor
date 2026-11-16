@@ -15,6 +15,7 @@ src/simulator/          the Python package (import name `simulator`)
   engine/               simulator engine: environment, vessels, simulation loop → [[engine]]
   viewer/               interactive viewer and `sailor-sim` command → [[viewer.app]]
   planner/              MDP abstraction, synthesis, monitor, evaluation, `sailor-plan` → [[planner]]
+  rhplan/               receding-horizon planner (updated proposal), `sailor-rhplan` → [[rhplan]]
 tests/                  pytest suite, network mocked → [[testing]]
 doc/codedoc/            these notes (Obsidian vault)
 doc/reports/            course reports

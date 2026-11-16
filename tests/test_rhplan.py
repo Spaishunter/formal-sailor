@@ -1,0 +1,404 @@
+"""Tests of the receding-horizon planner (simulator.rhplan). No network: maps
+are synthetic, models hand-built or estimated on ~8 x 8 cells."""
+
+from __future__ import annotations
+
+import numpy as np
+import pytest
+import scipy.sparse as sp
+
+from simulator.engine import VESSELS
+from simulator.engine.environment import Environment, synthetic_season
+from simulator.planner.batch import BatchSim
+from simulator.rhplan.abstraction import WindowModel, build_window, checkpoint_bits
+from simulator.rhplan.config import ForecastSpec, RHScenario
+from simulator.rhplan.forecast import (PerfectForecast, SyntheticForecast, forecast_truth,
+                                       make_forecaster)
+from simulator.rhplan.runner import (ModelStore, RHPlanner, RHPolicyController,
+                                     ThresholdController, WaypointController, run_mission,
+                                     run_mission_mdp)
+from simulator.rhplan.synth import (INF, Progress, almost_sure_safe, forward_eval, solve_lagrange,
+                                    solve_lp, solve_safety, synthesize)
+
+
+# --- batch simulator: hazard integration and visited cells -----------------------------------
+def test_batch_integrates_the_hazard_and_records_cells():
+    ds = synthetic_season(size=8, cell_km=5.0, days=2, seed=0)
+    ds["wind_gusts"][:] = 25.0                      # 3 m/s above the limit everywhere
+    ds["wave_height"] = ds["wave_height"].where(~np.isfinite(ds["wave_height"]), 1.0)
+    env = Environment(ds)
+    v = VESSELS["saildrone"]
+    water = ~env.land & np.isfinite(env.wave_height).all(0)
+    sim = BatchSim(env, v, water, None, dt_s=300)
+    iy, ix = np.argwhere(water)[len(np.argwhere(water)) // 2]
+    bits = np.zeros(water.shape, dtype=np.int64)
+    bits[iy, ix] = 1
+    r = sim.run(np.zeros(3), np.full(3, env.x_km[ix]), np.full(3, env.y_km[iy]),
+                np.array([np.nan, 90.0, 270.0]), np.zeros(3), 3 * 3600, None,
+                roll_damage=False, cell_bits=bits)
+    rate = v.damage_base_per_h + v.damage_gust_coeff * 3.0 ** 2
+    np.testing.assert_allclose(r.hazard_int, rate * 3, rtol=1e-9)
+    np.testing.assert_allclose(r.weather_hazard_int, (rate - v.damage_base_per_h) * 3, rtol=1e-9)
+    assert (r.damage == 0).all() and (r.events == 0).all()
+    assert (r.bits == 1).all()                      # all start in the marked cell
+
+
+# --- forecasts --------------------------------------------------------------------------------
+@pytest.fixture(scope="module")
+def season():
+    return synthetic_season(size=8, cell_km=6.0, days=24, seed=4)
+
+
+def test_perfect_forecast_is_the_truth(season):
+    f = PerfectForecast(season).issue(season.time.values[30], 48)
+    assert f.sizes["time"] == 49
+    np.testing.assert_array_equal(f.wind_gusts.values, season.wind_gusts.values[30:79])
+
+
+def test_synthetic_forecast_errors_grow_and_are_reproducible(season):
+    spec = ForecastSpec(kind="synthetic", seed=3, timing_sd_h_per_day=0.0)
+    fc = SyntheticForecast(season, spec)
+    errs = []
+    for d in range(2, 16):
+        when = season.time.values[24 * d]
+        f = fc.issue(when, 72)
+        truth = season.wind_speed.values[24 * d:24 * d + 73]
+        errs.append(np.abs(np.log(f.wind_speed.values / truth)).mean(axis=(1, 2)))
+    errs = np.array(errs).mean(0)
+    assert errs[-1] > 1.5 * errs[0]                     # lead 3 days vs lead 0
+    a = fc.issue(season.time.values[48], 24)
+    b = SyntheticForecast(season, spec).issue(season.time.values[48], 24)
+    np.testing.assert_array_equal(a.wind_u.values, b.wind_u.values)
+    # directions follow the vectors, NaNs stay where the truth has them
+    frm = np.degrees(np.arctan2(-a.wind_u.values, -a.wind_v.values)) % 360
+    np.testing.assert_allclose(a.wind_direction.values, frm, atol=1e-3)
+    np.testing.assert_array_equal(np.isnan(a.wave_height.values),
+                                  np.isnan(season.wave_height.values[48:73]))
+
+
+def test_forecast_truth_stitches_each_days_forecast(season):
+    fc = SyntheticForecast(season, ForecastSpec(seed=1))
+    issues = [season.time.values[24 * d] for d in (2, 3, 4)]
+    st = forecast_truth(fc, issues, 24)
+    assert st.sizes["time"] == 2 * 24 + 25
+    day2 = fc.issue(issues[1], 24)
+    np.testing.assert_allclose(st.wind_gusts.values[24:48], day2.wind_gusts.values[:24])
+    assert "land_mask" in st
+
+
+# --- the window model --------------------------------------------------------------------------
+@pytest.fixture(scope="module")
+def small(season):
+    env = Environment(season)
+    sc = RHScenario(base_xy_km=(-9.0, -3.0), checkpoints=((0.0, 15.0), (15.0, 0.0)),
+                    window_days=1, replan_hours=12, max_days=3, n_headings=8,
+                    forecast=ForecastSpec(kind="synthetic"))
+    rs = sc.resolve(env)
+    store = ModelStore(make_forecaster(season, sc.forecast), rs, sc, with_zero=True)
+    planner = RHPlanner(store, rs, sc, env.cell_km)
+    return dict(env=env, sc=sc, rs=rs, store=store, planner=planner)
+
+
+def test_window_rows_are_distributions_and_checkpoints_are_marked(small):
+    m = small["store"].get(small["env"].times[48])
+    assert m.horizon == small["sc"].window_steps
+    for T in m.T + m.T0:
+        np.testing.assert_allclose(np.asarray(T.sum(axis=1)).ravel(), 1.0, atol=1e-9)
+    # some transitions record a checkpoint visit (mask > 0)
+    cols = np.concatenate([T.indices for T in m.T])
+    masks = cols[cols != m.lost_col] // (m.n_damage * m.n_cells)
+    assert (masks > 0).any()
+    # the lambda_0 = 0 model never loses a drone more than the full one
+    for T, Z in zip(m.T, m.T0):
+        assert (np.asarray(Z[:, m.lost_col].todense()) <= np.asarray(T[:, m.lost_col].todense()) + 1e-12).all()
+
+
+def test_window_model_save_load(small, tmp_path):
+    m = small["store"].get(small["env"].times[48])
+    m.save(tmp_path / "w.npz")
+    m2 = WindowModel.load(tmp_path / "w.npz")
+    assert m2.horizon == m.horizon and m2.n_cp == m.n_cp and m2.issue == m.issue
+    assert (m2.T[3] != m.T[3]).nnz == 0 and (m2.T0[1] != m.T0[1]).nnz == 0
+
+
+def test_checkpoint_bits(small):
+    rs = small["rs"]
+    b = checkpoint_bits(rs)
+    for i, cp in enumerate(rs.checkpoint_cells):
+        iy, ix = rs.cells[cp].T
+        assert ((b[iy, ix] >> i) & 1).all()
+
+
+# --- synthesis on a hand-built line ------------------------------------------------------------
+def line_window(H=6, C=5, p_hit=0.3, p_slip=0.2, danger=(2,), D=2, wait_risk=False) -> tuple[WindowModel, Progress]:
+    """Cells 0..C-1 on a line; actions: 0 east, 1 west, 2 wait. One checkpoint
+    at cell C-1. In a danger cell a move (not a wait) takes a damage hit with
+    p_hit; the last damage level is lost. Moves slip (stay) with p_slip."""
+    A = 3
+    n_cols = 2 * D * C + 1
+    lost = n_cols - 1
+    rows, cols, vals = [], [], []
+    for a in range(A):
+        for d in range(D):
+            for c in range(C):
+                r = (a * D + d) * C + c
+                if a == 2:
+                    outs = [(c, 1.0)]
+                else:
+                    tgt = min(C - 1, c + 1) if a == 0 else max(0, c - 1)
+                    outs = [(tgt, 1 - p_slip), (c, p_slip)]
+                for cn, p in outs:
+                    hit = p_hit if ((a != 2 or wait_risk) and cn in danger) else 0.0
+                    mask = 1 if cn == C - 1 else 0
+                    for dd, q in ((d, 1 - hit), (d + 1, hit)):
+                        if q == 0:
+                            continue
+                        col = lost if dd >= D else (mask * D + dd) * C + cn
+                        rows.append(r)
+                        cols.append(col)
+                        vals.append(p * q)
+    T = sp.coo_matrix((vals, (rows, cols)), shape=(A * D * C, n_cols)).tocsr()
+    T.sum_duplicates()
+    m = WindowModel("line", 3, C, D, 1, -1, np.array([90.0, 270.0]), [T] * H,
+                    [T.multiply(0) + T] * H)
+    kp = np.array([[0, 1], [1, 1]])
+    term = np.zeros((2, C))
+    term[0] = 0.5 * np.arange(C) / (C - 1)
+    term[1] = 1.0
+    return m, Progress(1, kp, term, 0)
+
+
+def _dense(m: WindowModel, prog: Progress, mu: float, gamma: float):
+    """Independent recursion over explicit states (k, d, c)."""
+    H, C, D, A = m.horizon, m.n_cells, m.n_damage, m.n_actions
+    T = [t.toarray() for t in m.T]
+    J = {(k, d, c): (1.0 if k == 1 else prog.terminal[0, c]) for k in (0, 1)
+         for d in range(D) for c in range(C)}
+    L = {s: 0.0 for s in J}
+    for t in range(H - 1, -1, -1):
+        nJ, nL = dict(J), dict(L)
+        for d in range(D):
+            for c in range(C):
+                best = None
+                for a in [2, 0, 1]:
+                    row = T[t][(a * D + d) * C + c]
+                    q_j = q_l = 0.0
+                    for col in np.flatnonzero(row):
+                        p = row[col]
+                        if col == m.lost_col:
+                            q_l += p
+                            continue
+                        mask, dd, cc = col // (D * C), (col // C) % D, col % C
+                        k2 = prog.kp[0, mask]
+                        q_j += gamma * p * J[(k2, dd, cc)]
+                        q_l += p * L[(k2, dd, cc)]
+                    score = -q_l + 1e-6 * q_j if mu == INF else q_j - mu * q_l - 1e-9 * q_l
+                    if best is None or score > best[0] + 1e-15:
+                        best = (score, q_j, q_l)
+                nJ[(0, d, c)], nL[(0, d, c)] = best[1], best[2]
+        J, L = nJ, nL
+    return J, L
+
+
+@pytest.mark.parametrize("mu", [0.0, 0.5, 5.0, INF])
+def test_lagrange_matches_dense_reference(mu):
+    m, prog = line_window()
+    sol = solve_lagrange(m, prog, mu, gamma=0.97)
+    J, L = _dense(m, prog, mu, 0.97)
+    for d in range(m.n_damage):
+        for c in range(m.n_cells):
+            assert sol.J[0, d, c] == pytest.approx(J[(0, d, c)], abs=1e-9)
+            assert sol.L[0, d, c] == pytest.approx(L[(0, d, c)], abs=1e-9)
+
+
+def test_safety_values_on_the_line():
+    m, prog = line_window()
+    V, pi = solve_safety(m)
+    assert (V[:, :, :] <= 1 + 1e-12).all()
+    assert V[0, 0, 0] == pytest.approx(1.0)                 # waiting is safe
+    assert (pi[:, :, 0] == 2).all()                          # ... and preferred
+    # entering the danger cell from cell 1 with damage 1 loses with p_hit
+    assert V[0, 1, 2] == pytest.approx(1.0)                  # waiting in it is safe
+
+
+def test_synthesis_meets_the_bound_and_lp_is_exact():
+    m, prog = line_window(H=8)
+    s0 = (0, 1, 0)                                           # already damaged: one hit loses it
+    free = synthesize(m, prog, s0, delta=0.99, gamma=1.0)
+    assert free.pr_lost > 0.25 and free.pr_mis > 0.5
+    for delta in (0.2, 0.1, 0.0):
+        p = synthesize(m, prog, s0, delta=delta, gamma=1.0)
+        assert not p.aborted
+        assert p.pr_lost <= delta + 1e-12
+        fe = forward_eval(m, prog, p)
+        assert fe["lost"] == pytest.approx(p.pr_lost, abs=1e-12)
+        assert fe["mission"] == pytest.approx(p.pr_mis, abs=1e-12)
+        lp = solve_lp(m, prog, s0, delta=delta, gamma=1.0, shield=False, p_min=0.0)
+        assert lp.pr_lost <= delta + 1e-7
+        assert lp.value >= p.value - 1e-7                    # LP: the randomised optimum
+        assert lp.value <= free.value + 1e-7
+        fl = forward_eval(m, prog, lp)
+        assert fl["lost"] == pytest.approx(lp.pr_lost, abs=1e-6)
+    # with delta = 0.2 the LP mixes and uses the whole budget (deterministic cannot)
+    lp = solve_lp(m, prog, s0, delta=0.2, gamma=1.0, p_min=0.0)
+    assert lp.pr_lost == pytest.approx(0.2, abs=1e-6)
+
+
+def test_abort_when_the_bound_cannot_be_met():
+    m, prog = line_window(H=4, danger=(0, 1, 2, 3, 4))
+    m.T = [t.copy() for t in m.T]
+    # make waiting dangerous too: every action risks a hit
+    p = synthesize(m, prog, (0, 1, 2), delta=0.01)
+    assert not p.aborted                                     # waiting is still safe here
+    T = m.T[0].tolil()
+    for c in range(m.n_cells):
+        r = (2 * m.n_damage + 1) * m.n_cells + c
+        T[r, :] = 0
+        T[r, m.lost_col] = 0.5
+        T[r, (0 * m.n_damage + 1) * m.n_cells + c] = 0.5
+    m.T = [T.tocsr()] + m.T[1:]
+    p = synthesize(m, prog, (0, 1, 2), delta=0.01)
+    assert p.aborted and p.lowest_loss > 0.01
+    assert p.action(0, 0, 1, 2) == p.pi_safe[0, 1, 2]
+
+
+def test_shield_follows_the_safest_policy_outside_r_delta():
+    m, prog = line_window(H=6, danger=(1, 2, 3), wait_risk=True)
+    V, pi = solve_safety(m)
+    sol = solve_lagrange(m, prog, 0.0, shield=(V, pi, 0.9))
+    out = V[:-1] < 0.9
+    assert out.any()
+    np.testing.assert_array_equal(sol.policy[:, 0][out], pi[out])
+
+
+def test_almost_sure_region_on_the_line():
+    m, prog = line_window(H=5, p_hit=0.3, D=2)
+    AS = almost_sure_safe(m)
+    assert AS[0, 1, 0]                                       # wait forever: safe
+    V, _ = solve_safety(m)
+    assert (V[AS] >= 1 - 1e-12).all()                        # almost-sure => V_safe = 1
+
+
+def test_progress_counter_and_terminal_value(small):
+    prog = small["planner"].prog
+    assert prog.kp.shape == (3, 4)
+    assert prog.kp[0, 0b01] == 1 and prog.kp[0, 0b10] == 0 and prog.kp[0, 0b11] == 2
+    assert prog.kp[1, 0b10] == 2 and prog.kp[2, 0] == 2
+    rs = small["rs"]
+    t0 = prog.terminal[0]
+    assert t0[rs.checkpoint_cells[0]].max() == pytest.approx(prog.terminal[1].min() + 0, abs=0.3)
+    assert (prog.terminal[2] == 1.0).all() and (prog.terminal[:2] < 1.0).all()
+
+
+# --- missions -------------------------------------------------------------------------------------
+def test_controllers_and_levels_run(small):
+    env, rs, sc, store, pl = (small[k] for k in ("env", "rs", "sc", "store", "planner"))
+    when = env.times[24 * 3]
+    for ctl in (RHPolicyController(), WaypointController(), ThresholdController()):
+        r = run_mission(env, rs, sc, ctl, store, pl, when, seed=2)
+        assert r.outcome in ("success", "lost", "aborted", "timeout")
+        assert 0 <= r.k_final <= 2
+        if ctl.name == "rh-policy":
+            assert r.windows and r.windows[0]["pr_lost"] <= sc.plan_delta + 1e-12
+            assert len(r.windows) == int(np.ceil(r.hours / sc.replan_hours + 1e-9)) or r.success
+    a = run_mission_mdp(rs, sc, store, pl, when, seed=2)
+    assert a.outcome in ("success", "lost", "aborted", "timeout")
+
+
+def test_carry_budget_shrinks_the_window_bound(small):
+    sc = small["sc"].replace(budget="carry", delta=0.05)
+    ctl = RHPolicyController()
+    ctl.spent = 0.04
+    assert ctl.window_delta(sc) == pytest.approx(0.01)
+
+
+def test_scenario_round_trip(tmp_path):
+    import json
+    sc = RHScenario(base_xy_km=(1.0, 2.0), checkpoints=((3.0, 4.0),), delta=0.1,
+                    forecast=ForecastSpec(kind="perfect"))
+    p = tmp_path / "s.json"
+    p.write_text(json.dumps(sc.to_dict()))
+    assert RHScenario.load(p) == sc
+    with pytest.raises(ValueError):
+        RHScenario.from_dict(dict(sc.to_dict(), bogus=1))
+
+
+def test_cli_plan(season, tmp_path, capsys):
+    import json
+    from simulator.rhplan.cli import main
+    season.to_netcdf(tmp_path / "m.nc", engine="h5netcdf")
+    sc = RHScenario(base_xy_km=(-9.0, -3.0), checkpoints=((0.0, 15.0),), window_days=1,
+                    replan_hours=12)
+    (tmp_path / "s.json").write_text(json.dumps(sc.to_dict()))
+    assert main(["plan", str(tmp_path / "m.nc"), "--scenario", str(tmp_path / "s.json"),
+                 "--issue", str(season.time.values[48])[:16]]) == 0
+    out = capsys.readouterr().out
+    assert "V_safe(s0)" in out and "forward check" in out
+
+
+# --- GPU rollouts and the edge geofence ---------------------------------------------------
+def _batch_inputs(env, water, n=400, seed=0):
+    rng = np.random.default_rng(seed)
+    cells = np.argwhere(water)[rng.integers(0, int(water.sum()), n)]
+    x = env.x_km[cells[:, 1]] + rng.uniform(-0.5, 0.5, n) * env.cell_km
+    y = env.y_km[cells[:, 0]] + rng.uniform(-0.5, 0.5, n) * env.cell_km
+    hd = np.where(rng.random(n) < 0.2, np.nan, rng.uniform(0, 360, n))
+    return rng.uniform(0, 3600 * 20, n), x, y, hd, rng.choice([0.0, 0.25, 0.5], n)
+
+
+@pytest.mark.parametrize("device", ["cpu", "mps"])
+def test_torch_batch_matches_numpy(season, device):
+    torch = pytest.importorskip("torch")
+    if device == "mps" and not torch.backends.mps.is_available():
+        pytest.skip("no Apple GPU")
+    from simulator.planner.batch_torch import TorchBatchSim
+    env = Environment(season)
+    water = ~env.land & np.isfinite(env.wave_height).all(0)
+    v = VESSELS["saildrone"]
+    iy, ix = np.argwhere(water)[5]
+    bits = np.arange(water.size, dtype=np.int64).reshape(water.shape) % 4
+    t, x, y, hd, d = _batch_inputs(env, water)
+    kw = dict(roll_damage=False, cell_bits=bits, edge_margin_km=1.0)
+    a = BatchSim(env, v, water, (iy, ix), 300).run(t, x, y, hd, d, 3 * 3600, None, **kw)
+    b = TorchBatchSim(env, v, water, (iy, ix), 300, device=device).run(t, x, y, hd, d, 3 * 3600, **kw)
+    same = (a.status == b.status) & (a.iy == b.iy) & (a.ix == b.ix)
+    if device == "cpu":                                     # float64: the same numbers
+        assert same.all()
+        np.testing.assert_allclose(b.x_km, a.x_km, atol=1e-9)
+        np.testing.assert_allclose(b.hazard_int, a.hazard_int, rtol=1e-9, atol=1e-15)
+        np.testing.assert_array_equal(b.bits, a.bits)
+    else:                                                   # float32 on Metal
+        assert same.mean() > 0.97
+        np.testing.assert_allclose(b.x_km[same], a.x_km[same], atol=0.05)
+        np.testing.assert_allclose(b.hazard_int[same], a.hazard_int[same], rtol=1e-3, atol=1e-8)
+
+
+def test_edge_margin_counts_paths_near_the_edge_as_lost(season):
+    env = Environment(season)
+    water = ~env.land & np.isfinite(env.wave_height).all(0)
+    sim = BatchSim(env, VESSELS["saildrone"], water, None, 300)
+    h = env.half_extent_km
+    x, y = np.array([h - 0.5]), np.array([0.0])             # 0.5 km inside the eastern edge
+    for margin, lost in ((0.0, False), (1.0, True)):
+        r = sim.run(np.zeros(1), x, y, np.array([0.0]), np.zeros(1), 600, None,
+                    roll_damage=False, edge_margin_km=margin)
+        assert bool(r.lost[0]) is lost
+
+
+def test_viewer_sails_a_receding_horizon_mission(small):
+    import matplotlib
+    matplotlib.use("Agg")
+    from simulator.rhplan.runner import RHMissionRunner
+    from simulator.viewer.app import RETURN_RISK, Viewer
+    env, rs, sc, store, pl = (small[k] for k in ("env", "rs", "sc", "store", "planner"))
+    r = RHMissionRunner(env, rs, sc, RHPolicyController(), store, pl, env.times[72], seed=1)
+    for _ in range(400):
+        r.step()
+    v = Viewer(r.sim, runner=r, restart=lambda: RHMissionRunner(
+        env, rs, sc, RHPolicyController(), store, pl, env.times[72], seed=1))
+    assert RETURN_RISK in v.fields
+    v.field = RETURN_RISK
+    v.update(0, advance=False)
+    m = r.risk_map()
+    assert m.shape == env.land.shape and np.nanmax(m) <= 1.0
+    assert any("window plan" in line for line in r.info_lines())

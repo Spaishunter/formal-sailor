@@ -92,7 +92,8 @@ class Viewer:
     # --- layout -----------------------------------------------------------------
     @property
     def fields(self) -> tuple[str, ...]:
-        if self.runner is not None and hasattr(self.runner.controller, "V_ret"):
+        if self.runner is not None and (hasattr(self.runner.controller, "V_ret")
+                                        or hasattr(self.runner, "risk_map")):
             return FIELDS + (RETURN_RISK,)
         return FIELDS
 
@@ -111,8 +112,13 @@ class Viewer:
     def return_risk(self) -> np.ndarray:
         """1 - V_ret*(t, w, d, c) on the grid for the drone's current step,
         weather state and damage: the planner's probability of not getting home
-        from each cell. NaN outside the MDP cells."""
+        from each cell. NaN outside the MDP cells. A runner with ``risk_map()``
+        (the receding-horizon planner, ``rhplan.runner.RHMissionRunner``)
+        supplies its own map: 1 - V_safe of the current window."""
         r = self.runner
+        if hasattr(r, "risk_map"):
+            m = r.risk_map()
+            return np.full(self.env.land.shape, np.nan) if m is None else m
         st = r.state(False)
         V = r.controller.V_ret
         t = min(st.t_step, V.shape[0] - 1)
@@ -124,6 +130,8 @@ class Viewer:
 
     def _field_key(self, ti: int):
         if self.field == RETURN_RISK:
+            if hasattr(self.runner, "risk_key"):
+                return (self.field, self.runner.risk_key())
             st = self.runner.state(False)
             return (self.field, st.t_step, st.w, st.d)
         return (self.field, ti)
@@ -154,6 +162,9 @@ class Viewer:
             hi = max(float(np.nanmax([np.nanmax(self.damage_risk(i))
                                       for i in range(0, e.times.size, 6)])), 1e-3)
             return hi, f"damage probability per hour, beam seas ({v.name})", "Reds"
+        if self.field == RETURN_RISK and hasattr(self.runner, "risk_threshold"):
+            d = self.runner.risk_threshold
+            return (2 * d, f"loss risk 1 - V_safe (bound δ = {d:.2g} mid-scale: R_δ edge)", "Reds")
         if self.field == RETURN_RISK:
             thr = 1.0 - self.runner.controller.p
             return (2 * thr, f"return risk 1 - V_ret (monitor threshold {thr:.2g} mid-scale)",
@@ -452,6 +463,8 @@ class Viewer:
 
     def _mission_lines(self) -> list[str]:
         r = self.runner
+        if hasattr(r, "info_lines"):
+            return r.info_lines()
         m, sc = r.mission, r.rs.scenario
         st = r.state(False)
         name = (self.state_names[st.w] if self.state_names and st.w < len(self.state_names)

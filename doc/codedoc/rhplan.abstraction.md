@@ -1,0 +1,59 @@
+---
+tags: [codedoc, rhplan]
+source: src/simulator/rhplan/abstraction.py
+---
+
+# rhplan.abstraction
+
+Part of [[rhplan]].
+
+## Purpose
+
+The time-varying MDP of one planning window, built from one forecast: P_t(c', d', visited | c, d, a) for every step t of the window.
+
+## Public API
+
+### build_window
+
+`build_window(forecast, rs, sc, vessel=None, with_zero=True, horizon=None, log=None, device="numpy", gpu_chunk=3_000_000) -> WindowModel`
+
+`forecast` is a dataset whose first time step is the issue time ([[rhplan.forecast]]); `rs` the resolved scenario; `horizon` defaults to `sc.window_steps`. `device`: `numpy` ([[planner.batch]], one window step per call) or a PyTorch device (`auto`, `mps`, `cuda`, `cpu`: [[planner.batch_torch]], all steps of the window batched, up to `gpu_chunk` rollouts per call).
+
+### WindowModel
+
+| Member | Meaning |
+|---|---|
+| `T[t]` | CSR per step: rows `(a · D + d) · C + c`, columns `(mask · D + d') · C + c'` and a last column for *lost*; rows sum to 1 |
+| `T0[t]` | the same with λ0 = 0 (optional), for [[rhplan.synth#Almost-sure region]] |
+| `horizon`, `n_cells`, `n_damage`, `n_cp`, `n_mask` (= 2^m), `base` (−1 without repair), `headings_deg`, `wait` (= K) | model data |
+| `row(a, d, c)`, `outcome(col)` → (mask, d', c') or None, `lost_col` | index helpers |
+| `meta` | vessel, λ0, samples, `est_dt_s`, geometric loss share and mean expected events per step, build seconds |
+| `save(path)`, `WindowModel.load(path)` | `.npz` |
+
+Helpers: `n_damage_levels(vessel)` (= 1 / `damage_per_event`, 4 for the Saildrone), `checkpoint_bits(rs)` (int [y, x], bit i in the cells of checkpoint i).
+
+## How it works
+
+For every step t, action a (K headings, then wait), damage level d and cell c, `samples_side`² runs of [[planner.batch]] start at points spread evenly over the cell, at the forecast time t · Δ, and run for Δ with the heading held (wait: point into the wind, moored in the harbour).
+
+- **Motion** is deterministic given the weather; the start points give the spread over end cells. A run that enters a non-water cell, or comes within `edge_margin_km` of the map edge, is lost.
+- **Damage**: `BatchSim.run(roll_damage=False)` integrates the hazard rate (equation (1) of the proposal, beam seas included) along each path, outside the harbour. The number of events is Poisson with that mean Λ: d' = d + n with probability e^−Λ Λⁿ / n!, and the tail n ≥ D − d is *lost*. With `T0` the background rate is left out.
+- **Checkpoints**: `cell_bits` is OR-ed over every cell the run is in after each simulator step, so the column records which checkpoints the path passed (`mask`). The automaton advances in order through the passed checkpoints ([[rhplan.synth#Mission automaton and terminal value]]).
+- **Harbour** (`base_repair`): a run that ends in the base cell has d' = 0, unless the damage events before arriving destroyed it.
+
+## Gotchas
+
+- **Edge geofence.** The MDP forgets where in its cell the drone is. Without a margin, a drone sailing along the map edge 200 m inside it was predicted safe (all start points of its cell 1.25 km or more inside) and was lost off the map in the simulator; on the demo all 5 losses of the policy at level c were of this kind. `edge_margin_km` (default half a cell) makes the abstraction conservative at the edge; the simulator still loses the drone only at the real edge.
+
+- Within one step the speed does not drop after a damage event (damage is fixed at the start level along the path). The effect is small (one event = 0.25 · `damage_speed_loss`) and only matters for the rest of that step.
+- Within one step the order of passed checkpoints is lost: two checkpoints passed in the wrong order in the same step both count. Use shorter steps or farther-apart checkpoints if that matters.
+- `est_dt_s` = 300 s is five times the evaluation step. The difference to the simulator is part of the abstraction error measured at level (b). Keep `est_dt_s × max speed` well below `cell_km`.
+- Cost: `H · (K + 1) · D · C · samples_side²` runs of `Δ / est_dt_s` steps at ≈ 200 ns per particle-step ([[rhplan#Cost]]). Entries below 1e-15 are dropped.
+
+## Tests
+
+`test_batch_integrates_the_hazard_and_records_cells`, `test_window_rows_are_distributions_and_checkpoints_are_marked`, `test_window_model_save_load`, `test_checkpoint_bits`. See [[testing]].
+
+## Related
+
+[[planner.batch]] · [[rhplan.synth]] · [[rhplan.runner#ModelStore]]

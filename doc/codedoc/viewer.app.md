@@ -50,6 +50,10 @@ With `runner` (a [[planner.execute#MissionRunner]]) the viewer steps the runner 
 - in the info panel: mission time and MDP step, the goal (next checkpoint and its window, or return), the weather state (`state_names`), the policy action, the V_ret* monitor value against p and whether the return policy is in force, the predicted Pr(mis) and Pr(ret), and the last three mission-log lines;
 - in the title: MISSION COMPLETE, or the outcome and checkpoints reached, once the runner is done.
 
+### Receding-horizon planner
+
+With an `rhplan.runner.RHMissionRunner` ([[rhplan.runner#Missions]]) the same mode works through hooks the runner provides: the info panel shows `info_lines()` (mission time and window step, next checkpoint, the forecast in use, the policy action, the monitor: mission policy, safest policy outside R_δ, or ABORTED, and the window plan's Pr(mis) and Pr(lost) against δ); the `return risk` overlay (`h`) shows `risk_map()`, 1 − V_safe of the current window at the drone's damage level, scaled 0 to 2δ so the edge of R_δ is mid-scale. Checkpoints have no windows, so none turns grey.
+
 ## How it works
 
 - The background mesh and arrows are redrawn only when the hour index or the field changes. The colour scale is 0 to the 99.5th percentile over all times, as in [[mapbuilder.preview]].
@@ -63,7 +67,7 @@ With `runner` (a [[planner.execute#MissionRunner]]) the viewer steps the runner 
 
 ## Tests
 
-`tests/test_viewer.py`: key handling for heading and rudder vessels, pause, sim speed, field cycling and zoom, all under Agg. Policy mode: `tests/test_planner.py::test_stored_policy_drives_runner_and_viewer`. See [[testing]].
+`tests/test_viewer.py`: key handling for heading and rudder vessels, pause, sim speed, field cycling and zoom, all under Agg. Policy mode: `tests/test_planner.py::test_stored_policy_drives_runner_and_viewer`, `tests/test_rhplan.py::test_viewer_sails_a_receding_horizon_mission`. See [[testing]].
 
 ## Related
 

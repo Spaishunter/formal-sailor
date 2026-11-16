@@ -42,9 +42,43 @@ def _load_policy_env(args) -> Environment:
     return Environment(_load(args.map))
 
 
+def _is_rh_folder(policy: Path) -> bool:
+    import json
+    f = policy / "summary.json"
+    return f.exists() and "window_days" in json.loads(f.read_text()).get("scenario", {})
+
+
+def _make_rh_runner(args, policy: Path, env: Environment):
+    """(factory of fresh RHMissionRunners, None) for a ``sailor-rhplan run``
+    folder: the receding-horizon planner replans live every day, reusing the
+    window MDPs cached in ``policy/models`` (or building missing ones)."""
+    import json
+    import numpy as np
+    from ..rhplan.config import RHScenario
+    from ..rhplan.forecast import make_forecaster
+    from ..rhplan.runner import ModelStore, RHMissionRunner, RHPlanner, RHPolicyController
+
+    summary = json.loads((policy / "summary.json").read_text())
+    sc = (RHScenario.load(args.scenario) if args.scenario
+          else RHScenario.from_dict(summary["scenario"]))
+    rs = sc.resolve(env)
+    from ..planner.batch_torch import default_device
+    store = ModelStore(make_forecaster(env.ds, sc.forecast), rs, sc, cache_dir=policy / "models",
+                       log=lambda m: print(m, flush=True), device=default_device())
+    planner = RHPlanner(store, rs, sc, env.cell_km)
+    start = np.datetime64(args.start or summary.get("starts", [sc.test[0]])[0], "h")
+
+    def new_runner() -> RHMissionRunner:
+        return RHMissionRunner(env, rs, sc, RHPolicyController(seed=args.seed or 0), store,
+                               planner, start, seed=args.seed or 0)
+    return new_runner, None
+
+
 def _make_runner(args, policy: Path, env: Environment):
     """(factory of fresh MissionRunners, weather state names) for one policy folder."""
     import numpy as np
+    if _is_rh_folder(policy):
+        return _make_rh_runner(args, policy, env)
     from ..planner.execute import MissionRunner, load_policy
     from ..planner.scenario import Scenario
     from ..planner.solve import Mission
@@ -75,7 +109,7 @@ def main(argv: list[str] | None = None) -> int:
                    help="save one PNG after --steps steps instead of opening a window")
     v.add_argument("--steps", type=int, default=0, help="steps to run before --snapshot")
     v.add_argument("--policy", type=Path, action="append",
-                   help="sailor-plan run output folder: the synthesised policy sails the drone; "
+                   help="sailor-plan run or sailor-rhplan run output folder: the policy sails the drone; "
                         "repeat it to sail several policies side by side in one window")
     v.add_argument("--scenario", type=Path,
                    help="with --policy: scenario JSON (default: the one stored with the policy)")

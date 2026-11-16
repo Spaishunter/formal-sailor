@@ -43,6 +43,9 @@ class BatchResult:
     status: np.ndarray        # ALIVE, DESTROYED, OUT_OF_BOUNDS, GROUNDED
     events: np.ndarray        # damage events during the run
     hazard_seen: np.ndarray   # a weather (not background) hazard was > 0 at some step
+    hazard_int: np.ndarray | None = None          # expected damage events (incl. background)
+    weather_hazard_int: np.ndarray | None = None  # the weather part alone
+    bits: np.ndarray | None = None                # OR of ``cell_bits`` over the visited cells
 
     @property
     def lost(self) -> np.ndarray:
@@ -64,9 +67,10 @@ class BatchSim:
             "wind_speed", "wind_gusts", "wind_from_e", "wind_from_n", "wave_height",
             "wave_e", "wave_n", "swell_height", "swell_e", "swell_n", "current_u", "current_v")}
 
-    def _cells(self, x, y):
+    def _cells(self, x, y, margin: float = 0.0):
         h, c = self.env.half_extent_km, self.env.cell_km
-        inside = (x >= -h) & (x <= h) & (y >= -h) & (y <= h)
+        e = h - margin
+        inside = (x >= -e) & (x <= e) & (y >= -e) & (y <= e)
         ix = np.clip(np.floor((x + h) / c).astype(int), 0, self.nx - 1)
         iy = np.clip(np.floor((y + h) / c).astype(int), 0, self.ny - 1)
         return iy, ix, inside
@@ -114,10 +118,20 @@ class BatchSim:
         return v.damage_gust_coeff * gust_ex ** 2 + v.damage_wave_coeff * (1.0 + beam) * wave_ex ** 2
 
     def run(self, t0_s, x0_km, y0_km, heading_deg, damage0, duration_s: float,
-            rng: np.random.Generator, speed0=None) -> BatchResult:
+            rng: np.random.Generator | None, speed0=None, roll_damage: bool = True,
+            cell_bits: np.ndarray | None = None, edge_margin_km: float = 0.0) -> BatchResult:
         """Run N particles for ``duration_s``. ``heading_deg`` NaN means wait
         (point into the wind; moored in the base cell). ``speed0`` None starts
-        each particle at its target speed (already under way)."""
+        each particle at its target speed (already under way).
+
+        ``roll_damage=False`` keeps the damage at ``damage0`` (no rolls, so
+        ``rng`` may be None) and instead integrates the hazard along each path:
+        ``hazard_int`` is the expected number of damage events (the Poisson
+        mean), ``weather_hazard_int`` its weather part (without the background
+        rate). ``cell_bits`` (int [y, x]) is OR-ed over every cell a particle
+        is in after each step (``bits``), e.g. to record checkpoint visits.
+        ``edge_margin_km`` > 0 counts a particle as OUT_OF_BOUNDS once it comes
+        that close to the map edge (a conservative geofence for abstractions)."""
         t = np.asarray(t0_s, dtype=float).copy()
         x = np.asarray(x0_km, dtype=float).copy()
         y = np.asarray(y0_km, dtype=float).copy()
@@ -135,6 +149,11 @@ class BatchSim:
         n_steps = int(round(duration_s / self.dt_s))
         iy, ix, _ = self._cells(x, y)
         act = np.arange(n)
+        lam = np.zeros(n) if not roll_damage else None
+        lam_w = np.zeros(n) if not roll_damage else None
+        bits = None
+        if cell_bits is not None:
+            bits = np.asarray(cell_bits)[iy, ix].astype(np.int64)
         for _ in range(n_steps):
             if act.size == 0:
                 break
@@ -154,8 +173,14 @@ class BatchSim:
 
             wh = self._weather_hazard(s, heading)
             seen[act] |= (wh > 0) & ~in_base
-            p = 1.0 - np.exp(-(self.v.damage_base_per_h + wh) * self.dt_s / 3600.0)
-            hit = (rng.random(act.size) < p) & ~in_base
+            if roll_damage:
+                p = 1.0 - np.exp(-(self.v.damage_base_per_h + wh) * self.dt_s / 3600.0)
+                hit = (rng.random(act.size) < p) & ~in_base
+            else:
+                hours = np.where(in_base, 0.0, self.dt_s / 3600.0)
+                lam[act] += (self.v.damage_base_per_h + wh) * hours
+                lam_w[act] += wh * hours
+                hit = np.zeros(act.size, dtype=bool)
             d = np.where(in_base, 0.0, np.minimum(1.0, d + self.v.damage_per_event * hit))
             damage[act] = d
             events[act] += hit
@@ -166,8 +191,10 @@ class BatchSim:
             x[act] += vx * self.dt_s / 1000.0
             y[act] += vy * self.dt_s / 1000.0
             t[act] += self.dt_s
-            cy, cx, inside = self._cells(x[act], y[act])
+            cy, cx, inside = self._cells(x[act], y[act], edge_margin_km)
             iy[act], ix[act] = cy, cx
+            if bits is not None:
+                bits[act] |= np.where(inside, cell_bits[cy, cx], 0)
             entered = ~in_base & (cy == by) & (cx == bx)       # harbour: moor on entry
             moored[act] |= entered
             speed[act] = np.where(entered, 0.0, speed[act])
@@ -176,4 +203,4 @@ class BatchSim:
                                    np.where(~self.water[cy, cx], GROUNDED, ALIVE)))
             status[act] = st
             act = act[st == ALIVE]
-        return BatchResult(x, y, iy, ix, damage, status, events, seen)
+        return BatchResult(x, y, iy, ix, damage, status, events, seen, lam, lam_w, bits)
