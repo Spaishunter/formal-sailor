@@ -6,6 +6,8 @@ Key bindings for the vessel come from its ``ControlSpec`` list, so any vessel
     space   pause / resume          + / -   faster / slower
     m       cycle background field  z       zoom on the vessel / whole map
     c       current overlay on / back to the previous field
+    h       risk overlay on / back (damage probability per hour; in policy
+            mode also the planner's return risk 1 - V_ret)
     r       restart the run (needs a ``restart`` function)
 
 With a ``MissionRunner`` (``planner.execute``) the runner's controller, e.g.
@@ -25,7 +27,8 @@ from ..engine.simulation import Simulation
 from ..engine.vessel import wrap180
 
 SPEEDS = (1, 2, 5, 10, 20, 60)          # simulation steps per frame
-FIELDS = ("wind", "waves", "current")
+FIELDS = ("wind", "waves", "current", "risk")
+RETURN_RISK = "return risk"             # policy mode only
 ZOOM_HALF_KM = 15.0
 KN = 1.0 / 0.514444
 
@@ -56,6 +59,8 @@ class Viewer:
         self.env = sim.env
         self.field = field
         self._before_current = "wind" if field == "current" else field
+        self._before_risk = "wind" if field in ("risk", RETURN_RISK) else field
+        self._shown_key = None
         self.speed_index = speed_index
         self.paused = False
         self.zoomed = False
@@ -68,7 +73,7 @@ class Viewer:
             self.key_actions[c.increase_key] = (c.name, +1.0)
             if c.reset_key:
                 self.key_actions[c.reset_key] = (c.name, None)
-        _free_keys(set(self.key_actions) | {" ", "+", "=", "-", "m", "z", "c", "r"})
+        _free_keys(set(self.key_actions) | {" ", "+", "=", "-", "m", "z", "c", "r", "h"})
 
         self._grid = None
         try:
@@ -83,9 +88,53 @@ class Viewer:
         self.update(0)
 
     # --- layout -----------------------------------------------------------------
+    @property
+    def fields(self) -> tuple[str, ...]:
+        if self.runner is not None and hasattr(self.runner.controller, "V_ret"):
+            return FIELDS + (RETURN_RISK,)
+        return FIELDS
+
+    def damage_risk(self, ti: int) -> np.ndarray:
+        """Probability of a damage event within one hour in every cell, for beam
+        seas (the worst heading), from the vessel's hazard model."""
+        e, v = self.env, self.sim.vessel
+        gust = np.maximum(0.0, np.nan_to_num(e.wind_gusts[ti]) - v.damage_gust_limit_mps)
+        wave = np.maximum(0.0, np.nan_to_num(e.wave_height[ti]) - v.damage_wave_limit_m)
+        rate = (v.damage_base_per_h + v.damage_gust_coeff * gust ** 2
+                + v.damage_wave_coeff * (1.0 + v.damage_beam_coeff) * wave ** 2)
+        out = 1.0 - np.exp(-rate)
+        out[e.land] = np.nan
+        return out
+
+    def return_risk(self) -> np.ndarray:
+        """1 - V_ret*(t, w, d, c) on the grid for the drone's current step,
+        weather state and damage: the planner's probability of not getting home
+        from each cell. NaN outside the MDP cells."""
+        r = self.runner
+        st = r.state(False)
+        V = r.controller.V_ret
+        t = min(st.t_step, V.shape[0] - 1)
+        idx = r.rs.index
+        out = np.full(idx.shape, np.nan)
+        ok = idx >= 0
+        out[ok] = 1.0 - V[t, st.w, st.d, idx[ok]]
+        return out
+
+    def _field_key(self, ti: int):
+        if self.field == RETURN_RISK:
+            st = self.runner.state(False)
+            return (self.field, st.t_step, st.w, st.d)
+        return (self.field, ti)
+
     def _field_values(self, ti: int) -> tuple[np.ndarray, np.ndarray, np.ndarray]:
         """(magnitude, east, north) of the arrows: downwind / wave travel / current flow."""
         e = self.env
+        if self.field == "risk":
+            m = self.damage_risk(ti)
+            return m, np.zeros_like(m), np.zeros_like(m)
+        if self.field == RETURN_RISK:
+            m = self.return_risk()
+            return m, np.zeros_like(m), np.zeros_like(m)
         if self.field == "wind":
             return e.wind_speed[ti], -e.wind_from_e[ti], -e.wind_from_n[ti]
         if self.field == "waves":
@@ -98,6 +147,15 @@ class Viewer:
             return float(np.nanpercentile(e.wind_speed, 99.5)), "wind speed (m/s)", "viridis"
         if self.field == "waves":
             return float(np.nanpercentile(e.wave_height, 99.5)), "wave height (m)", "Blues"
+        if self.field == "risk":
+            v = self.sim.vessel
+            hi = max(float(np.nanmax([np.nanmax(self.damage_risk(i))
+                                      for i in range(0, e.times.size, 6)])), 1e-3)
+            return hi, f"damage probability per hour, beam seas ({v.name})", "Reds"
+        if self.field == RETURN_RISK:
+            thr = 1.0 - self.runner.controller.p
+            return (2 * thr, f"return risk 1 - V_ret (monitor threshold {thr:.2g} mid-scale)",
+                    "Reds")
         cs = np.hypot(e.current_u, e.current_v)
         return float(np.nanpercentile(cs, 99.5)), "current speed (m/s)", "PuBuGn"
 
@@ -203,7 +261,7 @@ class Viewer:
             lines.append(line)
         if self.runner is not None:
             lines.append(f"controller: {self.runner.controller.name}")
-        lines += ["space: pause   +/-: sim speed", "m: map field   c: current   z: zoom"]
+        lines += ["space: pause   +/-: sim speed", "m: map field   c: current   h: risk", "z: zoom"]
         if self.restart is not None:
             lines.append("r: restart")
         return lines
@@ -224,7 +282,16 @@ class Viewer:
         elif key == "-":
             self.speed_index = max(0, self.speed_index - 1)
         elif key == "m":
-            self.field = FIELDS[(FIELDS.index(self.field) + 1) % len(FIELDS)]
+            f = self.fields
+            self.field = f[(f.index(self.field) + 1) % len(f)] if self.field in f else f[0]
+        elif key == "h":
+            risks = ("risk", RETURN_RISK) if RETURN_RISK in self.fields else ("risk",)
+            if self.field == risks[-1]:
+                self.field = self._before_risk
+            elif self.field in risks:
+                self.field = risks[risks.index(self.field) + 1]
+            else:
+                self._before_risk, self.field = self.field, "risk"
         elif key == "c":
             if self.field == "current":
                 self.field = self._before_current
@@ -265,7 +332,8 @@ class Viewer:
         s = sim.sample()
 
         ti = e.time_index(sim.t_s)
-        if ti != self._shown_ti or self.field != self._shown_field:
+        key = self._field_key(ti)
+        if key != self._shown_key or self._shown_ti < 0:
             mag, ue, vn = self._field_values(ti)
             if self.field != self._shown_field:
                 vmax, label, cmap = self._field_scale()
@@ -276,8 +344,11 @@ class Viewer:
             with np.errstate(invalid="ignore", divide="ignore"):
                 norm = np.hypot(ue, vn)
                 ue, vn = ue / norm, vn / norm
-            self.quiver.set_UVC(np.nan_to_num(ue[self._qsl]), np.nan_to_num(vn[self._qsl]))
-            self._shown_ti, self._shown_field = ti, self.field
+            arrows = self.field not in ("risk", RETURN_RISK)
+            if arrows:
+                self.quiver.set_UVC(np.nan_to_num(ue[self._qsl]), np.nan_to_num(vn[self._qsl]))
+            self.quiver.set_visible(arrows)
+            self._shown_ti, self._shown_field, self._shown_key = ti, self.field, key
 
         x, y = sim.x_km, sim.y_km
         half = ZOOM_HALF_KM if self.zoomed else e.half_extent_km

@@ -67,7 +67,7 @@ def main(argv: list[str] | None = None) -> int:
 
     v = sub.add_parser("view", help="interactive viewer with manual control")
     _add_common(v)
-    v.add_argument("--field", choices=("wind", "waves", "current"), default="wind")
+    v.add_argument("--field", choices=("wind", "waves", "current", "risk"), default="wind")
     v.add_argument("--snapshot", type=Path,
                    help="save one PNG after --steps steps instead of opening a window")
     v.add_argument("--steps", type=int, default=0, help="steps to run before --snapshot")

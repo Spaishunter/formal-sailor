@@ -15,7 +15,7 @@ Interactive matplotlib window that runs a [[engine.simulation]] live and lets yo
 
 `Viewer(sim, field="wind", speed_index=2, runner=None, state_names=None, restart=None)` builds the figure and draws the first frame. `show()` starts a `FuncAnimation` (50 ms per frame) and opens the window. `restart` is a function returning a fresh `Simulation` (or a fresh `MissionRunner` in policy mode); with it, `r` starts the run again and `restarts` counts how often. `update(frame, advance=True)` and `on_key(event)` are public so tests can drive the viewer headless.
 
-`SPEEDS = (1, 2, 5, 10, 20, 60)` are the simulation steps per frame; `FIELDS = ("wind", "waves", "current")`.
+`SPEEDS = (1, 2, 5, 10, 20, 60)` are the simulation steps per frame; `FIELDS = ("wind", "waves", "current", "risk")`, plus `"return risk"` in policy mode (`fields`).
 
 ## Layout
 
@@ -33,8 +33,14 @@ Interactive matplotlib window that runs a [[engine.simulation]] live and lets yo
 | `+` / `-` | faster / slower (`SPEEDS`) |
 | `m` | cycle the background field |
 | `c` | switch the background to the current; again: back to the previous field |
+| `h` | risk overlays: damage risk, then (policy mode) return risk, then back to the previous field |
 | `r` | restart: a fresh simulation (or mission) from the start; only with a `restart` function, which `sailor-sim view` always passes |
 | `z` | zoom to ±15 km around the vessel, or back to the whole map |
+
+## Risk overlays
+
+- **risk** (`damage_risk(ti)`): probability of a damage event within one hour in every cell, 1 − exp(−λ), with λ from the vessel's hazard model ([[engine.vessel]]: base rate, gusts above the limit, waves above the limit) for beam seas, the worst heading. Colour scale 0 to the largest value of the map. No arrows.
+- **return risk** (`return_risk()`, policy mode only): 1 − V_ret*(t, w, d, c) of the planner for the drone's current MDP step, weather state and damage, i.e. the probability of not getting home from each cell under the return policy. Scale 0 to 2(1 − p), so the runtime monitor's threshold 1 − p is mid-scale: darker cells are where the monitor would switch to the return policy. Redrawn when the step, weather state or damage level changes.
 
 ## Policy mode
 

@@ -15,7 +15,7 @@ The `sailor-sim` command (entry point `simulator.viewer.cli:main`, declared in `
 
 ```bash
 sailor-sim view data/maps/<map>.nc [--vessel saildrone|saildrone-rudder] [--x KM --y KM]
-                [--heading DEG] [--start ISO] [--dt S] [--seed N] [--field wind|waves|current]
+                [--heading DEG] [--start ISO] [--dt S] [--seed N] [--field wind|waves|current|risk]
                 [--snapshot out.png --steps N]
 sailor-sim view --synthetic            # no map file needed
 sailor-sim view <map>.nc --policy results/<run> [--scenario S.json] [--start ISO]   # the policy sails

@@ -460,6 +460,14 @@ def test_stored_policy_drives_runner_and_viewer(small, tmp_path):
     assert (r.outcome, r.k_final, r.mission) == (ref.outcome, ref.k_final, ref.mission)
     assert r.hours == pytest.approx(ref.hours)
     assert "mission time" in v.info.get_text()
+    v.on_key(SimpleNamespace(key="h"))
+    v.on_key(SimpleNamespace(key="h"))
+    assert v.field == "return risk"
+    rr = v.return_risk()
+    water = rs.index >= 0
+    assert np.isnan(rr[~water]).all() and ((rr[water] >= -1e-6) & (rr[water] <= 1 + 1e-6)).all()
+    v.on_key(SimpleNamespace(key="h"))
+    assert v.field == "wind"
 
     small["ds"].to_netcdf(tmp_path / "m.nc")
     snap = tmp_path / "v.png"

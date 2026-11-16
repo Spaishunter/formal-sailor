@@ -5,6 +5,7 @@ from __future__ import annotations
 from types import SimpleNamespace
 
 import matplotlib
+import numpy as np
 
 matplotlib.use("Agg")
 
@@ -40,6 +41,12 @@ def test_heading_keys_and_global_keys(env):
     assert v.field == "current"
     v.on_key(key("c"))
     assert v.field == "waves"               # back to the field before
+    v.on_key(key("h"))
+    assert v.field == "risk"
+    r = v.damage_risk(0)
+    assert np.isnan(r[env.land]).all() and ((r[~env.land] > 0) & (r[~env.land] < 1)).all()
+    v.on_key(key("h"))
+    assert v.field == "waves"               # no return-risk layer without a policy
     v.on_key(key(" "))
     t = sim.t_s
     v.update(0)
