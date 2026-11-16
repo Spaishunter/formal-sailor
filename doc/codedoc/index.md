@@ -8,6 +8,7 @@ Entry point for the code docs of **formal-sailor**, a sailing-drone simulator fo
 
 ## Start here
 
+- [User guide](../user-guide.md): for first-time users, from installation to watching a policy sail (outside the vault, plain Markdown).
 - [[architecture]]: how the repository and the `simulator` package fit together.
 - [[roadmap]]: implemented components and planned ones, and the interfaces they will rely on.
 - [[conventions]]: array index order, direction conventions, units, time. **Read this before touching any data array.**

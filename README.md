@@ -38,6 +38,9 @@ pyproject.toml          dependencies, `sailor-map`, `sailor-sim`, `sailor-plan`,
 CLAUDE.md               guidance for Claude Code in this repo
 ```
 
+**New here?** The [user guide](doc/user-guide.md) walks from installation to a map, a
+mission, a computed policy and watching it sail, step by step.
+
 ## Setup
 
 Python 3.11 or newer.
