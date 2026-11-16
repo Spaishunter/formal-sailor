@@ -227,12 +227,21 @@ class MultiViewer(Viewer):
             m, s, ctl = r.mission, r.sim, r.controller
             st = r.state(False)
             done = min(r.k, m.n_cp) if r.k != m.failed else "-"
-            wname = names[st.w] if names and st.w < len(names) else str(st.w)
-            v = getattr(ctl, "v_ret", float("nan"))
+            w = getattr(st, "w", None)
+            if w is None:          # receding-horizon runner: no weather chain, the day's forecast
+                ctx = getattr(r, "ctx", None)
+                issue = getattr(ctx, "issue", None)
+                wname = ("forecast " + np.datetime_as_string(issue, unit="h")[5:].replace("T", " ")
+                         if issue is not None else "-")
+            else:
+                wname = names[w] if names and w < len(names) else str(w)
+            v = getattr(ctl, "v_ret", None)
             out.append("\n".join([
                 f"   {self._status(r):<26} checkpoints {done}/{m.n_cp}",
-                f"   action {getattr(ctl, 'action', '') or '-':<18} V_ret {v:5.3f}"
-                + ("  RETURN" if getattr(ctl, "below", False) else ""),
+                f"   action {getattr(ctl, 'action', '') or '-':<18}"
+                + (f" V_ret {v:5.3f}" if v is not None else "")
+                + ("  RETURN" if getattr(ctl, "below", False) else "")
+                + ("  ABORTED" if getattr(getattr(ctl, "plan", None), "aborted", False) else ""),
                 f"   weather {wname:<22} damage {s.vessel.damage:4.2f}",
                 f"   SOG {s.sog_mps:4.2f} m/s   track {self._track_km(s):6.1f} km",
             ]))

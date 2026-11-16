@@ -17,7 +17,7 @@ Several synthesised policies sailing the same mission in one window, one boat ea
 
 `COLOURS`: boat colours, in the order of `policies`.
 
-Started by `sailor-sim view MAP --policy A --policy B ...` ([[viewer.cli]]).
+Started by `sailor-sim view MAP --policy A --policy B ...` ([[viewer.cli]]); `--baselines` adds the receding-horizon baselines. Runners of [[planner.execute]] and [[rhplan.runner]] can be mixed: a receding-horizon runner has no weather chain, so its block shows the forecast in use instead of a weather state, and no V_ret (ABORTED after an abort).
 
 ## Layout
 
@@ -40,6 +40,8 @@ space pause, `+`/`-` speed, `m` cycle wind/waves/current/risk, `c` current on/of
 - Each policy's `plan.npz` is loaded in full (≈ 230 MB for 8 sectors), so several 8-sector policies need a few GB of memory.
 
 ## Tests
+
+`tests/test_rhplan.py::test_multi_viewer_sails_the_planner_and_baselines_side_by_side`.
 
 `tests/test_planner.py::test_multi_viewer_sails_policies_in_lockstep`. See [[testing]].
 

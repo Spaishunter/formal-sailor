@@ -402,3 +402,21 @@ def test_viewer_sails_a_receding_horizon_mission(small):
     m = r.risk_map()
     assert m.shape == env.land.shape and np.nanmax(m) <= 1.0
     assert any("window plan" in line for line in r.info_lines())
+
+
+def test_multi_viewer_sails_the_planner_and_baselines_side_by_side(small):
+    import matplotlib
+    matplotlib.use("Agg")
+    from simulator.rhplan.runner import RHMissionRunner, ThresholdController, WaypointController
+    from simulator.viewer.multi import MultiViewer
+    env, rs, sc, store, pl = (small[k] for k in ("env", "rs", "sc", "store", "planner"))
+
+    def factory(make):
+        return lambda: RHMissionRunner(env, rs, sc, make(), store, pl, env.times[72], seed=1)
+    v = MultiViewer([("rh-policy", factory(RHPolicyController), None),
+                     ("waypoint", factory(WaypointController), None),
+                     ("threshold", factory(ThresholdController), None)])
+    for _ in range(3):
+        v.update(None)
+    blocks = v._blocks()
+    assert len(blocks) == 3 and all("forecast" in b for b in blocks)
