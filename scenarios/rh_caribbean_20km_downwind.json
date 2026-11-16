@@ -1,0 +1,18 @@
+{
+  "comment": "Downwind passage across the eastern Caribbean on the Copernicus 20 km map (data/maps/map_+18.40_-64.57_20km_N100_20250301-20250314_1h_copernicus.nc, 2000 x 2000 km, 1-14 March 2025): from west of the Lesser Antilles, with the easterly trades, about 600 km past three checkpoints towards the south of Puerto Rico. The drone makes about 100 km a day here; the 1300 km upwind loop of rh_caribbean_20km.json timed out for every controller.",
+  "name": "eastern Caribbean downwind passage (20 km)",
+  "base_xy_km": [250.0, -350.0],
+  "checkpoints": [
+    {"x_km": 90.0, "y_km": -250.0},
+    {"x_km": -90.0, "y_km": -370.0},
+    {"x_km": -250.0, "y_km": -250.0}
+  ],
+  "window_days": 2,
+  "max_days": 8,
+  "samples_side": 2,
+  "delta": 0.05,
+  "synth_delta": 0.03,
+  "forecast": {"kind": "synthetic", "seed": 0},
+  "test": ["2025-03-01", "2025-03-04"],
+  "start_every_h": 24
+}

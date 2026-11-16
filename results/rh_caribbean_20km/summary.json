@@ -1,0 +1,283 @@
+{
+ "scenario": {
+  "base_xy_km": [
+   10.0,
+   -50.0
+  ],
+  "checkpoints": [
+   {
+    "x_km": -350.0,
+    "y_km": -300.0
+   },
+   {
+    "x_km": -100.0,
+    "y_km": -600.0
+   },
+   {
+    "x_km": 250.0,
+    "y_km": -350.0
+   }
+  ],
+  "name": "eastern Caribbean passage (20 km)",
+  "checkpoint_pass_km": 1.0,
+  "checkpoint_radius_km": 0.0,
+  "step_hours": 3,
+  "window_days": 2,
+  "replan_hours": 24,
+  "max_days": 8,
+  "n_headings": 8,
+  "samples_side": 2,
+  "edge_margin_km": null,
+  "est_dt_s": 300.0,
+  "base_repair": true,
+  "delta": 0.05,
+  "synth_delta": 0.03,
+  "budget": "per_window",
+  "time_discount": 0.995,
+  "terminal_weight": 0.5,
+  "method": "lagrange",
+  "forecast": {
+   "kind": "synthetic",
+   "seed": 0,
+   "wind_speed_sd": [
+    0.05,
+    0.05
+   ],
+   "wind_dir_sd_deg": [
+    5.0,
+    5.0
+   ],
+   "wave_sd": [
+    0.05,
+    0.05
+   ],
+   "current_sd_mps": [
+    0.03,
+    0.03
+   ],
+   "timing_sd_h_per_day": 2.0,
+   "corr_h": 12.0,
+   "spatial": 0.5,
+   "archive": ""
+  },
+  "test": [
+   "2025-03-01",
+   "2025-03-04"
+  ],
+  "start_every_h": 24,
+  "vessel": "saildrone",
+  "dt_s": 60.0
+ },
+ "notes": [],
+ "grid": {
+  "nx": 100,
+  "ny": 100,
+  "cell_km": 20.0,
+  "water_cells": 9197
+ },
+ "product_states_per_step": 147152,
+ "starts": [
+  "2025-03-01T00:00",
+  "2025-03-02T00:00",
+  "2025-03-03T00:00",
+  "2025-03-04T00:00"
+ ],
+ "model_build_s": {
+  "mean": 30.120921850204468,
+  "max": 31.016384601593018,
+  "n": 11,
+  "device": "auto"
+ },
+ "first_window": {
+  "issue": "2025-03-01T00:00",
+  "mu": 0.0,
+  "aborted": false,
+  "pr_mis": 0.0,
+  "pr_lost": 1.9393279543790082e-11,
+  "value": 0.14097875371430998,
+  "forward_mis": 0.0,
+  "forward_lost": 1.9393279543790082e-11,
+  "v_safe_s0": 1.0,
+  "R_delta_share": [
+   0.9656409698814831,
+   0.9655322387735131,
+   0.9655322387735131,
+   0.9655322387735131
+  ],
+  "almost_sure_share": [
+   0.9655322387735131,
+   0.9655322387735131,
+   0.9655322387735131,
+   0.9652060454496031
+  ],
+  "R_delta_minus_AS": [
+   0.00010873110796999022,
+   0.0,
+   0.0,
+   0.00032619332390997064
+  ],
+  "unconstrained": {
+   "mis_unconstrained": 0.0,
+   "lost_unconstrained": 1.9393279543790082e-11
+  }
+ },
+ "metrics": [
+  {
+   "level": "a",
+   "controller": "rh-policy",
+   "n": 80,
+   "success": 0.0,
+   "lost": 0.0,
+   "aborted": 0.0,
+   "timeout": 1.0,
+   "success_ci": [
+    0.0,
+    0.0458197362645751
+   ],
+   "lost_ci": [
+    0.0,
+    0.0458197362645751
+   ],
+   "hours_median": null,
+   "hours_mean": null,
+   "pred_lost": 0.0,
+   "windows_mean": 8.0,
+   "monitor_steps_mean": 0.0,
+   "lost_reasons": {}
+  },
+  {
+   "level": "b",
+   "controller": "rh-policy",
+   "n": 4,
+   "success": 0.0,
+   "lost": 0.0,
+   "aborted": 0.0,
+   "timeout": 1.0,
+   "success_ci": [
+    0.0,
+    0.0
+   ],
+   "lost_ci": [
+    0.0,
+    0.0
+   ],
+   "hours_median": null,
+   "hours_mean": null,
+   "pred_lost": 0.0,
+   "windows_mean": 8.0,
+   "monitor_steps_mean": 0.0,
+   "lost_reasons": {}
+  },
+  {
+   "level": "b",
+   "controller": "threshold",
+   "n": 4,
+   "success": 0.0,
+   "lost": 0.0,
+   "aborted": 0.0,
+   "timeout": 1.0,
+   "success_ci": [
+    0.0,
+    0.0
+   ],
+   "lost_ci": [
+    0.0,
+    0.0
+   ],
+   "hours_median": null,
+   "hours_mean": null,
+   "lost_reasons": {}
+  },
+  {
+   "level": "b",
+   "controller": "waypoint",
+   "n": 4,
+   "success": 0.0,
+   "lost": 0.0,
+   "aborted": 0.0,
+   "timeout": 1.0,
+   "success_ci": [
+    0.0,
+    0.0
+   ],
+   "lost_ci": [
+    0.0,
+    0.0
+   ],
+   "hours_median": null,
+   "hours_mean": null,
+   "lost_reasons": {}
+  },
+  {
+   "level": "c",
+   "controller": "rh-policy",
+   "n": 4,
+   "success": 0.0,
+   "lost": 0.0,
+   "aborted": 0.0,
+   "timeout": 1.0,
+   "success_ci": [
+    0.0,
+    0.0
+   ],
+   "lost_ci": [
+    0.0,
+    0.0
+   ],
+   "hours_median": null,
+   "hours_mean": null,
+   "pred_lost": 0.0,
+   "windows_mean": 8.0,
+   "monitor_steps_mean": 0.0,
+   "lost_reasons": {}
+  },
+  {
+   "level": "c",
+   "controller": "threshold",
+   "n": 4,
+   "success": 0.0,
+   "lost": 0.0,
+   "aborted": 0.0,
+   "timeout": 1.0,
+   "success_ci": [
+    0.0,
+    0.0
+   ],
+   "lost_ci": [
+    0.0,
+    0.0
+   ],
+   "hours_median": null,
+   "hours_mean": null,
+   "lost_reasons": {}
+  },
+  {
+   "level": "c",
+   "controller": "waypoint",
+   "n": 4,
+   "success": 0.0,
+   "lost": 0.0,
+   "aborted": 0.0,
+   "timeout": 1.0,
+   "success_ci": [
+    0.0,
+    0.0
+   ],
+   "lost_ci": [
+    0.0,
+    0.0
+   ],
+   "hours_median": null,
+   "hours_mean": null,
+   "lost_reasons": {}
+  }
+ ],
+ "tradeoff": [],
+ "timings_s": {
+  "models": 331.3,
+  "first_window": 24.1,
+  "missions": 211.2,
+  "tradeoff": 0.0,
+  "total": 567.2
+ }
+}
