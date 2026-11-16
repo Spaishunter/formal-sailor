@@ -13,7 +13,7 @@ Interactive matplotlib window that runs a [[engine.simulation]] live and lets yo
 
 ## Public API
 
-`Viewer(sim, field="wind", speed_index=2, runner=None, state_names=None, restart=None)` builds the figure and draws the first frame. `show()` starts a `FuncAnimation` (50 ms per frame) and opens the window. `restart` is a function returning a fresh `Simulation` (or a fresh `MissionRunner` in policy mode); with it, `r` starts the run again and `restarts` counts how often. `update(frame, advance=True)` and `on_key(event)` are public so tests can drive the viewer headless.
+`Viewer(sim, field="wind", speed_index=2, runner=None, state_names=None, restart=None, label="")` builds the figure and draws the first frame. `show()` starts a `FuncAnimation` (50 ms per frame) and opens the window. `label` is shown first in the title and as the window title (`sailor-sim view --policy` passes the policy folder's name, so several policy windows can be told apart). `restart` is a function returning a fresh `Simulation` (or a fresh `MissionRunner` in policy mode); with it, `r` starts the run again and `restarts` counts how often. `update(frame, advance=True)` and `on_key(event)` are public so tests can drive the viewer headless.
 
 `SPEEDS = (1, 2, 5, 10, 20, 60)` are the simulation steps per frame; `FIELDS = ("wind", "waves", "current", "risk")`, plus `"return risk"` in policy mode (`fields`).
 

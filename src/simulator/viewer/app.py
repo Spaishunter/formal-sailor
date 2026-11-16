@@ -50,7 +50,9 @@ def _rotate(points: np.ndarray, heading_deg: float) -> np.ndarray:
 
 class Viewer:
     def __init__(self, sim: Simulation, field: str = "wind", speed_index: int = 2,
-                 runner=None, state_names: list[str] | None = None, restart=None):
+                 runner=None, state_names: list[str] | None = None, restart=None,
+                 label: str = ""):
+        self.label = label              # shown first in the title, e.g. the policy folder
         self.restart = restart          # () -> new Simulation, or new MissionRunner in policy mode
         self.restarts = 0
         self.runner = runner
@@ -223,6 +225,11 @@ class Viewer:
         self.title = self.fig.suptitle("", fontsize=12)
         self.fig.text(0.98, 0.01, self.env.attribution, ha="right", fontsize=8, color="grey")
         self.fig.canvas.mpl_connect("key_press_event", self.on_key)
+        if self.label:
+            try:
+                self.fig.canvas.manager.set_window_title(self.label)
+            except AttributeError:                       # no window manager (Agg)
+                pass
 
     def _build_mission(self) -> None:
         """Base cell and checkpoint discs of the runner's scenario."""
@@ -403,7 +410,7 @@ class Viewer:
             r = self.runner.result
             state = "MISSION " + ("COMPLETE" if r.mission else
                                   f"{r.outcome.upper()} ({r.k_final}/{self.runner.mission.n_cp})")
-        self.title.set_text(f"{v.name}  |  {tstr} UTC  |  {state}  |  "
+        self.title.set_text(f"{self.label + '  |  ' if self.label else ''}{v.name}  |  {tstr} UTC  |  {state}  |  "
                             f"x{SPEEDS[self.speed_index] * sim.dt_s / 60:g} min/frame")
         return ()
 

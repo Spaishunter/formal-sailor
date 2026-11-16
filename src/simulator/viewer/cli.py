@@ -112,7 +112,7 @@ def main(argv: list[str] | None = None) -> int:
             if not runner.step():
                 break
         viewer = Viewer(sim, field=args.field, speed_index=4, runner=runner, state_names=names,
-                        restart=new_runner)
+                        restart=new_runner, label=f"policy {args.policy.name}")
     else:
         sim.run(args.steps)
         viewer = Viewer(sim, field=args.field, restart=lambda: _make_sim(args))
