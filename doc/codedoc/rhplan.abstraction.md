@@ -15,9 +15,15 @@ The time-varying MDP of one planning window, built from one forecast: P_t(c', d'
 
 ### build_window
 
-`build_window(forecast, rs, sc, vessel=None, with_zero=True, horizon=None, log=None, device="numpy", gpu_chunk=3_000_000) -> WindowModel`
+`build_window(forecast, rs, sc, vessel=None, with_zero=True, horizon=None, log=None, device="numpy", gpu_chunk=3_000_000, origin=None) -> WindowModel`
 
 `forecast` is a dataset whose first time step is the issue time ([[rhplan.forecast]]); `rs` the resolved scenario; `horizon` defaults to `sc.window_steps`. `device`: `numpy` ([[planner.batch]], one window step per call) or a PyTorch device (`auto`, `mps`, `cuda`, `cpu`: [[planner.batch_torch]], all steps of the window batched, up to `gpu_chunk` rollouts per call).
+
+### Reachable states only
+
+With `origin` (a cell index) only the states the drone can reach from that cell are built. `reachable_cells(forecast, sc, vessel, origin, H, cx, cy, cell_km) -> (reach [H, C], v_max)`: at step t a cell counts if its centre lies within t · Δ · v_max + √2 · `cell_km` of the origin's centre. The distance is a straight line (never longer than a path around land), √2 · `cell_km` covers where in the two cells the drone is, and v_max bounds the speed over ground: the vessel's top speed, or its best polar ratio times the strongest forecast wind if lower, plus the strongest forecast current. Rows of the other states go to *lost*.
+
+Those states cannot be reached from the origin, so V_safe, the policy, μ, Pr(mission) and Pr(lost) at every reachable state are those of the full model (tested). `meta` records `origin`, `v_max_mps`, `rollouts` and `rollouts_full`. Savings, drone at the base on day 1: 2000 km map with 20 km cells 21.2 M → 5.3 M rollouts (22 s → 5 s); 200 km map with 5 km cells 8.1 M → 7.2 M (the reachable disc covers the map after 2 to 3 steps). The figures of [[rhplan.pipeline]] and the "share of R_δ" counts include the unreachable states as unsafe.
 
 ### WindowModel
 
@@ -52,7 +58,7 @@ For every step t, action a (K headings, then wait), damage level d and cell c, `
 
 ## Tests
 
-`test_batch_integrates_the_hazard_and_records_cells`, `test_window_rows_are_distributions_and_checkpoints_are_marked`, `test_window_model_save_load`, `test_checkpoint_bits`. See [[testing]].
+`test_batch_integrates_the_hazard_and_records_cells`, `test_reachable_only_model_gives_the_same_plan`, `test_window_rows_are_distributions_and_checkpoints_are_marked`, `test_window_model_save_load`, `test_checkpoint_bits`. See [[testing]].
 
 ## Related
 

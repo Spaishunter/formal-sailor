@@ -32,14 +32,14 @@ from . import figures
 from .abstraction import build_window
 from .config import RHScenario
 from .forecast import forecast_truth, make_forecaster
-from .runner import (ModelStore, RHPlanner, RHPolicyController, ThresholdController,
-                     WaypointController, run_mission, run_mission_mdp)
+from .runner import (ModelStore, NaiveController, RHPlanner, RHPolicyController,
+                     ThresholdController, WaypointController, run_mission, run_mission_mdp)
 from .synth import almost_sure_safe, forward_eval
 
 _G: dict = {}           # shared with forked workers
 
 CONTROLLERS = {"rh-policy": RHPolicyController, "waypoint": WaypointController,
-               "threshold": ThresholdController}
+               "threshold": ThresholdController, "naive": NaiveController}
 
 
 def store_damage_levels(sc: RHScenario) -> int:
@@ -159,7 +159,7 @@ def summarise(rows: list[dict]) -> list[dict]:
 
 # --- the pipeline ------------------------------------------------------------------------------
 def run_rh_pipeline(ds: xr.Dataset, sc: RHScenario, out_dir: str | Path, workers: int = 1,
-                    levels: str = "abc", controllers=("rh-policy", "waypoint", "threshold"),
+                    levels: str = "abc", controllers=("rh-policy", "waypoint", "threshold", "naive"),
                     deltas: tuple[float, ...] = (), mdp_runs: int = 20,
                     max_missions: int | None = None, device: str = "numpy",
                     log: Callable[[str], None] = print) -> dict:
@@ -198,8 +198,9 @@ def run_rh_pipeline(ds: xr.Dataset, sc: RHScenario, out_dir: str | Path, workers
     t0 = time.time()
     _G.update(store=store)
     # on a GPU the models are built in this process (one device context, no fork)
-    secs = _pmap(_build, issues, 1 if device != "numpy" else workers, log,
-                 f"window MDPs ({device})")
+    # with reachable_only the models depend on the drone's cell: built during the missions
+    secs = [0.0] if sc.reachable_only else _pmap(
+        _build, issues, 1 if device != "numpy" else workers, log, f"window MDPs ({device})")
     timings["models"] = time.time() - t0
     summary["model_build_s"] = dict(mean=float(np.mean(secs)), max=float(np.max(secs)),
                                     n=len(secs), device=device)

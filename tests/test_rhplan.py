@@ -420,3 +420,89 @@ def test_multi_viewer_sails_the_planner_and_baselines_side_by_side(small):
         v.update(None)
     blocks = v._blocks()
     assert len(blocks) == 3 and all("forecast" in b for b in blocks)
+
+
+# --- reachable states only ----------------------------------------------------------------
+def test_reachable_only_model_gives_the_same_plan(small, season):
+    from simulator.rhplan.abstraction import reachable_cells
+    from simulator.rhplan.synth import synthesize
+    env, rs = small["env"], small["rs"]
+    sc = small["sc"].replace(step_hours=1, window_days=0.5, replan_hours=6)
+    fc = make_forecaster(season, sc.forecast).issue(env.times[48], (sc.window_steps + 1))
+    full = build_window(fc, rs, sc, with_zero=False)
+    part = build_window(fc, rs, sc, with_zero=False, origin=rs.base)
+    assert part.meta["rollouts"] < full.meta["rollouts"]
+    for T in part.T:
+        np.testing.assert_allclose(np.asarray(T.sum(axis=1)).ravel(), 1.0, atol=1e-9)
+    prog = Progress.build(rs, sc, env.cell_km)
+    s0 = (prog.start_k, 0, rs.base)
+    a = synthesize(full, prog, s0, 0.03, sc.time_discount)
+    b = synthesize(part, prog, s0, 0.03, sc.time_discount)
+    assert (a.mu, a.pr_mis, a.pr_lost) == pytest.approx((b.mu, b.pr_mis, b.pr_lost), abs=1e-12)
+    cx, cy = env.x_km[rs.cells[:, 1]], env.y_km[rs.cells[:, 0]]
+    reach, _ = reachable_cells(fc, sc, VESSELS[sc.vessel], rs.base, part.horizon, cx, cy, env.cell_km)
+    for t in range(part.horizon):
+        r = reach[t]
+        np.testing.assert_allclose(b.V_safe[t][:, r], a.V_safe[t][:, r], atol=1e-12)
+        np.testing.assert_array_equal(b.policy[t][..., r], a.policy[t][..., r])
+    # every transition from a reachable state stays among the reachable states
+    for t in range(part.horizon - 1):
+        rows = [(ai * part.n_damage + d) * part.n_cells + c for ai in range(part.n_actions)
+                for d in range(part.n_damage) for c in np.flatnonzero(reach[t])]
+        cols = part.T[t][rows].indices
+        cells = cols[cols != part.lost_col] % part.n_cells
+        assert reach[t + 1][cells].all()
+
+
+def test_store_keys_reachable_models_by_cell(small, season):
+    env, rs = small["env"], small["rs"]
+    sc = small["sc"].replace(reachable_only=True)
+    store = ModelStore(make_forecaster(season, sc.forecast), rs, sc)
+    m1 = store.get(env.times[48], rs.base)
+    assert m1.meta["origin"] == rs.base and store.get(env.times[48], rs.base) is m1
+    m2 = store.get(env.times[48], (rs.base + 5) % rs.n_cells)
+    assert m2 is not m1 and m2.meta["origin"] != rs.base
+
+
+# --- the naive tacking sailor -------------------------------------------------------------
+def _naive_runner(ds, base, cps, **kw):
+    from simulator.rhplan.runner import NaiveController, RHMissionRunner
+    env = Environment(ds)
+    sc = RHScenario(base_xy_km=base, checkpoints=cps, window_days=1, max_days=2, n_headings=8,
+                    forecast=ForecastSpec(kind="perfect"))
+    rs = sc.resolve(env)
+    store = ModelStore(PerfectForecast(ds), rs, sc)
+    ctl = NaiveController(**kw)
+    r = RHMissionRunner(env, rs, sc, ctl, store, RHPlanner(store, rs, sc, env.cell_km),
+                        env.times[0], seed=0, keep_track=True)
+    return r, ctl
+
+
+def test_naive_tacks_upwind_on_a_timer():
+    from simulator.engine.environment import synthetic_map
+    ds = synthetic_map(size=30, hours=48, wind_from_deg=0.0)
+    r, ctl = _naive_runner(ds, (2.5, -42.5), ((2.5, 42.5),), tack_hours=2.0)
+    sides, switches = [], []
+    for _ in range(10 * 60):                   # 10 h at 60 s
+        r.step()
+        if ctl.side and (not sides or sides[-1] != ctl.side):
+            switches.append(r.hours)
+        sides.append(ctl.side)
+    assert set(sides) >= {1, -1}               # both tacks
+    gaps = np.diff(switches)
+    assert len(gaps) >= 3 and gaps.min() >= 2.0 - 0.2 and gaps.max() <= 2.0 + 0.2
+    assert r.sim.y_km > -42.5 + 5.0            # progress made upwind
+
+
+def test_naive_sails_around_an_island():
+    from simulator.engine.environment import synthetic_map
+    ds = synthetic_map(size=30, hours=72, wind_from_deg=0.0)
+    env = Environment(ds)
+    # island: x in (-47.5, -27.5), |y| < 10; the straight line from the base to the
+    # checkpoint runs through it
+    r, ctl = _naive_runner(ds, (-12.5, 2.5), ((-62.5, 2.5),))
+    while r.step():
+        pass
+    assert r.result.outcome == "success", r.result.lost_reason
+    xs = np.array([p[1] for p in r.track]), np.array([p[2] for p in r.track])
+    assert not ((np.abs(xs[0] + 37.5) < 10) & (np.abs(xs[1]) < 10)).any()

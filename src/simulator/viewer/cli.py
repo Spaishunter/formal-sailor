@@ -59,7 +59,7 @@ def _make_rh_runner(args, policy: Path, env: Environment, controller: str = "rh-
     from ..rhplan.config import RHScenario
     from ..rhplan.forecast import make_forecaster
     from ..rhplan.runner import (ModelStore, RHMissionRunner, RHPlanner, RHPolicyController,
-                                 ThresholdController, WaypointController)
+                                 NaiveController, ThresholdController, WaypointController)
 
     summary = json.loads((policy / "summary.json").read_text())
     sc = (RHScenario.load(args.scenario) if args.scenario
@@ -72,7 +72,8 @@ def _make_rh_runner(args, policy: Path, env: Environment, controller: str = "rh-
     start = np.datetime64(args.start or summary.get("starts", [sc.test[0]])[0], "h")
 
     make = {"rh-policy": lambda: RHPolicyController(seed=args.seed or 0),
-            "waypoint": WaypointController, "threshold": ThresholdController}[controller]
+            "waypoint": WaypointController, "threshold": ThresholdController,
+            "naive": NaiveController}[controller]
 
     def new_runner() -> RHMissionRunner:
         return RHMissionRunner(env, rs, sc, make(), store, planner, start, seed=args.seed or 0)
@@ -117,8 +118,8 @@ def main(argv: list[str] | None = None) -> int:
                    help="sailor-plan run or sailor-rhplan run output folder: the policy sails the drone; "
                         "repeat it to sail several policies side by side in one window")
     v.add_argument("--baselines", action="store_true",
-                   help="with a sailor-rhplan run folder: also sail the waypoint follower and the "
-                        "gust-limit rule on the same mission, side by side")
+                   help="with a sailor-rhplan run folder: also sail the waypoint follower, the "
+                        "gust-limit rule and the naive tacking sailor on the same mission, side by side")
     v.add_argument("--scenario", type=Path,
                    help="with --policy: scenario JSON (default: the one stored with the policy)")
 
@@ -139,7 +140,7 @@ def main(argv: list[str] | None = None) -> int:
             env = _load_policy_env(args)
             multi = [(p.name, *_make_runner(args, p, env)) for p in policies]
             if baselines:
-                multi += [(c, *_make_rh_runner(args, rh[0], env, c)) for c in ("waypoint", "threshold")]
+                multi += [(c, *_make_rh_runner(args, rh[0], env, c)) for c in ("waypoint", "threshold", "naive")]
         elif policies:
             new_runner, names = _make_runner(args, policies[0], _load_policy_env(args))
             runner = new_runner()

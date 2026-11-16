@@ -74,13 +74,21 @@ class ModelStore:
                     cps=[np.flatnonzero(m).tolist() for m in self.rs.checkpoint_cells],
                     grid=[t.sizes["y"], t.sizes["x"], float(t["x"].values[1] - t["x"].values[0])],
                     t0=str(t["time"].values[0]), zero=self.with_zero,
-                    title=t.attrs.get("title", ""))
+                    title=t.attrs.get("title", ""),
+                    # only when on, so caches of full models keep their hash
+                    **({"reachable": True} if sc.reachable_only else {}))
 
     def forecast(self, when):
         return self.fc.issue(when, (self.sc.window_steps + 1) * self.sc.step_hours)
 
-    def get(self, when) -> WindowModel:
-        key = _key(when)
+    def get(self, when, origin: int | None = None) -> WindowModel:
+        """The window MDP for the forecast issued at ``when``. With
+        ``reachable_only`` and an ``origin`` cell, only the states reachable from
+        that cell are built (``build_window(origin=...)``), and the model is
+        cached per (issue time, cell)."""
+        if not self.sc.reachable_only:
+            origin = None
+        key = _key(when) + ("" if origin is None else f"_c{int(origin)}")
         if key in self.mem:
             self.mem.move_to_end(key)
             return self.mem[key]
@@ -91,7 +99,7 @@ class ModelStore:
             # a forked worker cannot use the parent's GPU context (Metal, CUDA): numpy there
             dev = self.device if os.getpid() == self._pid else "numpy"
             m = build_window(self.forecast(when), self.rs, self.sc, with_zero=self.with_zero,
-                             log=self.log, device=dev)
+                             log=self.log, device=dev, origin=origin)
             if path is not None:
                 tmp = path.with_suffix(".tmp.npz")
                 m.save(tmp)
@@ -108,7 +116,7 @@ class RHPlanner:
         self.prog = Progress.build(rs, sc, cell_km)
 
     def plan(self, when, s0: tuple[int, int, int], delta: float) -> WindowPlan:
-        model = self.store.get(when)
+        model = self.store.get(when, s0[2])
         if self.sc.method == "lp":
             return solve_lp(model, self.prog, s0, delta, self.sc.time_discount, shield=True,
                             exec_steps=self.sc.replan_steps)
@@ -116,7 +124,7 @@ class RHPlanner:
                           exec_steps=self.sc.replan_steps)
 
     def safe_plan(self, when, s0: tuple[int, int, int], delta: float, reason: str) -> WindowPlan:
-        model = self.store.get(when)
+        model = self.store.get(when, s0[2])
         V, pi = solve_safety(model)
         p = WindowPlan(model.issue, delta, s0, V, pi, aborted=True, reason=reason)
         p.pr_lost = float(1 - V[0, s0[1], s0[2]])
@@ -297,6 +305,86 @@ class ThresholdController(WaypointController):
             _wait(sim)                       # being repaired
             return
         super().act(ctx, sim, s)
+
+
+def _angle(a: float, b: float) -> float:
+    """Smallest difference between two compass angles, in [0, 180]."""
+    return abs((a - b + 180.0) % 360.0 - 180.0)
+
+
+class NaiveController(Controller):
+    """The naive sailor: steer straight at the next checkpoint. If it lies in the
+    no-go cone, sail close-hauled (``pointing_angle_deg + tack_margin_deg`` off
+    the wind) on one tack and tack every ``tack_hours``. Look ``look_km`` ahead
+    (default two cells): if land or the map edge is that close, tack early when
+    beating, otherwise turn to the nearest clear heading that can be sailed. It
+    ignores the weather risk; no forecast, no damage handling."""
+
+    name = "naive"
+
+    def __init__(self, tack_hours: float = 2.0, look_km: float | None = None,
+                 tack_margin_deg: float = 5.0):
+        self.tack_hours, self.look, self.margin = tack_hours, look_km, tack_margin_deg
+        self.reset()
+
+    def reset(self) -> None:
+        self.side = 0              # +1: wind on port (heading = wind + angle), -1: starboard
+        self.last_tack_s = None
+        self.action = ""
+
+    def _clear(self, ctx: Context, sim: Simulation, h: float, look: float) -> bool:
+        """No land or map edge in a corridor ``look`` long and half a cell wide on
+        each side of heading ``h`` (a single line would let it graze a coast)."""
+        env = sim.env
+        half, c = env.half_extent_km, env.cell_km
+        r = np.radians(h)
+        fx, fy = np.sin(r), np.cos(r)            # forward
+        dist = np.arange(c / 4, look + 1e-9, c / 4)
+        side = np.array([-c / 2, -c / 4, 0.0, c / 4, c / 2])
+        x = sim.x_km + dist[:, None] * fx + side[None, :] * fy
+        y = sim.y_km + dist[:, None] * fy - side[None, :] * fx
+        if (np.abs(x) > half - c / 2).any() or (np.abs(y) > half - c / 2).any():
+            return False
+        ix = np.clip(np.floor((x + half) / c).astype(int), 0, env.x_km.size - 1)
+        iy = np.clip(np.floor((y + half) / c).astype(int), 0, env.y_km.size - 1)
+        return bool(ctx.rs.water[iy, ix].all())
+
+    def act(self, ctx: Context, sim: Simulation, s: State) -> None:
+        if s.k >= len(ctx.sc.checkpoints):
+            _wait(sim)
+            self.action = "done"
+            return
+        tx, ty = ctx.sc.checkpoints[s.k]
+        bearing = float(np.degrees(np.arctan2(tx - sim.x_km, ty - sim.y_km)) % 360.0)
+        wind = sim.sample().wind_from_deg
+        close = sim.vessel.pointing_angle_deg + self.margin
+        look = self.look or 2 * sim.env.cell_km
+        upwind = _angle(bearing, wind) < close
+        if upwind:
+            if self.side == 0:   # start on the tack that points closer to the checkpoint
+                self.side = 1 if _angle((wind + close) % 360, bearing) <= _angle((wind - close) % 360, bearing) else -1
+                self.last_tack_s = sim.t_s
+            due = sim.t_s - self.last_tack_s >= self.tack_hours * 3600.0
+            h = (wind + self.side * close) % 360.0
+            blocked = not self._clear(ctx, sim, h, look)
+            if due or blocked:
+                other = (wind - self.side * close) % 360.0
+                if due or self._clear(ctx, sim, other, look):
+                    self.side, h, self.last_tack_s = -self.side, other, sim.t_s
+            self.action = f"tack {'port' if self.side > 0 else 'stbd'} {h:.0f} deg"
+        else:
+            self.side, h = 0, bearing
+            self.action = f"direct {h:.0f} deg"
+        if not self._clear(ctx, sim, h, look):     # land or the edge ahead: nearest clear heading
+            for dev in range(10, 190, 10):
+                cands = [(h + sgn * dev) % 360.0 for sgn in (1, -1)]
+                cands = [c for c in cands if _angle(c, wind) >= close and self._clear(ctx, sim, c, look)]
+                if cands:
+                    h = min(cands, key=lambda c: _angle(c, bearing))
+                    self.action = f"avoid land {h:.0f} deg"
+                    break
+        sim.moored = False
+        sim.vessel.set_control("heading", float(h))
 
 
 # --- missions ----------------------------------------------------------------------------
@@ -508,7 +596,7 @@ def run_mission_mdp(rs: ResolvedScenario, sc: RHScenario, store: ModelStore, pla
         if tw == 0:
             ctx.issue = t_start + np.timedelta64(step * sc.step_hours, "h")
             ctl.replan(ctx, State(step, 0, True, k, d, c))
-            model = store.get(ctx.issue)
+            model = store.get(ctx.issue, c)
         a = ctl.decide(State(step, tw, True, k, d, c))
         out = sample_step(model, tw, a, d, c, rng)
         step += 1

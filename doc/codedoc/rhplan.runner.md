@@ -15,7 +15,7 @@ The receding-horizon loop: get the window MDP for the day's forecast, synthesise
 
 ### ModelStore
 
-`ModelStore(forecaster, rs, sc, cache_dir=None, with_zero=False, keep=4, log=None, device="numpy")`: `get(when)` returns the window MDP for the forecast issued at `when` ([[rhplan.abstraction]]), from memory (LRU of `keep`), from `cache_dir/<kind>_<hash>/<YYYYMMDDTHH>.npz`, or built. The hash covers every setting the model depends on (`settings()`), not δ, the budget, γ or θ. `forecast(when)` returns the forecast dataset (window + one step). `device` is passed to `build_window` ([[planner.batch_torch]]); in a forked worker the store builds with numpy, because a GPU context does not survive fork.
+`ModelStore(forecaster, rs, sc, cache_dir=None, with_zero=False, keep=4, log=None, device="numpy")`: `get(when, origin=None)` returns the window MDP for the forecast issued at `when` ([[rhplan.abstraction]]), from memory (LRU of `keep`), from `cache_dir/<kind>_<hash>/<YYYYMMDDTHH>.npz`, or built. The hash covers every setting the model depends on (`settings()`), not δ, the budget, γ or θ. `forecast(when)` returns the forecast dataset (window + one step). `device` is passed to `build_window` ([[planner.batch_torch]]); in a forked worker the store builds with numpy, because a GPU context does not survive fork. With `reachable_only` ([[rhplan.config]]) and an `origin` cell, only the states reachable from that cell are built ([[rhplan.abstraction#Reachable states only]]) and the key is `<YYYYMMDDTHH>_c<cell>`; `RHPlanner` and level (a) pass the drone's cell.
 
 ### RHPlanner
 
@@ -32,7 +32,9 @@ At each replanning time: δ_w = `plan_delta` (`per_window`) or what is left of i
 | `WaypointController` | best velocity made good (incl. current, tacking) towards the next checkpoint, every `decision_s` |
 | `ThresholdController(gust_mps=18, wave_m=4)` | the same, only headings whose point one cell ahead has forecast gusts and waves within the limits; waits if none; with a repairing base, returns there when damaged and waits until repaired |
 
-The threshold rule reads the same forecast as the planner (the day's issue), not the recorded weather.
+| `NaiveController(tack_hours=2, look_km=None, tack_margin_deg=5)` | the naive sailor: straight at the next checkpoint; if it lies in the no-go cone, close-hauled (`pointing_angle_deg` + margin off the wind) on one tack, tacking every `tack_hours` (starting on the tack closer to the checkpoint); looks `look_km` ahead (default two cells) in a corridor half a cell wide each side: land or the map edge there makes it tack early when beating, otherwise turn to the nearest clear sailable heading. No forecast, no damage handling. `action` shows `direct`, `tack port/stbd` or `avoid land` |
+
+The threshold rule reads the same forecast as the planner (the day's issue), not the recorded weather. The naive sailor reads only the wind where it is.
 
 ### Missions
 
@@ -55,7 +57,7 @@ The drone departs moored in the base cell (with `base_repair`) at `start_time`. 
 
 ## Tests
 
-`test_controllers_and_levels_run`, `test_carry_budget_shrinks_the_window_bound`. See [[testing]].
+`test_controllers_and_levels_run`, `test_carry_budget_shrinks_the_window_bound`, `test_store_keys_reachable_models_by_cell`, `test_naive_tacks_upwind_on_a_timer`, `test_naive_sails_around_an_island`. See [[testing]].
 
 ## Related
 

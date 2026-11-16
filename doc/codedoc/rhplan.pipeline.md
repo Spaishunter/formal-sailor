@@ -13,7 +13,7 @@ The updated proposal end to end: forecasts → one window MDP per issue time →
 
 ## Public API
 
-`run_rh_pipeline(ds, sc, out_dir, workers=1, levels="abc", controllers=("rh-policy", "waypoint", "threshold"), deltas=(), mdp_runs=20, max_missions=None, device="numpy", log=print) -> dict`
+`run_rh_pipeline(ds, sc, out_dir, workers=1, levels="abc", controllers=("rh-policy", "waypoint", "threshold", "naive"), deltas=(), mdp_runs=20, max_missions=None, device="numpy", log=print) -> dict`
 
 | File in `out_dir` | Content |
 |---|---|
@@ -33,7 +33,7 @@ Helpers: `mission_starts(env, sc, max_missions)` (every `start_every_h` in the t
 ## How it works
 
 1. Resolve the scenario, make the forecaster and the model store; start and issue times.
-2. Build every window MDP once: in parallel worker processes (fork) with numpy, or one after the other in this process on a GPU (`device`).
+2. Build every window MDP once: in parallel worker processes (fork) with numpy, or one after the other in this process on a GPU (`device`). With `reachable_only` this step is skipped: the models depend on the drone's cell and are built during the missions.
 3. The first window in detail: V_safe, R_δ, almost-sure region, forward check, figures.
 4. Missions: level a (`mdp_runs` per start), b (stitched forecasts as weather), c (recorded weather) in parallel by start time.
 5. Trade-off: the policy at level c (or a) for each δ in `deltas`, reusing the models.

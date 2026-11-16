@@ -67,6 +67,10 @@ class RHScenario:
     #: a rollout that comes this close to the map edge counts as lost (a
     #: geofence that covers where in its cell the drone really is); None = half a cell
     edge_margin_km: float | None = None
+    #: build each window MDP only over the states reachable from the drone's
+    #: cell (speed bound from the forecast); same solution, fewer rollouts; the
+    #: model is then per (issue time, cell) instead of shared by all missions
+    reachable_only: bool = False
     est_dt_s: float = 300.0             # simulator step of the rollouts
     base_repair: bool = True            # the base cell is a harbour that repairs
     # --- objective and risk -------------------------------------------------------

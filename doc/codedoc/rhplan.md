@@ -53,7 +53,7 @@ flowchart LR
 | per-window bound, union bound over N windows, or carried budget | `budget` = `per_window` or `carry` ([[rhplan.runner#RHPolicyController]]) |
 | safety margin (δ = 0.03 to achieve 0.05) | `synth_delta` |
 | evaluation levels a, b, c | `run_mission_mdp`; `run_mission` on stitched forecasts (b) or recorded weather (c) ([[rhplan.runner]]) |
-| baselines: waypoint follower, gust-limit rule | `WaypointController`, `ThresholdController` |
+| baselines: waypoint follower, gust-limit rule | `WaypointController`, `ThresholdController`; plus `NaiveController` (timed tacks, land avoidance) |
 | success, loss rate with week-resampled CIs, mission time; trade-off over δ | [[rhplan.pipeline]] |
 | three areas | `scenarios/rh_coastal.json`, `rh_offshore.json`, `rh_island.json` (maps to be built), `rh_synthetic.json` |
 
@@ -64,6 +64,8 @@ flowchart LR
 | **Damage from the integrated hazard**, not from sampled rolls: each rollout integrates the rate along its path and the number of events is Poisson ([[rhplan.abstraction]]) | loss probabilities of 1e-4..1e-3 are what δ is about; a few samples per cell would round them to 0. The zero pattern of the λ0 = 0 model is then exact, which the almost-sure analysis needs |
 | **Checkpoints count when passed** (any engine step in one of their cells), recorded as a bit mask per rollout | at 2 m/s a 3 h step covers ≈ 4 cells of 5 km; counting only at step boundaries would make the drone loiter |
 | **Edge geofence** (`edge_margin_km`, default half a cell): a rollout that comes that close to the map edge is lost | the MDP forgets where in its cell the drone is; without it, drones sailing along the edge were predicted safe and lost off the map ([[rhplan.abstraction#Gotchas]]) |
+| **Reachable states only** (`reachable_only`): each window MDP over the states reachable from the drone's cell under a speed bound | same plan (tested), 4× fewer rollouts on the 2000 km map; off by default, because the shared models are cheaper for evaluations with many missions ([[rhplan.abstraction#Reachable states only]]) |
+| **Naive baseline** (`NaiveController`): straight at the checkpoint, timed tacks, steers clear of land | a comparison that sails sensibly without any planning ([[rhplan.runner#Baselines]]) |
 | **GPU rollouts** (PyTorch: MPS or CUDA) | the window MDP is rebuilt every day; 6.6 × faster on an M1 Pro ([[planner.batch_torch]]) |
 | Motion rollouts are **deterministic** (`samples_side`² evenly spread start points per cell) | the physics has no randomness besides damage; spread start points give the distribution over end cells reproducibly |
 | **Shield inside the policy** (as in [[planner]]) | the computed Pr(lost) is that of the controller that runs, monitor included |

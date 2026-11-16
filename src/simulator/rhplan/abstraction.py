@@ -144,6 +144,29 @@ class _Slice:
         return v[self._s] if isinstance(v, np.ndarray) else v
 
 
+def reachable_cells(forecast: xr.Dataset, sc: RHScenario, vessel, origin: int, H: int,
+                    cx: np.ndarray, cy: np.ndarray, cell_km: float) -> tuple[np.ndarray, float]:
+    """bool [H, C]: the cells a drone that starts anywhere in cell ``origin`` can
+    be in at the start of each window step, and the speed bound v_max (m/s).
+
+    A cell counts at step t if its centre lies within t * step * v_max +
+    sqrt(2) * cell_km of the origin's centre: a straight line, never longer
+    than a path around land; sqrt(2) * cell_km covers where in the two cells
+    the drone is. v_max bounds the speed over ground: the vessel's top speed,
+    or its best polar ratio times the strongest forecast wind if lower, plus the
+    strongest forecast current."""
+    hours = (H + 1) * sc.step_hours
+    f = forecast.isel(time=slice(0, hours + 1))
+    wind = float(np.nanmax(f["wind_speed"].values))
+    boat = min(vessel.max_speed_mps, float(np.max(vessel.polar_ratio)) * wind)
+    cur = float(np.nanmax(np.hypot(f["current_u"].values, f["current_v"].values)))
+    v_max = boat + (cur if np.isfinite(cur) else 0.0)
+    dist = np.hypot(cx - cx[origin], cy - cy[origin])
+    step_km = v_max * sc.step_hours * 3.6
+    reach = dist[None, :] <= np.arange(H)[:, None] * step_km + np.sqrt(2) * cell_km + 1e-9
+    return reach, v_max
+
+
 def _poisson(n: int, lam: np.ndarray) -> np.ndarray:
     from math import factorial
     return np.exp(-lam) * lam ** n / factorial(n)
@@ -152,14 +175,19 @@ def _poisson(n: int, lam: np.ndarray) -> np.ndarray:
 def build_window(forecast: xr.Dataset, rs: ResolvedScenario, sc: RHScenario,
                  vessel: type[Vessel] | None = None, with_zero: bool = True,
                  horizon: int | None = None, log=None, device: str = "numpy",
-                 gpu_chunk: int = 3_000_000) -> WindowModel:
+                 gpu_chunk: int = 3_000_000, origin: int | None = None) -> WindowModel:
     """The window MDP from a forecast dataset whose first time step is the
     issue time. ``horizon`` defaults to the scenario's window.
 
     ``device``: ``numpy`` (``BatchSim``, one step of the window at a time) or a
     PyTorch device (``auto``, ``mps``, ``cuda``, ``cpu``: ``TorchBatchSim``,
     the steps of the window batched together, up to ``gpu_chunk`` rollouts
-    per call)."""
+    per call).
+
+    ``origin`` (a cell index): build only the states the drone can reach from
+    that cell (``reachable_cells``). Rows of the other states go to *lost*;
+    they cannot be reached from the origin, so values, policy and
+    probabilities at every reachable state are those of the full model."""
     t_start = time.time()
     vessel = vessel or VESSELS[sc.vessel]
     env = Environment(forecast)
@@ -184,40 +212,54 @@ def build_window(forecast: xr.Dataset, rs: ResolvedScenario, sc: RHScenario,
     step_s = sc.step_hours * 3600.0
     n_rows, n_cols = A * D * C, (1 << m) * D * C + 1
     lost_col = n_cols - 1
-    # particle enumeration for one step: (a, d, c, sample)
-    idx = np.arange(n_rows * S)
-    row = idx // S
-    j = idx % S
-    c0 = row % C
-    d0 = (row // C) % D
-    a0 = row // (C * D)
+    # particle enumeration for one step: (a, d, c, sample); per step only the
+    # reachable cells when an origin is given
+    idx_all = np.arange(n_rows * S)
+    reach, v_max = None, None
+    if origin is not None:
+        reach, v_max = reachable_cells(forecast, sc, vessel, origin, H, cx, cy, env.cell_km)
+    sels = [idx_all if reach is None else idx_all[reach[t][(idx_all // S) % C]] for t in range(H)]
     T, T0 = [], []
     geo_lost = np.zeros(H)
     mean_haz = np.zeros(H)
-    def rollouts(t_lo: int, t_hi: int):
-        nt = t_hi - t_lo
-        tt = np.repeat(np.arange(t_lo, t_hi), idx.size)
-        return sim.run(tt * step_s, np.tile(cx[c0] + ox[j], nt), np.tile(cy[c0] + oy[j], nt),
-                       np.tile(heading[a0], nt), np.tile(d0 * vessel.damage_per_event, nt),
-                       step_s, None, roll_damage=False, cell_bits=bits, edge_margin_km=margin)
 
-    per_call = 1 if device == "numpy" else max(1, gpu_chunk // idx.size)
-    batch, b_lo = None, 0
+    def rollouts(t_lo: int, t_hi: int):
+        sel = np.concatenate(sels[t_lo:t_hi])
+        tt = np.concatenate([np.full(sels[t].size, t) for t in range(t_lo, t_hi)])
+        r, jj = sel // S, sel % S
+        cc, dd, aa = r % C, (r // C) % D, r // (C * D)
+        return sim.run(tt * step_s, cx[cc] + ox[jj], cy[cc] + oy[jj], heading[aa],
+                       dd * vessel.damage_per_event, step_s, None, roll_damage=False,
+                       cell_bits=bits, edge_margin_km=margin)
+
+    batch, b_lo, b_hi = None, 0, 0
     for t in range(H):
-        if batch is None or t >= b_lo + per_call:
-            b_lo = t
-            batch = rollouts(t, min(H, t + per_call))
-        sl = slice((t - b_lo) * idx.size, (t - b_lo + 1) * idx.size)
-        res = _Slice(batch, sl)
+        if batch is None or t >= b_hi:       # numpy: one step per call; GPU: up to gpu_chunk
+            b_lo, b_hi, n = t, t, 0
+            while b_hi < H and (b_hi == t or (device != "numpy" and n + sels[b_hi].size <= gpu_chunk)):
+                n += sels[b_hi].size
+                b_hi += 1
+            batch = rollouts(b_lo, b_hi)
+        start = sum(sels[u].size for u in range(b_lo, t))
+        res = _Slice(batch, slice(start, start + sels[t].size))
+        row = sels[t] // S
+        c0 = row % C
+        d0 = (row // C) % D
+        unreached = (np.zeros(0, int) if reach is None
+                     else np.flatnonzero(~reach[t][np.arange(n_rows) % C]))
         c_end = np.where(res.status == ALIVE, rs.index[res.iy, res.ix], -1)
         alive = c_end >= 0
-        geo_lost[t] = 1 - alive.mean()
-        mean_haz[t] = res.hazard_int.mean()
+        geo_lost[t] = 1 - alive.mean() if alive.size else 0.0
+        mean_haz[t] = res.hazard_int.mean() if alive.size else 0.0
         repaired = alive & (c_end == base)
         for lam, out in ((res.hazard_int, T), (res.weather_hazard_int, T0 if with_zero else None)):
             if out is None:
                 continue
             rows, cols, vals = [row[~alive]], [np.full((~alive).sum(), lost_col)], [np.ones((~alive).sum())]
+            # states that cannot be reached from the origin: lost (they are never visited)
+            rows.append(unreached)
+            cols.append(np.full(unreached.size, lost_col))
+            vals.append(np.full(unreached.size, float(S)))
             for n in range(D):
                 ok = alive & (d0 + n < D)
                 p = _poisson(n, lam[ok])
@@ -240,13 +282,16 @@ def build_window(forecast: xr.Dataset, rs: ResolvedScenario, sc: RHScenario,
             out.append(M)
     meta = dict(vessel=vessel.__name__, lambda0=vessel.damage_base_per_h, edge_margin_km=margin,
                 device=str(getattr(sim, "device", "numpy")),
+                origin=origin, v_max_mps=None if v_max is None else round(v_max, 3),
+                rollouts=int(sum(x.size for x in sels)), rollouts_full=int(H * idx_all.size),
                 samples=S, est_dt_s=sc.est_dt_s, window_steps=H,
                 geometric_loss=np.round(geo_lost, 6).tolist(),
                 mean_events=np.round(mean_haz, 8).tolist(),
                 forecast=forecast.attrs.get("forecast_kind", ""),
                 seconds=round(time.time() - t_start, 2))
     if log:
-        log(f"  window {forecast.attrs.get('forecast_issue', '')}: {H} steps x {n_rows * S:,} "
-            f"runs in {meta['seconds']:.1f} s")
+        log(f"  window {forecast.attrs.get('forecast_issue', '')}: {meta['rollouts']:,} runs "
+            f"({meta['rollouts'] / meta['rollouts_full']:.0%} of the full model) "
+            f"in {meta['seconds']:.1f} s")
     return WindowModel(str(forecast.attrs.get("forecast_issue", "")), sc.step_hours, C, D, m, base,
                        np.asarray(sc.headings_deg, float), T, T0 if with_zero else None, meta)
