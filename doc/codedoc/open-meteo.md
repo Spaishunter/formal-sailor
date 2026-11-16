@@ -47,7 +47,17 @@ These are for the planned [[roadmap#Forecast layer]]:
 | Historical Forecast | `historical-forecast-api.open-meteo.com/v1/forecast` | the first hours of each run, stitched into one continuous series | ~2022 |
 | Single Runs | `run=` parameter | full horizon of one run | ECMWF IFS from Mar 2024 |
 
-Previous Runs lists **weather variables only**. Wave and current forecasts at several lead times haven't been confirmed.
+Previous Runs, probed live on 2026-11-16 at 18.4 N, −64.57 for 2025-08-16 (used by [[mapbuilder.forecasts]]):
+
+| Model | `_previous_dayN` |
+|---|---|
+| `ecmwf_ifs` (archive model of the maps) | all null |
+| `ecmwf_ifs025` | wind speed yes, gusts null |
+| `gfs_seamless`, `gfs_global` | wind speed, direction, gusts; regular 360/3072° (0.1171875°) grid there |
+| `best_match` | previous days come from ICON, not the model of the current value |
+| marine API, `meteofrance_wave` / `meteofrance_currents`: `wave_height_previous_day1`, `ocean_current_velocity_previous_day1` | 200 with all nulls: **no archived wave or current forecasts** |
+
+`_previous_dayN` at valid time t is the run started about N × 24 h before t; the archive stores lead day L = `_previous_day(L + 1)` to avoid look-ahead ([[mapbuilder.forecasts#Gotchas]]).
 
 ## Attribution
 

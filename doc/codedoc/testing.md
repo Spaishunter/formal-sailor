@@ -25,7 +25,7 @@ The tests never call Open-Meteo. `responses` intercepts every HTTP request, and 
 
 | Name | What |
 |---|---|
-| `fake_api` | a `FakeOpenMeteo` that answers both endpoints. It parses the multi-location query and returns one JSON element per location, with hourly times for the requested dates |
+| `fake_api` | a `FakeOpenMeteo` that answers the archive, marine and Previous Runs endpoints (`<var>_previous_dayN` = the base value + N, directions unchanged, so lead days can be told apart). It parses the multi-location query and returns one JSON element per location, with hourly times for the requested dates |
 | `FakeOpenMeteo.value` | `f(var, lat, lon, hour)`, replaceable per test; the defaults are listed in `_default_value` (e.g. westerly wind, 1 m waves, 0.3 m/s current towards 45°) |
 | `FakeOpenMeteo.marine_land_is_null` | marine variables are `null` at GLOBE land points (default True), which simulates coastal gaps |
 | `FakeOpenMeteo.marine_all_null` | every marine value is `null`, which simulates out-of-coverage dates |
@@ -42,6 +42,7 @@ The tests never call Open-Meteo. `responses` intercepts every HTTP request, and 
 | `test_fetch.py` | [[mapbuilder.fetch]] weights, limiter, lattices |
 | `test_interp.py` | [[mapbuilder.interp]] including the 0/360 wrap and fill reporting |
 | `test_build.py` | [[mapbuilder.build]] end to end: dataset content, cache hit on rebuild, coverage errors, empty marine data, time step, budget |
+| `test_forecasts.py` | [[mapbuilder.forecasts]]: lead day L = `_previous_day(L+1)`, u/v, cache, dry run, model check, and `ArchivedForecast` reading the archive |
 | `test_preview_cli.py` | [[mapbuilder.preview]] and [[mapbuilder.cli]] |
 | `test_engine.py` | [[engine.environment]], [[engine.vessel]], [[engine.simulation]] on `synthetic_map` data (no build, no network) |
 | `test_viewer.py` | [[viewer.app]] key handling and [[viewer.cli]], headless under Agg |

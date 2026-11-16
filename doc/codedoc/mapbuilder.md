@@ -65,6 +65,7 @@ flowchart LR
 
 ## Extending
 
-- **New data source or forecast layer:** add a `Source` to [[mapbuilder.sources]]. See [[roadmap#Forecast layer]].
+- **New data source:** add a `Source` to [[mapbuilder.sources]].
+- **Forecast layer:** [[mapbuilder.forecasts]] (`sailor-map forecasts`) fetches archived wind forecasts for an existing map into a sibling file with a `lead_day` dimension. See [[roadmap#Forecast layer]].
 - **New output variable from an existing model:** add a `Variable` to that source. [[mapbuilder.build#Assembly]] picks it up automatically. Directions also need `magnitude` and `convention`.
 - **Bump `FORMAT_VERSION`** in [[mapbuilder.build]] whenever the dataset layout changes incompatibly, and update [[dataset-format]].

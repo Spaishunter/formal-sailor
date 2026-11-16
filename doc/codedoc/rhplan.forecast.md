@@ -28,7 +28,7 @@ What the planner may see at decision time: a forecast issued at a given hour, as
 - **Storm timing.** The forecast valid at lead L shows the truth at L + ε L / 24 h (ε ~ N(0, `timing_sd_h_per_day`)): storms arrive early or late, more so at long leads.
 - **Directions** are never interpolated as angles ([[conventions#Directions]]): wind from (u, v), waves and swell from height-weighted components.
 - NaN marine values (land, missing data) stay NaN where the truth has them.
-- **Archive format** (not fetched yet, [[roadmap#Forecast layer]]): `var[lead_day, time, y, x]` is the run issued `lead_day` days before the valid day, as Open-Meteo's `*_previous_dayN` ([[open-meteo#Forecast APIs]]). The forecast issued on day k uses lead day j for valid day k + j.
+- **Archive** (`sailor-map forecasts`, [[mapbuilder.forecasts]]): `var[lead_day, time, y, x]` at a valid time on day D + L is the forecast available at 00 UTC of day D (API `_previous_day(L + 1)`, no look-ahead). The forecast issued on day k uses lead day j for valid day k + j. Only wind is archived (GFS); waves and currents, and any NaN, come from the synthetic fallback. Use it with `"forecast": {"kind": "archive", "archive": "<map>_forecasts.nc"}` in the scenario (e.g. `scenarios/rh_virgin_islands_erin_gfs.json`).
 
 ## Gotchas
 
@@ -38,7 +38,7 @@ What the planner may see at decision time: a forecast issued at a given hour, as
 
 ## Tests
 
-`test_perfect_forecast_is_the_truth`, `test_synthetic_forecast_errors_grow_and_are_reproducible`, `test_forecast_truth_stitches_each_days_forecast`. See [[testing]].
+`test_archived_forecaster_uses_the_archive_by_lead_day` (in `tests/test_forecasts.py`), `test_perfect_forecast_is_the_truth`, `test_synthetic_forecast_errors_grow_and_are_reproducible`, `test_forecast_truth_stitches_each_days_forecast`. See [[testing]].
 
 ## Related
 

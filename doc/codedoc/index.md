@@ -17,7 +17,7 @@ Entry point for the code docs of **formal-sailor**, a sailing-drone simulator fo
 | Component | Status | Note |
 |---|---|---|
 | Map builder | done | [[mapbuilder]] |
-| Forecast layer | planned | [[roadmap#Forecast layer]] |
+| Forecast layer | wind done (GFS archive), waves/currents not available | [[roadmap#Forecast layer]] |
 | Storm cells | planned | [[roadmap#Storm cells]] |
 | Simulator engine and viewer: vessels, damage, manual control | done (first version) | [[engine]] |
 | Planner: MDP abstraction, synthesis, runtime monitor, evaluation (original proposal) | done (first version) | [[planner]] |
@@ -34,6 +34,7 @@ Each module of `src/simulator/mapbuilder/` has a note named after its import pat
 - [[mapbuilder.interp]]: interpolation onto the grid and the nearest-valid fill
 - [[mapbuilder.build]]: `build_map` / `load_map`, the pipeline that ties it all together
 - [[mapbuilder.preview]]: PNG preview and GIF/MP4 animation
+- [[mapbuilder.forecasts]]: archived wind forecasts for a map (Open-Meteo Previous Runs, `lead_day`)
 - [[mapbuilder.cli]]: the `sailor-map` command
 
 ## Engine and viewer modules

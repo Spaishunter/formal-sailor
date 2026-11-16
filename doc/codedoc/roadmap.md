@@ -16,7 +16,7 @@ The course proposal (`doc/reports/proposal.tex`) fixes the details: the area off
 
 - **Map builder:** [[mapbuilder]]. It produces the [[dataset-format]] for any centre, cell size, map size and date range (2025 onward).
 - **Simulator engine and viewer (first version):** [[engine]]. Vessel base class with swappable control schemes, a Saildrone demo vessel, wave losses, a damage model with the beam-sea factor, a base cell with repair, harbour mooring and docking, grounding and map-edge checks, and an interactive viewer with keyboard control (`sailor-sim`).
-- **Receding-horizon planner (first version):** [[rhplan]]. The updated proposal (`doc/reports/proposal2.tex`): daily forecast-driven window MDPs, max Pr(mission) s.t. Pr(lost) ≤ δ with V_safe, the R_δ shield, abort, Lagrangian bisection and the exact LP, the almost-sure comparison, per-window or carried budget, two baselines, levels a/b/c, trade-off over δ (`sailor-rhplan`). Forecasts are synthetic (recorded weather + errors) until archived forecasts are fetched (see [[roadmap#Forecast layer]]). Scenarios for the three areas are in `scenarios/rh_*.json`; their 2025 maps still have to be built.
+- **Receding-horizon planner (first version):** [[rhplan]]. The updated proposal (`doc/reports/proposal2.tex`): daily forecast-driven window MDPs, max Pr(mission) s.t. Pr(lost) ≤ δ with V_safe, the R_δ shield, abort, Lagrangian bisection and the exact LP, the almost-sure comparison, per-window or carried budget, two baselines, levels a/b/c, trade-off over δ (`sailor-rhplan`). Forecasts are synthetic (recorded weather + errors) or, for wind, archived GFS runs ([[roadmap#Forecast layer]]). Scenarios for the three areas are in `scenarios/rh_*.json`; their 2025 maps still have to be built.
 - **Planner (first version):** [[planner]]. Everything in the proposal's approach: weather chain, Monte Carlo MDP, mission automaton, return values and R_p, shielded Lagrangian synthesis with the runtime monitor, almost-sure comparison, two baselines, evaluation at three levels, figures and a report (`sailor-plan`). Demonstrated on a synthetic season (`results/`).
 
 ## Planned
@@ -38,10 +38,9 @@ The forecast layer and storm cells are not used by the proposal and are optional
 
 Archived forecasts for the same grid and dates at several lead times, so the drone can act on a real forecast that is then scored against what actually happened.
 
-- Source: Open-Meteo Previous Runs API (`*_previous_day1..7`), from January 2024 for most models; see [[open-meteo#Forecast APIs]].
-- Only weather variables are confirmed. Wave and current forecasts at several lead times still need to be checked.
-- Implementation hook: a new `Source` in [[mapbuilder.sources]] (or a sibling registry), and a `lead_time` dimension in the dataset ([[dataset-format#Room for later components]]).
-- Consumer: [[rhplan.forecast]] `ArchivedForecast` already reads a dataset with dims `(lead_day, time, y, x)`; variables the archive lacks (waves, currents) fall back to recorded weather + synthetic errors, as the updated proposal says. Fitting the error sizes of `ForecastSpec` from such an archive is still to do.
+- **Wind: done (first version).** `sailor-map forecasts MAP` ([[mapbuilder.forecasts]]) fetches GFS wind speed, direction and gusts from the Open-Meteo Previous Runs API into `<map>_forecasts.nc` with a `lead_day` dimension; [[rhplan.forecast]] `ArchivedForecast` reads it (`"kind": "archive"`). First use: Hurricane Erin, `scenarios/rh_virgin_islands_erin_gfs.json`.
+- **Waves and currents: not available.** The marine API has no archived runs (nulls for `_previous_dayN`, [[open-meteo#Forecast APIs]]); they stay recorded weather + synthetic errors, as the updated proposal says.
+- Still to do: fit the error sizes of `ForecastSpec` (waves, currents) from the wind archive; ECMWF wind forecasts if Open-Meteo archives gusts for `ecmwf_ifs025` later (GFS differs from the ECMWF recorded weather, [[mapbuilder.forecasts#Gotchas]]).
 
 ### Storm cells
 
