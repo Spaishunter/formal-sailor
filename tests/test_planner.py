@@ -380,6 +380,26 @@ def test_synthesis_meets_the_constraint_exactly(small, tmp_path):
     assert again.n_w == model.n_w and (again.T[0] != model.T[0]).nnz == 0
 
 
+def test_near_tie_breaking_keeps_the_guarantee(small):
+    from simulator.planner.solve import goal_cost
+    model, mission, ret, rs = small["model"], small["mission"], small["ret"], small["rs"]
+    g = goal_cost(rs, mission)
+    assert g.shape == (mission.n_k, rs.n_cells) and (g >= 0).all()
+    assert (g[0][mission.checkpoints[0]] == 0).all() and g[mission.n_cp, rs.base] == 0
+    plain = synthesize_all(model, mission, 0.9, 0, ret)
+    tied = synthesize_all(model, mission, 0.9, 0, ret, tie=dict(tie_eps=1e-3, goal=g))
+    changed = False
+    for w0, s in tied.items():
+        if s.solution is None:
+            continue
+        assert s.pr_ret >= 0.9 - 1e-9                          # constraint on the policy actually used
+        assert s.pr_mis >= plain[w0].pr_mis - 1e-3 * mission.horizon
+        f = forward_eval(model, s.solution, w0, 0)
+        assert f["mission"] == pytest.approx(s.pr_mis, abs=1e-9)
+        changed |= bool((s.solution.policy != plain[w0].solution.policy).any())
+    assert changed
+
+
 def test_controllers_run_missions(small):
     env, rs, mission, st, ret, model = (small[k] for k in ("env", "rs", "mission", "st", "ret", "model"))
     plans = synthesize_all(model, mission, 0.9, 0, ret)

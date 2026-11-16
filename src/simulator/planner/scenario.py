@@ -49,6 +49,9 @@ class Scenario:
     synth_p: float | None = None
     #: the planner departs only if the constrained Pr(mission) exceeds this
     min_mission: float = 1e-3
+    #: near-tie tolerance of the synthesis: actions within this of the best
+    #: objective are ranked by expected distance to the next goal (0 = off)
+    tie_eps: float = 0.0
     weather: WeatherThresholds = field(default_factory=WeatherThresholds)
     #: wind-direction sectors in the weather state (1 = the proposal's three
     #: levels only; 4 = level x N/E/S/W)

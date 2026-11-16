@@ -30,8 +30,8 @@ from .estimate import TransitionModel, estimate
 from .evaluate import EvalSetup, evaluate_b, evaluate_c, summarise, test_starts
 from .execute import PolicyController, ThresholdController, WaypointController, run_mission
 from .scenario import Scenario
-from .solve import (Mission, almost_sure_region, forward_eval, simulate_mdp, solve_return,
-                    synthesize_all, tradeoff)
+from .solve import (Mission, almost_sure_region, forward_eval, goal_cost, simulate_mdp,
+                    solve_return, synthesize_all, tradeoff)
 from .weather import LEVELS, WeatherSpace, fit_chain, period_mask, weather_states
 
 P_GRID = (0.8, 0.85, 0.9, 0.93, 0.95, 0.97, 0.99)
@@ -120,7 +120,8 @@ def run_pipeline(ds: xr.Dataset, sc: Scenario, out_dir: str | Path, samples: int
     ret, _ = solve_return(model, mission.horizon)
     k0 = int(mission.next_k(0, rs.n_cells)[0, rs.base])
     p_s = sc.synth_p or sc.p
-    plans = synthesize_all(model, mission, p_s, k0, ret, min_mission=sc.min_mission)
+    tie = dict(tie_eps=sc.tie_eps, goal=goal_cost(rs, mission)) if sc.tie_eps > 0 else None
+    plans = synthesize_all(model, mission, p_s, k0, ret, min_mission=sc.min_mission, tie=tie)
     for w0, s_ in plans.items():
         log(f"departure {names[w0]}: mu={s_.mu}, Pr(mis)={s_.pr_mis}, Pr(ret)={s_.pr_ret}, "
             f"start={s_.start} {s_.reason}")

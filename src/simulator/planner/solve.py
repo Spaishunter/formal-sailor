@@ -101,13 +101,36 @@ class Shield:
         return self.V_ret[t] < self.p - 1e-12
 
 
+def goal_cost(rs: ResolvedScenario, mission: Mission) -> np.ndarray:
+    """float [n_k, C]: distance in cells from each cell to the current goal of
+    automaton state k (the next checkpoint's nearest cell; the base once all are
+    visited or the mission has failed). The per-step cost of the tie-breaker."""
+    yx = np.asarray(rs.cells, dtype=float)
+    out = np.empty((mission.n_k, rs.n_cells))
+    to_base = np.hypot(*(yx - yx[rs.base]).T)
+    for k in range(mission.n_k):
+        if k < mission.n_cp:
+            tgt = yx[np.asarray(mission.checkpoints[k], dtype=bool)]
+            out[k] = np.hypot(yx[:, None, 0] - tgt[None, :, 0], yx[:, None, 1] - tgt[None, :, 1]).min(1)
+        else:
+            out[k] = to_base
+    return out
+
+
 def solve(model: TransitionModel, mission: Mission, mu: float = 0.0, objective: str = "lagrange",
           shield: Shield | None = None, store: bool = True,
-          store_values: bool = False) -> Solution:
+          store_values: bool = False, tie_eps: float = 0.0,
+          goal: np.ndarray | None = None) -> Solution:
     """Backward induction. ``objective``: "lagrange" maximises Pr(mis) + mu Pr(ret)
     (mu = inf: lexicographic, return first; ties always go to the higher Pr(ret));
     "return" maximises Pr(ret). ``store`` keeps the policy for every step,
-    ``store_values`` also the value arrays (large)."""
+    ``store_values`` also the value arrays (large).
+
+    Near-ties (``tie_eps`` > 0 with ``goal`` from ``goal_cost``): among the
+    actions whose objective is within ``tie_eps`` of the best, take the one with
+    the smallest expected summed distance to the goal over the remaining steps
+    (a lost drone costs the largest distance for every remaining step). Without
+    it, actions that are equal up to Monte Carlo noise are chosen almost at random."""
     NW = model.n_w
     C, A, H = model.n_cells, model.n_actions, mission.horizon
     K = A - 1
@@ -120,6 +143,10 @@ def solve(model: TransitionModel, mission: Mission, mu: float = 0.0, objective: 
     VM = np.zeros((H + 1, nk, NW, D, C), dtype=np.float32) if store_values else None
     VR = np.zeros((H + 1, nk, NW, D, C), dtype=np.float32) if store_values else None
     order = np.array([K + 1, K] + list(range(K)))           # tie-break: dock, wait, headings
+    use_goal = tie_eps > 0 and goal is not None and objective != "return"
+    if use_goal:
+        G = np.zeros((nk, NW, D, C))                         # expected summed goal distance
+        gmax = float(goal.max())
     dock_m = (np.arange(nk) == mission.n_cp).astype(float)  # [nk]
     base = model.base
     for t in range(H - 1, -1, -1):
@@ -127,6 +154,12 @@ def solve(model: TransitionModel, mission: Mission, mu: float = 0.0, objective: 
         idx = np.broadcast_to(kk[:, None, None, :], (nk, NW, D, C))
         EVm = np.take_along_axis(np.einsum("vu,kudc->kvdc", PW, Vm), idx, axis=0)
         EVr = np.take_along_axis(np.einsum("vu,kudc->kvdc", PW, Vr), idx, axis=0)
+        if use_goal:
+            # cost of arriving in (k', c') plus what follows; k' from the automaton
+            arrive = np.take_along_axis(np.broadcast_to(goal[:, None, None, :], (nk, NW, D, C)),
+                                        idx, axis=0)
+            EG = np.take_along_axis(np.einsum("vu,kudc->kvdc", PW, G), idx, axis=0) + arrive
+            newG = np.empty_like(G)
         newVm = np.empty_like(Vm)
         newVr = np.empty_like(Vr)
         act = np.empty((nk, NW, D, C), dtype=np.int8)
@@ -143,20 +176,34 @@ def solve(model: TransitionModel, mission: Mission, mu: float = 0.0, objective: 
             dockr[0, :, :, base] = 1.0
             Qm = np.concatenate([Qm, dockm])                 # action K + 1 = dock
             Qr = np.concatenate([Qr, dockr])
+            if use_goal:
+                Ug = np.vstack([EG[:, w].reshape(nk, D * C).T,
+                                np.full((1, nk), gmax * (H - t))])   # lost: worst for the rest
+                Qg = np.moveaxis(np.asarray(model.T[w] @ Ug).reshape(A, D, C, nk), -1, 1)
+                Qg = np.concatenate([Qg, np.zeros((1, nk, D, C))])  # docking ends the mission
             if objective == "return":
                 J = Qr
             elif mu == LEXICOGRAPHIC:
                 J = Qr + 1e-6 * np.maximum(Qm, 0.0)
             else:
                 J = Qm + mu * Qr + 1e-9 * Qr
-            best = order[np.argmax(J[order], axis=0)]        # [nk, D, C]
+            if use_goal:
+                Jo = J[order]
+                near = Jo >= Jo.max(axis=0, keepdims=True) - tie_eps
+                best = order[np.argmax(np.where(near, -Qg[order], -np.inf), axis=0)]
+            else:
+                best = order[np.argmax(J[order], axis=0)]    # [nk, D, C]
             if sh is not None:
                 forced = np.broadcast_to(shield.pi_ret[t, w][None], best.shape)
                 best = np.where(sh[w][None], forced, best)
             act[:, w] = best
             newVm[:, w] = np.take_along_axis(Qm, best[None].astype(int), axis=0)[0]
             newVr[:, w] = np.take_along_axis(Qr, best[None].astype(int), axis=0)[0]
+            if use_goal:
+                newG[:, w] = np.take_along_axis(Qg, best[None].astype(int), axis=0)[0]
         Vm, Vr = np.maximum(newVm, 0.0), np.maximum(newVr, 0.0)
+        if use_goal:
+            G = newG
         if store:
             pol[t] = act
         if store_values:
@@ -204,14 +251,15 @@ MU_GRID = (0.0,) + tuple(np.logspace(-3, 4, 15))
 class _Evaluator:
     """Shielded Lagrangian solves, cached by mu; one solve gives every s0."""
 
-    def __init__(self, model, mission, shield, k0):
+    def __init__(self, model, mission, shield, k0, tie: dict | None = None):
         self.model, self.mission, self.shield, self.k0 = model, mission, shield, k0
+        self.tie = tie or {}
         self.cache: dict[float, tuple[np.ndarray, np.ndarray]] = {}
 
     def __call__(self, mu: float) -> tuple[np.ndarray, np.ndarray]:
         """(Pr mis, Pr ret) at s0 for every departure state w0."""
         if mu not in self.cache:
-            sol = solve(self.model, self.mission, mu, shield=self.shield, store=False)
+            sol = solve(self.model, self.mission, mu, shield=self.shield, store=False, **self.tie)
             b = self.model.base
             self.cache[mu] = (sol.v0_mis[self.k0, :, 0, b].copy(), sol.v0_ret[self.k0, :, 0, b].copy())
         return self.cache[mu]
@@ -219,7 +267,8 @@ class _Evaluator:
 
 def synthesize_all(model: TransitionModel, mission: Mission, p: float, k0: int, ret: Shield,
                    min_mission: float = 1e-3, iters: int = 12, keep_policy: bool = True,
-                   log: Callable[[str], None] = lambda s: None) -> dict[int, Synthesis]:
+                   log: Callable[[str], None] = lambda s: None,
+                   tie: dict | None = None) -> dict[int, Synthesis]:
     """For every departure weather state w0: the smallest Lagrange weight mu
     (searched on ``MU_GRID``, then bisected) whose shielded policy returns with
     probability >= p from s0 = (t 0, k0, w0, d 0, base).
@@ -227,10 +276,11 @@ def synthesize_all(model: TransitionModel, mission: Mission, p: float, k0: int, 
     V_ret(s0) is 1 whenever docking at departure is allowed, so the feasibility
     test of the proposal cannot fail on its own; the planner instead refuses to
     start when the constrained Pr(mission) is not above ``min_mission``.
+    ``tie`` (``dict(tie_eps=..., goal=...)``) is passed to every ``solve``.
     """
     b = model.base
     shield = Shield(ret.V_ret, ret.pi_ret, p)
-    ev = _Evaluator(model, mission, shield, k0)
+    ev = _Evaluator(model, mission, shield, k0, tie)
     out: dict[int, Synthesis] = {}
     m0, _ = ev(0.0)
     for w0 in range(model.n_w):
@@ -261,7 +311,7 @@ def synthesize_all(model: TransitionModel, mission: Mission, p: float, k0: int, 
     for w0, s in out.items():
         if s.mu is None:
             continue
-        sol = solve(model, mission, s.mu, shield=shield, store=keep_policy)
+        sol = solve(model, mission, s.mu, shield=shield, store=keep_policy, **(tie or {}))
         s.pr_mis, s.pr_ret = sol.at(k0, w0, 0, b)
         s.solution = sol if keep_policy else None
         s.start = s.pr_mis > min_mission

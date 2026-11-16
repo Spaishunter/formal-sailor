@@ -29,6 +29,7 @@ Frozen dataclass, loaded from JSON with `Scenario.load(path)` (`from_dict`, `to_
 | `synth_p` | None | threshold used for synthesis (a margin above p); None = p |
 | `min_mission` | 0.001 | the planner departs only above this constrained Pr(mission) |
 | `weather` | 15 / 3 / 22 / 5 | `WeatherThresholds`: building and storm thresholds on gusts (m/s) and wave height (m) |
+| `tie_eps` | 0 | near-tie tolerance of the synthesis; > 0 ranks near-equal actions by distance to the next goal ([[planner.solve#Near-tie breaking]]) |
 | `wind_sectors` | 1 | wind-direction sectors in the weather state ([[planner.weather]]) |
 | `train`, `test` | ("", "") | inclusive ISO date ranges; "" = open end |
 | `vessel` | `saildrone` | key in `VESSELS` |
