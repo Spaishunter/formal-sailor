@@ -21,7 +21,7 @@ import numpy as np
 import matplotlib.pyplot as plt
 from matplotlib.colors import ListedColormap
 from matplotlib.lines import Line2D
-from matplotlib.patches import Circle, Polygon, Rectangle, Wedge
+from matplotlib.patches import Polygon, Rectangle, Wedge
 
 from ..engine.simulation import Simulation
 from ..engine.vessel import wrap180
@@ -234,24 +234,27 @@ class Viewer:
         self.ax.text(e.x_km[ix], e.y_km[iy] - h, "base", ha="center", va="top", fontsize=8,
                      zorder=5)
         sc = rs.scenario
-        self.cp_patches = []
+        self.cp_patches = []                 # per checkpoint: the accepted cells
         for n, cp in enumerate(sc.checkpoints):
-            c = Circle((cp.x_km, cp.y_km), max(sc.checkpoint_radius_km, e.cell_km / 2),
-                       fill=False, lw=2, edgecolor="red", zorder=5)
-            self.ax.add_patch(c)
+            cells = []
+            for iy, ix in rs.cells[rs.checkpoint_cells[n]]:
+                r = Rectangle((e.x_km[ix] - h, e.y_km[iy] - h), 2 * h, 2 * h, lw=1.2,
+                              facecolor="red", edgecolor="red", alpha=0.35, zorder=4)
+                self.ax.add_patch(r)
+                cells.append(r)
             self.ax.text(cp.x_km, cp.y_km, str(n + 1), ha="center", va="center",
                          fontsize=10, weight="bold", color="white", zorder=5)
-            self.cp_patches.append(c)
+            self.cp_patches.append(cells)
 
     def _update_mission(self) -> None:
         k, m = self.runner.k, self.runner.mission
-        for n, c in enumerate(self.cp_patches):
-            if k == m.failed:
-                c.set_edgecolor("grey")
-                c.set_linestyle(":")
-                continue
-            c.set_edgecolor("lime" if n < k else "yellow" if n == k else "red")
-            c.set_linestyle("-" if n <= k else "--")
+        for n, cells in enumerate(self.cp_patches):
+            colour = ("grey" if k == m.failed else
+                      "lime" if n < k else "yellow" if n == k else "red")
+            for c in cells:
+                c.set_facecolor(colour)
+                c.set_edgecolor(colour)
+                c.set_alpha(0.45 if n == k else 0.3)
 
     # --- interaction ----------------------------------------------------------
     def help_lines(self) -> list[str]:

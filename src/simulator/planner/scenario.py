@@ -41,6 +41,14 @@ class Scenario:
     #: cells whose centre is within this distance of a checkpoint count as
     #: "in the checkpoint"; 0 = only the cell containing the point
     checkpoint_radius_km: float = 0.0
+    #: side, in cells, of a square block centred on the checkpoint's cell that
+    #: counts as "in the checkpoint" (3 = 3 x 3 cells); 0 = off. Combined with
+    #: the radius (union); only water cells count
+    checkpoint_square: int = 0
+    #: a cell counts as "in the checkpoint" if any part of it lies within this
+    #: distance (km) of the checkpoint's coordinate, i.e. the drone can pass
+    #: that close while in the cell; 0 = off. Combined with the others (union)
+    checkpoint_pass_km: float = 0.0
     step_hours: int = 3                 # MDP time step Delta
     horizon_days: float = 14.0
     n_headings: int = 8                 # K compass headings
@@ -152,6 +160,15 @@ class ResolvedScenario:
             m[k] = True
             if sc.checkpoint_radius_km > 0:
                 m |= (cx - c.x_km) ** 2 + (cy - c.y_km) ** 2 <= sc.checkpoint_radius_km ** 2
+            if sc.checkpoint_square > 0:
+                h = sc.checkpoint_square // 2
+                iy0, ix0 = cells[k]
+                m |= (np.abs(cells[:, 0] - iy0) <= h) & (np.abs(cells[:, 1] - ix0) <= h)
+            if sc.checkpoint_pass_km > 0:
+                half = env.cell_km / 2                      # distance from the point to the cell square
+                gx = np.maximum(np.abs(cx - c.x_km) - half, 0.0)
+                gy = np.maximum(np.abs(cy - c.y_km) - half, 0.0)
+                m |= gx ** 2 + gy ** 2 <= sc.checkpoint_pass_km ** 2
             if m[base]:
                 notes.append(f"checkpoint {i} includes the base cell")
             cps.append(m)

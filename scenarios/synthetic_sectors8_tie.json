@@ -36,7 +36,9 @@
       "close_h": 204
     }
   ],
-  "checkpoint_radius_km": 6.0,
+  "checkpoint_radius_km": 0.0,
+  "checkpoint_square": 0,
+  "checkpoint_pass_km": 1.0,
   "step_hours": 3,
   "horizon_days": 14,
   "n_headings": 16,

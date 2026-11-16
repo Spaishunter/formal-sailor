@@ -192,6 +192,30 @@ def test_scenario_resolution_and_windows(calm_env):
     assert Scenario.from_dict(d) == sc
 
 
+def test_checkpoint_square_is_a_block_of_water_cells(calm_env):
+    import dataclasses
+    sc = Scenario(base_xy_km=(-15.0, 0.0), checkpoints=(Checkpoint(10, 10, 3, 10),),
+                  checkpoint_square=3)
+    rs = sc.resolve(calm_env)
+    m = rs.checkpoint_cells[0]
+    iy, ix, _ = calm_env.cell_of(10, 10)
+    block = rs.cells[m]
+    assert m.sum() == 9                                    # open water around (10, 10)
+    assert (np.abs(block[:, 0] - iy) <= 1).all() and (np.abs(block[:, 1] - ix) <= 1).all()
+    one = dataclasses.replace(sc, checkpoint_square=0).resolve(calm_env)
+    assert one.checkpoint_cells[0].sum() == 1
+
+
+def test_checkpoint_pass_radius_counts_cells_the_drone_can_pass_through(calm_env):
+    e = calm_env
+    ix, iy = 3 * e.x_km.size // 4, e.y_km.size // 2           # open water east of the island
+    xc, yc, h = float(e.x_km[ix]), float(e.y_km[iy]), e.cell_km / 2
+    for (x, y), n in (((xc, yc), 1), ((xc + h, yc), 2), ((xc + h, yc + h), 4)):   # centre, edge, corner
+        sc = Scenario(base_xy_km=(-15.0, 0.0), checkpoints=(Checkpoint(x, y, 3, 10),),
+                      checkpoint_pass_km=1.0)
+        assert sc.resolve(e).checkpoint_cells[0].sum() == n, (x, y)
+
+
 def test_mission_automaton():
     cp = [np.array([False, True, False]), np.array([False, False, True])]
     m = Mission(cp, [(1, 2), (2, 4)], horizon=6)

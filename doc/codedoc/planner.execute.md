@@ -47,7 +47,7 @@ Waiting means pointing into the wind (no headway, drift with the current), moore
 
 - Checkpoint visits count only at step boundaries, for all controllers, so the comparison uses the specification's time grid.
 - Baselines may dock at any decision time; the policy only at boundaries.
-- A heading action is held for the whole step Δ, and there is no automatic tacking: the policy tacks only by choosing headings on alternate sides of the wind in successive steps. It can only do that when the weather state tells it where the wind comes from (`wind_sectors`). On the synthetic test period with 16 headings, 1 / 4 / 8 sectors give 39 / 25 / 21.5 % of the sailing time stalled in the no-go cone, 25 / 38 / 45 % of upwind legs close-hauled (45–70°) and 3.8 / 6.1 / 7.4 tacks per mission. The rest of the stalling is the wind changing during a step and the local wind differing from the map-mean sector.
+- A heading action is held for the whole step Δ, and there is no automatic tacking: the policy tacks only by choosing headings on alternate sides of the wind in successive steps. It can only do that when the weather state tells it where the wind comes from (`wind_sectors`). On the synthetic test period with 16 headings (measured with the earlier 6 km checkpoint radius), 1 / 4 / 8 sectors give 39 / 25 / 21.5 % of the sailing time stalled in the no-go cone, 25 / 38 / 45 % of upwind legs close-hauled (45–70°) and 3.8 / 6.1 / 7.4 tacks per mission. The rest of the stalling is the wind changing during a step and the local wind differing from the map-mean sector.
 
 ## Tests
 

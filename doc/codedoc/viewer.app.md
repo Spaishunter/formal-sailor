@@ -46,7 +46,7 @@ Interactive matplotlib window that runs a [[engine.simulation]] live and lets yo
 
 With `runner` (a [[planner.execute#MissionRunner]]) the viewer steps the runner instead of the simulation, so the runner's controller sails the drone; `sim` is taken from the runner and the vessel's control keys are off. Extra drawing:
 
-- the base cell (black square) and the checkpoints (numbered discs of the scenario radius, at least half a cell): green = visited, yellow = next, red dashed = later, grey dotted = a window was missed (automaton failed);
+- the base cell (black square) and, per checkpoint, the cells that count as visiting it (`ResolvedScenario.checkpoint_cells`, e.g. a 3 × 3 block), numbered and shaded: green = visited, yellow = next, red = later, grey = a window was missed (automaton failed);
 - in the info panel: mission time and MDP step, the goal (next checkpoint and its window, or return), the weather state (`state_names`), the policy action, the V_ret* monitor value against p and whether the return policy is in force, the predicted Pr(mis) and Pr(ret), and the last three mission-log lines;
 - in the title: MISSION COMPLETE, or the outcome and checkpoints reached, once the runner is done.
 

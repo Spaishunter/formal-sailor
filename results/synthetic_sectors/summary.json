@@ -36,13 +36,16 @@
         "close_h": 204
       }
     ],
-    "checkpoint_radius_km": 6.0,
+    "checkpoint_radius_km": 0.0,
+    "checkpoint_square": 0,
+    "checkpoint_pass_km": 1.0,
     "step_hours": 3,
     "horizon_days": 14,
     "n_headings": 16,
     "p": 0.95,
     "synth_p": null,
     "min_mission": 0.001,
+    "tie_eps": 0.0,
     "weather": {
       "building_gust_mps": 15.0,
       "building_wave_m": 3.0,
@@ -538,9 +541,9 @@
       "v_ret_s0": 1.0,
       "v_ret_depart": 1.0000000000000004,
       "mu": 0.0,
-      "pr_mis": 0.9763569929730799,
-      "pr_ret": 0.9931127697989331,
-      "pr_mis_unconstrained": 0.9763569929730799,
+      "pr_mis": 0.9591063595806013,
+      "pr_ret": 0.9872149441811957,
+      "pr_mis_unconstrained": 0.9591063595806013,
       "share": 0.10621584699453553
     },
     "calm, wind from E": {
@@ -550,9 +553,9 @@
       "v_ret_s0": 1.0,
       "v_ret_depart": 1.0000000000000004,
       "mu": 0.0,
-      "pr_mis": 0.9752394855243145,
-      "pr_ret": 0.9930002363772531,
-      "pr_mis_unconstrained": 0.9752394855243145,
+      "pr_mis": 0.9576197326527118,
+      "pr_ret": 0.9870014900566215,
+      "pr_mis_unconstrained": 0.9576197326527118,
       "share": 0.6683743169398907
     },
     "calm, wind from S": {
@@ -562,9 +565,9 @@
       "v_ret_s0": 1.0,
       "v_ret_depart": 1.0000000000000007,
       "mu": 0.0,
-      "pr_mis": 0.9776713649592007,
-      "pr_ret": 0.9933228072348104,
-      "pr_mis_unconstrained": 0.9776713649592007,
+      "pr_mis": 0.9603747453002687,
+      "pr_ret": 0.9874287544020863,
+      "pr_mis_unconstrained": 0.9603747453002687,
       "share": 0.12397540983606557
     },
     "calm, wind from W": {
@@ -574,9 +577,9 @@
       "v_ret_s0": 1.0,
       "v_ret_depart": 1.0000000000000007,
       "mu": 0.0,
-      "pr_mis": 0.9755963354025401,
-      "pr_ret": 0.9930436752618843,
-      "pr_mis_unconstrained": 0.9755963354025401,
+      "pr_mis": 0.9580434572462279,
+      "pr_ret": 0.9870656751173428,
+      "pr_mis_unconstrained": 0.9580434572462279,
       "share": 0.0
     },
     "building, wind from N": {
@@ -586,9 +589,9 @@
       "v_ret_s0": 1.0,
       "v_ret_depart": 1.0000000000000007,
       "mu": 0.0,
-      "pr_mis": 0.9745305319155214,
-      "pr_ret": 0.9920746702784696,
-      "pr_mis_unconstrained": 0.9745305319155214,
+      "pr_mis": 0.9569835343524485,
+      "pr_ret": 0.9860388002061856,
+      "pr_mis_unconstrained": 0.9569835343524485,
       "share": 0.012636612021857924
     },
     "building, wind from E": {
@@ -598,9 +601,9 @@
       "v_ret_s0": 1.0,
       "v_ret_depart": 1.0000000000000007,
       "mu": 0.0,
-      "pr_mis": 0.9749687813974709,
-      "pr_ret": 0.9923922254390485,
-      "pr_mis_unconstrained": 0.9749687813974709,
+      "pr_mis": 0.9573294413275338,
+      "pr_ret": 0.9863182228588301,
+      "pr_mis_unconstrained": 0.9573294413275338,
       "share": 0.05293715846994536
     },
     "building, wind from S": {
@@ -610,9 +613,9 @@
       "v_ret_s0": 1.0,
       "v_ret_depart": 1.0000000000000007,
       "mu": 0.0,
-      "pr_mis": 0.9755983029004084,
-      "pr_ret": 0.9921414411389884,
-      "pr_mis_unconstrained": 0.9755983029004084,
+      "pr_mis": 0.9579487513414617,
+      "pr_ret": 0.9860695352450685,
+      "pr_mis_unconstrained": 0.9579487513414617,
       "share": 0.00273224043715847
     },
     "building, wind from W": {
@@ -622,9 +625,9 @@
       "v_ret_s0": 1.0,
       "v_ret_depart": 1.0000000000000007,
       "mu": 0.0,
-      "pr_mis": 0.9759324648924779,
-      "pr_ret": 0.9931423920893087,
-      "pr_mis_unconstrained": 0.9759324648924779,
+      "pr_mis": 0.958484271669479,
+      "pr_ret": 0.9872009898780211,
+      "pr_mis_unconstrained": 0.958484271669479,
       "share": 0.0006830601092896175
     },
     "storm, wind from N": {
@@ -634,9 +637,9 @@
       "v_ret_s0": 1.0,
       "v_ret_depart": 1.0000000000000004,
       "mu": 0.0,
-      "pr_mis": 0.9702033541477095,
-      "pr_ret": 0.9911177355676912,
-      "pr_mis_unconstrained": 0.9702033541477095,
+      "pr_mis": 0.9516588152312258,
+      "pr_ret": 0.984703206312843,
+      "pr_mis_unconstrained": 0.9516588152312258,
       "share": 0.009562841530054645
     },
     "storm, wind from E": {
@@ -646,9 +649,9 @@
       "v_ret_s0": 1.0,
       "v_ret_depart": 1.0000000000000007,
       "mu": 0.0,
-      "pr_mis": 0.9716986047866574,
-      "pr_ret": 0.990926960261488,
-      "pr_mis_unconstrained": 0.9716986047866574,
+      "pr_mis": 0.9533994850349267,
+      "pr_ret": 0.9846046153263863,
+      "pr_mis_unconstrained": 0.9533994850349267,
       "share": 0.018101092896174863
     },
     "storm, wind from S": {
@@ -658,9 +661,9 @@
       "v_ret_s0": 1.0,
       "v_ret_depart": 1.0000000000000007,
       "mu": 0.0,
-      "pr_mis": 0.9765231747143387,
-      "pr_ret": 0.9925615514170073,
-      "pr_mis_unconstrained": 0.9765231747143387,
+      "pr_mis": 0.959060857116003,
+      "pr_ret": 0.9865470050319669,
+      "pr_mis_unconstrained": 0.959060857116003,
       "share": 0.003756830601092896
     },
     "storm, wind from W": {
@@ -670,9 +673,9 @@
       "v_ret_s0": 1.0,
       "v_ret_depart": 1.0000000000000007,
       "mu": 0.0,
-      "pr_mis": 0.9698603259173773,
-      "pr_ret": 0.990057797509399,
-      "pr_mis_unconstrained": 0.9698603259173773,
+      "pr_mis": 0.9511759316838548,
+      "pr_ret": 0.9835765165922616,
+      "pr_mis_unconstrained": 0.9511759316838548,
       "share": 0.0010245901639344263
     }
   },
@@ -681,107 +684,107 @@
     {
       "p": 0.8,
       "w0": "calm",
-      "pr_mis": 0.9762
+      "pr_mis": 0.9594
     },
     {
       "p": 0.8,
       "w0": "building",
-      "pr_mis": 0.9754
+      "pr_mis": 0.9586
     },
     {
       "p": 0.8,
       "w0": "storm",
-      "pr_mis": 0.9723
+      "pr_mis": 0.9548
     },
     {
       "p": 0.85,
       "w0": "calm",
-      "pr_mis": 0.9761
+      "pr_mis": 0.9593
     },
     {
       "p": 0.85,
       "w0": "building",
-      "pr_mis": 0.9754
+      "pr_mis": 0.9585
     },
     {
       "p": 0.85,
       "w0": "storm",
-      "pr_mis": 0.9723
+      "pr_mis": 0.9547
     },
     {
       "p": 0.9,
       "w0": "calm",
-      "pr_mis": 0.976
+      "pr_mis": 0.959
     },
     {
       "p": 0.9,
       "w0": "building",
-      "pr_mis": 0.9752
+      "pr_mis": 0.9581
     },
     {
       "p": 0.9,
       "w0": "storm",
-      "pr_mis": 0.9721
+      "pr_mis": 0.9544
     },
     {
       "p": 0.93,
       "w0": "calm",
-      "pr_mis": 0.9759
+      "pr_mis": 0.9587
     },
     {
       "p": 0.93,
       "w0": "building",
-      "pr_mis": 0.9751
+      "pr_mis": 0.9578
     },
     {
       "p": 0.93,
       "w0": "storm",
-      "pr_mis": 0.972
+      "pr_mis": 0.9541
     },
     {
       "p": 0.95,
       "w0": "calm",
-      "pr_mis": 0.9757
+      "pr_mis": 0.9582
     },
     {
       "p": 0.95,
       "w0": "building",
-      "pr_mis": 0.9749
+      "pr_mis": 0.9573
     },
     {
       "p": 0.95,
       "w0": "storm",
-      "pr_mis": 0.9718
+      "pr_mis": 0.9535
     },
     {
       "p": 0.97,
       "w0": "calm",
-      "pr_mis": 0.9752
+      "pr_mis": 0.957
     },
     {
       "p": 0.97,
       "w0": "building",
-      "pr_mis": 0.9744
+      "pr_mis": 0.9561
     },
     {
       "p": 0.97,
       "w0": "storm",
-      "pr_mis": 0.9712
+      "pr_mis": 0.9522
     },
     {
       "p": 0.99,
       "w0": "calm",
-      "pr_mis": 0.9739
+      "pr_mis": 0.9543
     },
     {
       "p": 0.99,
       "w0": "building",
-      "pr_mis": 0.973
+      "pr_mis": 0.953
     },
     {
       "p": 0.99,
       "w0": "storm",
-      "pr_mis": 0.9696
+      "pr_mis": 0.9472
     }
   ],
   "regions": {
@@ -806,207 +809,207 @@
   },
   "mdp_check": {
     "calm, wind from N": {
-      "predicted_mis": 0.9763569929730799,
-      "predicted_ret": 0.9931127697989331,
+      "predicted_mis": 0.9591063595806013,
+      "predicted_ret": 0.9872149441811957,
       "simulated": {
-        "home": 0.995,
-        "mission": 0.9748,
-        "lost": 0.005,
+        "home": 0.9886,
+        "mission": 0.9626,
+        "lost": 0.0114,
         "timeout": 0.0
       },
       "n": 5000,
       "exact": {
-        "mission": 0.9763569929730785,
-        "home": 0.9931127697989318,
-        "lost": 0.006887230200983265,
-        "timeout": 1.2574697241955062e-13
+        "mission": 0.959106359580599,
+        "home": 0.9872149441811934,
+        "lost": 0.012785055818658951,
+        "timeout": 1.870594323016412e-13
       }
     },
     "calm, wind from E": {
-      "predicted_mis": 0.9752394855243145,
-      "predicted_ret": 0.9930002363772531,
+      "predicted_mis": 0.9576197326527118,
+      "predicted_ret": 0.9870014900566215,
       "simulated": {
-        "home": 0.9924,
-        "mission": 0.981,
-        "lost": 0.0076,
+        "home": 0.9892,
+        "mission": 0.9626,
+        "lost": 0.0108,
         "timeout": 0.0
       },
       "n": 5000,
       "exact": {
-        "mission": 0.9752394855243136,
-        "home": 0.9930002363772524,
-        "lost": 0.0069997636226621475,
-        "timeout": 1.2649716405782438e-13
+        "mission": 0.95761973265271,
+        "home": 0.9870014900566197,
+        "lost": 0.01299850994323118,
+        "timeout": 1.8872039888647318e-13
       }
     },
     "calm, wind from S": {
-      "predicted_mis": 0.9776713649592007,
-      "predicted_ret": 0.9933228072348104,
+      "predicted_mis": 0.9603747453002687,
+      "predicted_ret": 0.9874287544020863,
       "simulated": {
-        "home": 0.9916,
-        "mission": 0.9778,
-        "lost": 0.0084,
+        "home": 0.9854,
+        "mission": 0.9596,
+        "lost": 0.0146,
         "timeout": 0.0
       },
       "n": 5000,
       "exact": {
-        "mission": 0.9776713649592,
-        "home": 0.9933228072348097,
-        "lost": 0.006677192765105937,
-        "timeout": 1.2572422524050994e-13
+        "mission": 0.9603747453002688,
+        "home": 0.9874287544020863,
+        "lost": 0.01257124559776832,
+        "timeout": 1.8715672349863908e-13
       }
     },
     "calm, wind from W": {
-      "predicted_mis": 0.9755963354025401,
-      "predicted_ret": 0.9930436752618843,
+      "predicted_mis": 0.9580434572462279,
+      "predicted_ret": 0.9870656751173428,
       "simulated": {
-        "home": 0.9934,
-        "mission": 0.9758,
-        "lost": 0.0066,
+        "home": 0.9888,
+        "mission": 0.9594,
+        "lost": 0.0112,
         "timeout": 0.0
       },
       "n": 5000,
       "exact": {
-        "mission": 0.9755963354025406,
-        "home": 0.993043675261885,
-        "lost": 0.006956324738031195,
-        "timeout": 1.2634755288732518e-13
+        "mission": 0.9580434572462257,
+        "home": 0.9870656751173407,
+        "lost": 0.012934324882510447,
+        "timeout": 1.8840442791807973e-13
       }
     },
     "building, wind from N": {
-      "predicted_mis": 0.9745305319155214,
-      "predicted_ret": 0.9920746702784696,
+      "predicted_mis": 0.9569835343524485,
+      "predicted_ret": 0.9860388002061856,
       "simulated": {
-        "home": 0.9924,
-        "mission": 0.976,
-        "lost": 0.0076,
+        "home": 0.988,
+        "mission": 0.9594,
+        "lost": 0.012,
         "timeout": 0.0
       },
       "n": 5000,
       "exact": {
-        "mission": 0.974530531915521,
-        "home": 0.9920746702784695,
-        "lost": 0.007925329721446047,
-        "timeout": 1.2651020277427337e-13
+        "mission": 0.956983534352448,
+        "home": 0.9860388002061848,
+        "lost": 0.013961199793667813,
+        "timeout": 1.8858991674964813e-13
       }
     },
     "building, wind from E": {
-      "predicted_mis": 0.9749687813974709,
-      "predicted_ret": 0.9923922254390485,
+      "predicted_mis": 0.9573294413275338,
+      "predicted_ret": 0.9863182228588301,
       "simulated": {
-        "home": 0.9912,
-        "mission": 0.9776,
-        "lost": 0.0088,
+        "home": 0.9854,
+        "mission": 0.9572,
+        "lost": 0.0146,
         "timeout": 0.0
       },
       "n": 5000,
       "exact": {
-        "mission": 0.9749687813974689,
-        "home": 0.9923922254390469,
-        "lost": 0.007607774560867105,
-        "timeout": 1.2669432636089152e-13
+        "mission": 0.9573294413275345,
+        "home": 0.9863182228588305,
+        "lost": 0.01368177714102276,
+        "timeout": 1.8902774486627644e-13
       }
     },
     "building, wind from S": {
-      "predicted_mis": 0.9755983029004084,
-      "predicted_ret": 0.9921414411389884,
+      "predicted_mis": 0.9579487513414617,
+      "predicted_ret": 0.9860695352450685,
       "simulated": {
-        "home": 0.9914,
-        "mission": 0.975,
-        "lost": 0.0086,
+        "home": 0.9858,
+        "mission": 0.9582,
+        "lost": 0.0142,
         "timeout": 0.0
       },
       "n": 5000,
       "exact": {
-        "mission": 0.9755983029004085,
-        "home": 0.9921414411389886,
-        "lost": 0.00785855886092713,
-        "timeout": 1.2665914145885725e-13
+        "mission": 0.957948751341461,
+        "home": 0.9860695352450674,
+        "lost": 0.013930464754784641,
+        "timeout": 1.8900660951927166e-13
       }
     },
     "building, wind from W": {
-      "predicted_mis": 0.9759324648924779,
-      "predicted_ret": 0.9931423920893087,
+      "predicted_mis": 0.958484271669479,
+      "predicted_ret": 0.9872009898780211,
       "simulated": {
-        "home": 0.9922,
-        "mission": 0.9754,
-        "lost": 0.0078,
+        "home": 0.9882,
+        "mission": 0.9586,
+        "lost": 0.0118,
         "timeout": 0.0
       },
       "n": 5000,
       "exact": {
-        "mission": 0.9759324648924776,
-        "home": 0.9931423920893085,
-        "lost": 0.0068576079106071695,
-        "timeout": 1.261122550330818e-13
+        "mission": 0.9584842716694791,
+        "home": 0.9872009898780213,
+        "lost": 0.012799010121832727,
+        "timeout": 1.8791629625232203e-13
       }
     },
     "storm, wind from N": {
-      "predicted_mis": 0.9702033541477095,
-      "predicted_ret": 0.9911177355676912,
+      "predicted_mis": 0.9516588152312258,
+      "predicted_ret": 0.984703206312843,
       "simulated": {
-        "home": 0.9918,
-        "mission": 0.9728,
-        "lost": 0.0082,
+        "home": 0.9872,
+        "mission": 0.9542,
+        "lost": 0.0128,
         "timeout": 0.0
       },
       "n": 5000,
       "exact": {
-        "mission": 0.9702033541477086,
-        "home": 0.9911177355676903,
-        "lost": 0.008882264432222427,
-        "timeout": 1.2886498500712383e-13
+        "mission": 0.9516588152312253,
+        "home": 0.9847032063128424,
+        "lost": 0.01529679368700578,
+        "timeout": 1.9346867981674553e-13
       }
     },
     "storm, wind from E": {
-      "predicted_mis": 0.9716986047866574,
-      "predicted_ret": 0.990926960261488,
+      "predicted_mis": 0.9533994850349267,
+      "predicted_ret": 0.9846046153263863,
       "simulated": {
-        "home": 0.9928,
-        "mission": 0.9712,
-        "lost": 0.0072,
+        "home": 0.9822,
+        "mission": 0.9536,
+        "lost": 0.0178,
         "timeout": 0.0
       },
       "n": 5000,
       "exact": {
-        "mission": 0.9716986047866574,
-        "home": 0.9909269602614874,
-        "lost": 0.0090730397384264,
-        "timeout": 1.282523042164246e-13
+        "mission": 0.953399485034925,
+        "home": 0.9846046153263847,
+        "lost": 0.015395384673463477,
+        "timeout": 1.9223418068851718e-13
       }
     },
     "storm, wind from S": {
-      "predicted_mis": 0.9765231747143387,
-      "predicted_ret": 0.9925615514170073,
+      "predicted_mis": 0.959060857116003,
+      "predicted_ret": 0.9865470050319669,
       "simulated": {
-        "home": 0.994,
-        "mission": 0.9816,
-        "lost": 0.006,
+        "home": 0.9868,
+        "mission": 0.9588,
+        "lost": 0.0132,
         "timeout": 0.0
       },
       "n": 5000,
       "exact": {
-        "mission": 0.9765231747143377,
-        "home": 0.9925615514170069,
-        "lost": 0.0074384485829087806,
-        "timeout": 1.262771540248102e-13
+        "mission": 0.9590608571160018,
+        "home": 0.9865470050319655,
+        "lost": 0.013452994967887176,
+        "timeout": 1.8813462560747833e-13
       }
     },
     "storm, wind from W": {
-      "predicted_mis": 0.9698603259173773,
-      "predicted_ret": 0.990057797509399,
+      "predicted_mis": 0.9511759316838548,
+      "predicted_ret": 0.9835765165922616,
       "simulated": {
-        "home": 0.9922,
-        "mission": 0.9704,
-        "lost": 0.0078,
+        "home": 0.9864,
+        "mission": 0.9512,
+        "lost": 0.0136,
         "timeout": 0.0
       },
       "n": 5000,
       "exact": {
-        "mission": 0.9698603259173766,
-        "home": 0.9900577975093979,
-        "lost": 0.00994220249051437,
-        "timeout": 1.2924313043648678e-13
+        "mission": 0.9511759316838546,
+        "home": 0.9835765165922611,
+        "lost": 0.016423483407586346,
+        "timeout": 1.9421227223506016e-13
       }
     }
   },
@@ -1015,38 +1018,38 @@
       "level": "b",
       "controller": "mdp-policy",
       "n": 100,
-      "mission": 0.93,
+      "mission": 0.94,
       "returned": 0.95,
       "lost": 0.05,
       "timeout": 0.0,
       "refused": 0.0,
       "mission_ci": [
-        0.8625032899347025,
-        0.965681175635936
+        0.8752303146877748,
+        0.9722142547333433
       ],
       "returned_ci": [
         0.8882480347279118,
         0.9784566385436864
       ],
-      "pred_mission": 0.9754882875026106,
-      "pred_returned": 0.9929939365702215,
+      "pred_mission": 0.9579188724353233,
+      "pred_returned": 0.9870059308847944,
       "lost_reasons": {
-        "out of bounds": 3,
-        "lost (damage)": 2
+        "out of bounds": 2,
+        "lost (damage)": 3
       }
     },
     {
       "level": "b",
       "controller": "waypoint",
       "n": 100,
-      "mission": 0.69,
+      "mission": 0.68,
       "returned": 0.87,
       "lost": 0.13,
       "timeout": 0.0,
       "refused": 0.0,
       "mission_ci": [
-        0.5937376052204429,
-        0.7722043679386762
+        0.5833719774632081,
+        0.7633098918454312
       ],
       "returned_ci": [
         0.7901947810519012,
@@ -1061,14 +1064,14 @@
       "level": "b",
       "controller": "threshold",
       "n": 100,
-      "mission": 0.63,
+      "mission": 0.66,
       "returned": 0.84,
       "lost": 0.16,
       "timeout": 0.0,
       "refused": 0.0,
       "mission_ci": [
-        0.5322034757513312,
-        0.7181778743049083
+        0.5627754565831095,
+        0.74538620502457
       ],
       "returned_ci": [
         0.7557955544110557,
@@ -1083,25 +1086,24 @@
       "level": "c",
       "controller": "mdp-policy",
       "n": 47,
-      "mission": 0.5957446808510638,
-      "returned": 0.8297872340425532,
-      "lost": 0.1702127659574468,
+      "mission": 0.6170212765957447,
+      "returned": 0.7446808510638298,
+      "lost": 0.2553191489361702,
       "timeout": 0.0,
       "refused": 0.0,
       "mission_ci": [
-        0.3191489361702128,
-        0.84
+        0.36358800773694394,
+        0.8571428571428571
       ],
       "returned_ci": [
-        0.6818181818181818,
-        0.9375
+        0.58,
+        0.8937765957446799
       ],
-      "pred_mission": 0.9752040260192436,
-      "pred_returned": 0.9928976567130496,
+      "pred_mission": 0.9575887059990414,
+      "pred_returned": 0.9868914850802288,
       "lost_reasons": {
-        "out of bounds": 5,
-        "grounded": 1,
-        "lost (damage)": 2
+        "out of bounds": 11,
+        "lost (damage)": 1
       }
     },
     {
@@ -1153,16 +1155,16 @@
   "example_log": [
     [
       0.0,
-      "departure level 0: predicted Pr(mis)=0.976, Pr(ret)=0.993"
+      "departure level 0: predicted Pr(mis)=0.959, Pr(ret)=0.987"
     ]
   ],
   "timings_s": {
-    "estimate": 1448.5,
-    "synthesis": 53.9,
-    "tradeoff": 28.3,
-    "almost_sure": 727.8,
-    "eval_b": 978.8,
-    "eval_c": 15.1,
-    "total": 8931.7
+    "estimate": 0.0,
+    "synthesis": 54.3,
+    "tradeoff": 56.3,
+    "almost_sure": 1.8,
+    "eval_b": 39.0,
+    "eval_c": 14.2,
+    "total": 407.8
   }
 }

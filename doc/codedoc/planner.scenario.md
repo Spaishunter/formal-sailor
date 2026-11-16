@@ -22,6 +22,8 @@ Frozen dataclass, loaded from JSON with `Scenario.load(path)` (`from_dict`, `to_
 | `base_xy_km` | – | base position |
 | `checkpoints` | – | `Checkpoint(x_km, y_km, open_h, close_h)`, windows in hours after departure |
 | `checkpoint_radius_km` | 0 | cells within this distance count as the checkpoint (0: the cell containing the point) |
+| `checkpoint_square` | 0 | side in cells of a square block centred on the checkpoint's cell that counts as the checkpoint (3 = 3 × 3); combined with the others, water cells only |
+| `checkpoint_pass_km` | 0 | a cell counts as the checkpoint if any part of it lies within this distance of the coordinate (the drone can pass that close while in it): 1 cell for a point mid-cell, 2 on an edge, 4 on a corner. The demos and Florida use 1 km (radius and square 0); combined with the others |
 | `step_hours` | 3 | MDP step Δ |
 | `horizon_days` | 14 | horizon; `horizon_steps` = days · 24 / Δ |
 | `n_headings` | 8 | K compass headings (`headings_deg`) |
