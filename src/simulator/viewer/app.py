@@ -183,7 +183,9 @@ class Viewer:
         step = max(1, e.x_km.size // 15)
         self._qsl = (slice(None, None, step), slice(None, None, step))
         qx, qy = np.meshgrid(e.x_km[self._qsl[1]], e.y_km[self._qsl[0]])
-        self.quiver = ax.quiver(qx, qy, np.zeros_like(qx), np.zeros_like(qy),
+        # unit vectors, not zeros: a quiver of zero vectors fails to autoscale when it is
+        # first drawn hidden (e.g. the viewer opens on the risk overlay)
+        self.quiver = ax.quiver(qx, qy, np.zeros_like(qx), np.ones_like(qy),
                                 color="white", alpha=0.7, zorder=3, pivot="middle")
 
         self.track_line = Line2D([], [], color="#ff5050", lw=1.5, zorder=4)
