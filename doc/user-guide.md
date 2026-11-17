@@ -228,7 +228,9 @@ What happens:
    at three levels: **a** inside the planner's own model, **b** with the forecast as the
    weather, **c** in the real recorded weather (the one that matters).
 3. The same missions are sailed by the **comparison policies**: `waypoint` (straight to the
-   checkpoint), `threshold` (avoids forecast gusts and big waves) and `naive` (straight to
+   checkpoint), `threshold` (avoids forecast gusts and big waves), `isochrone` (the fastest
+   route on the same forecast, as routing software computes it), `line-following` (the standard
+   controller from robotic sailing, Jaulin & Le Bars) and `naive` (straight to
    the checkpoint, tacks every 2 hours, steers clear of land).
 
 Typical times on a laptop: 2 to 20 minutes. The results folder contains:
@@ -261,7 +263,7 @@ Press `h` to see the planner's loss risk on the map.
 **Compare policies side by side** in one window, one coloured boat each:
 
 ```bash
-# the planner and the three comparison policies
+# the planner and the five comparison policies
 sailor-sim view data/maps/<map>.nc --policy results/my_first_mission --baselines --start 2025-08-13
 
 # two planner runs (e.g. made-up vs real forecasts), plus the comparison policies

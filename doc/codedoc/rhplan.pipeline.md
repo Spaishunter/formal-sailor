@@ -13,7 +13,7 @@ The updated proposal end to end: forecasts → one window MDP per issue time →
 
 ## Public API
 
-`run_rh_pipeline(ds, sc, out_dir, workers=1, levels="abc", controllers=("rh-policy", "waypoint", "threshold", "naive"), deltas=(), mdp_runs=20, max_missions=None, device="numpy", log=print) -> dict`
+`run_rh_pipeline(ds, sc, out_dir, workers=1, levels="abc", controllers=("rh-policy", "waypoint", "threshold", "naive", "isochrone", "line-following"), deltas=(), mdp_runs=20, max_missions=None, device="numpy", log=print) -> dict`
 
 | File in `out_dir` | Content |
 |---|---|

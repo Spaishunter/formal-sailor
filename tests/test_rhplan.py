@@ -506,3 +506,66 @@ def test_naive_sails_around_an_island():
     assert r.result.outcome == "success", r.result.lost_reason
     xs = np.array([p[1] for p in r.track]), np.array([p[2] for p in r.track])
     assert not ((np.abs(xs[0] + 37.5) < 10) & (np.abs(xs[1]) < 10)).any()
+
+
+# --- published comparison policies: isochrone routing, Jaulin-Le Bars line following ----
+def _ctl_runner(ds, base, cps, ctl):
+    from simulator.rhplan.runner import RHMissionRunner
+    env = Environment(ds)
+    sc = RHScenario(base_xy_km=base, checkpoints=cps, window_days=1, max_days=2, n_headings=8,
+                    forecast=ForecastSpec(kind="perfect"))
+    rs = sc.resolve(env)
+    store = ModelStore(PerfectForecast(ds), rs, sc)
+    return RHMissionRunner(env, rs, sc, ctl, store, RHPlanner(store, rs, sc, env.cell_km),
+                           env.times[0], seed=0, keep_track=True)
+
+
+def test_line_following_law_matches_the_paper():
+    from simulator.rhplan.routing import line_following_heading as lf
+    a, b = (0.0, 0.0), (0.0, 100.0)                  # line to the north
+    # wind from the north: close-hauled, q decides the tack
+    h, q = lf((0.0, 10.0), a, b, 0.0, r=5.0, zeta_deg=50.0, q=1)
+    assert q == 1 and abs(h - 50.0) < 1e-6           # q=+1: starboard of the wind, back to the line
+    h, q = lf((6.0, 10.0), a, b, 0.0, r=5.0, zeta_deg=50.0, q=1)
+    assert q == -1 and abs(h - 310.0) < 1e-6         # right of the corridor: tack
+    h, q = lf((3.0, 10.0), a, b, 0.0, r=5.0, zeta_deg=50.0, q=-1)
+    assert q == -1 and abs(h - 310.0) < 1e-6         # inside the corridor: keep the tack (hysteresis)
+    # wind from the east: follow the line, turning towards it when off it
+    h, _ = lf((0.0, 10.0), a, b, 90.0, r=5.0, zeta_deg=50.0, q=1)
+    assert abs(h) < 1e-6
+    h, _ = lf((-5.0, 10.0), a, b, 90.0, r=5.0, zeta_deg=50.0, q=1)
+    assert 0.0 < h < 45.0 + 1e-6
+
+
+def test_isochrone_route_stays_on_water_and_is_fastest_on_the_forecast():
+    from simulator.engine import VESSELS
+    from simulator.engine.environment import synthetic_map
+    from simulator.rhplan.routing import Grid, isochrone_route, speed_table
+    ds = synthetic_map(size=30, hours=48, wind_from_deg=0.0)
+    env = Environment(ds)
+    sc = RHScenario(base_xy_km=(-37.5, -42.5), checkpoints=((-37.5, 42.5),), forecast=ForecastSpec(kind="perfect"))
+    rs = sc.resolve(env)
+    g = Grid(rs, env.cell_km)
+    table = speed_table(env, VESSELS["saildrone"], g)
+    assert (table[0, [0, 4]] > 0).all() and (table[0, 2] == 0).all()   # E/W sailable, dead upwind (N) not
+    cells, times = isochrone_route(g, table, 3600.0, rs.base, 0.0, rs.checkpoint_cells[0])
+    assert cells and cells[0] == rs.base and rs.checkpoint_cells[0][cells[-1]]
+    assert np.all(np.diff(times) > 0)
+    iy, ix = rs.cells[cells].T
+    assert rs.water[iy, ix].all()
+    xs = env.x_km[ix]
+    assert xs.min() < -37.5 - 5 or xs.max() > -37.5 + 5   # it has to leave the straight line (island, upwind)
+
+
+def test_isochrone_and_line_following_sail_around_an_island_upwind():
+    from simulator.engine.environment import synthetic_map
+    from simulator.rhplan.routing import IsochroneController, LineFollowingController
+    ds = synthetic_map(size=30, hours=72, wind_from_deg=0.0)
+    for ctl in (IsochroneController(), LineFollowingController()):
+        # island at x in (-47.5, -27.5), |y| < 10, straight across it and against the wind
+        r = _ctl_runner(ds, (-37.5, -42.5), ((-37.5, 42.5),), ctl)
+        while r.step():
+            pass
+        assert r.result.outcome == "success", (ctl.name, r.result.lost_reason, r.hours)
+        env = r.sim.env
+        assert not any(env.land[env.cell_of(p[1], p[2])[:2]] for p in r.track), ctl.name

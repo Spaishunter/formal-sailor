@@ -53,7 +53,7 @@ flowchart LR
 | per-window bound, union bound over N windows, or carried budget | `budget` = `per_window` or `carry` ([[rhplan.runner#RHPolicyController]]) |
 | safety margin (δ = 0.03 to achieve 0.05) | `synth_delta` |
 | evaluation levels a, b, c | `run_mission_mdp`; `run_mission` on stitched forecasts (b) or recorded weather (c) ([[rhplan.runner]]) |
-| baselines: waypoint follower, gust-limit rule | `WaypointController`, `ThresholdController`; plus `NaiveController` (timed tacks, land avoidance) |
+| baselines: waypoint follower, gust-limit rule | `WaypointController`, `ThresholdController`; plus `NaiveController` (timed tacks, land avoidance) and the published methods `IsochroneController` (weather routing on the same forecasts) and `LineFollowingController` (Jaulin & Le Bars) ([[rhplan.routing]]) |
 | success, loss rate with week-resampled CIs, mission time; trade-off over δ | [[rhplan.pipeline]] |
 | three areas | `scenarios/rh_coastal.json`, `rh_offshore.json`, `rh_island.json` (maps to be built), `rh_synthetic.json` |
 
@@ -81,6 +81,7 @@ flowchart LR
 - [[planner.batch_torch]]: GPU rollouts
 - [[rhplan.synth]]: `Progress`, `solve_safety`, `solve_lagrange`, `synthesize`, `solve_lp`, `forward_eval`, `almost_sure_safe`
 - [[rhplan.runner]]: `ModelStore`, `RHPlanner`, controllers, `run_mission`, `run_mission_mdp`
+- [[rhplan.routing]]: isochrone weather routing and Jaulin & Le Bars line following, the published comparison policies
 - [[rhplan.pipeline]]: `run_rh_pipeline`, metrics, report, figures
 - [[rhplan.cli]]: `sailor-rhplan`
 

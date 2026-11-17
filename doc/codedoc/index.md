@@ -75,6 +75,7 @@ Each module of `src/simulator/mapbuilder/` has a note named after its import pat
 - [[rhplan.abstraction]]: the window MDP from one forecast (rollouts, Poisson damage, checkpoint masks)
 - [[rhplan.synth]]: progress automaton, V_safe, shield, Lagrangian bisection, LP, almost-sure region
 - [[rhplan.runner]]: model store, daily replanning, controllers, missions at levels a, b, c
+- [[rhplan.routing]]: published comparison policies: isochrone weather routing, Jaulin & Le Bars line following
 - [[rhplan.pipeline]]: evaluation, metrics, figures and report
 - [[rhplan.cli]]: the `sailor-rhplan` command
 

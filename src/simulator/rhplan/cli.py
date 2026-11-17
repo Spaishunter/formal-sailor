@@ -34,7 +34,7 @@ def main(argv: list[str] | None = None) -> int:
     r.add_argument("--out", required=True)
     r.add_argument("--workers", type=int, default=1)
     r.add_argument("--levels", default="abc", help="subset of 'abc'")
-    r.add_argument("--controllers", default="rh-policy,waypoint,threshold,naive")
+    r.add_argument("--controllers", default="rh-policy,waypoint,threshold,naive,isochrone,line-following")
     r.add_argument("--deltas", default="", help="comma-separated delta values for the trade-off")
     r.add_argument("--mdp-runs", type=int, default=20, help="level a runs per start time")
     r.add_argument("--max-missions", type=int, default=None, help="evenly thin the start times")

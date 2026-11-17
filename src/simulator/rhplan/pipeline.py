@@ -34,12 +34,14 @@ from .config import RHScenario
 from .forecast import forecast_truth, make_forecaster
 from .runner import (ModelStore, NaiveController, RHPlanner, RHPolicyController,
                      ThresholdController, WaypointController, run_mission, run_mission_mdp)
+from .routing import IsochroneController, LineFollowingController
 from .synth import almost_sure_safe, forward_eval
 
 _G: dict = {}           # shared with forked workers
 
 CONTROLLERS = {"rh-policy": RHPolicyController, "waypoint": WaypointController,
-               "threshold": ThresholdController, "naive": NaiveController}
+               "threshold": ThresholdController, "naive": NaiveController,
+               "isochrone": IsochroneController, "line-following": LineFollowingController}
 
 
 def store_damage_levels(sc: RHScenario) -> int:
@@ -159,7 +161,8 @@ def summarise(rows: list[dict]) -> list[dict]:
 
 # --- the pipeline ------------------------------------------------------------------------------
 def run_rh_pipeline(ds: xr.Dataset, sc: RHScenario, out_dir: str | Path, workers: int = 1,
-                    levels: str = "abc", controllers=("rh-policy", "waypoint", "threshold", "naive"),
+                    levels: str = "abc", controllers=("rh-policy", "waypoint", "threshold", "naive", "isochrone",
+                                 "line-following"),
                     deltas: tuple[float, ...] = (), mdp_runs: int = 20,
                     max_missions: int | None = None, device: str = "numpy",
                     log: Callable[[str], None] = print) -> dict:

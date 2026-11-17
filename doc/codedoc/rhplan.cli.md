@@ -16,7 +16,7 @@ The `sailor-rhplan` command.
 | Subcommand | Does |
 |---|---|
 | `plan MAP --scenario S.json --issue ISO [--delta D --lp --device D]` | build and solve one window from that forecast; print V_safe(s0), μ, Pr(mission), Pr(lost), the forward check, R_δ and almost-sure shares; `--lp` also solves the exact LP (small windows only) |
-| `run MAP --scenario S.json --out DIR [--workers 1 --levels abc --controllers rh-policy,waypoint,threshold,naive --deltas 0.01,0.05 --mdp-runs 20 --max-missions N --device D]` | [[rhplan.pipeline]] |
+| `run MAP --scenario S.json --out DIR [--workers 1 --levels abc --controllers rh-policy,waypoint,threshold,naive,isochrone,line-following --deltas 0.01,0.05 --mdp-runs 20 --max-missions N --device D]` | [[rhplan.pipeline]] |
 
 ```bash
 sailor-rhplan plan data/maps/synthetic_season.nc --scenario scenarios/rh_synthetic.json --issue 2025-10-03

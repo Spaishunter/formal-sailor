@@ -34,7 +34,7 @@ At each replanning time: δ_w = `plan_delta` (`per_window`) or what is left of i
 
 | `NaiveController(tack_hours=2, look_km=None, tack_margin_deg=5)` | the naive sailor: straight at the next checkpoint; if it lies in the no-go cone, close-hauled (`pointing_angle_deg` + margin off the wind) on one tack, tacking every `tack_hours` (starting on the tack closer to the checkpoint); looks `look_km` ahead (default two cells) in a corridor half a cell wide each side: land or the map edge there makes it tack early when beating, otherwise turn to the nearest clear sailable heading. No forecast, no damage handling. `action` shows `direct`, `tack port/stbd` or `avoid land` |
 
-The threshold rule reads the same forecast as the planner (the day's issue), not the recorded weather. The naive sailor reads only the wind where it is.
+The threshold rule reads the same forecast as the planner (the day's issue), not the recorded weather. The naive sailor reads only the wind where it is. The published comparison methods (isochrone weather routing, Jaulin & Le Bars line following) are in [[rhplan.routing]].
 
 ### Missions
 
