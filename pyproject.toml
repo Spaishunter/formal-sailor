@@ -22,12 +22,15 @@ dependencies = [
 ]
 
 [project.optional-dependencies]
-dev = ["pytest>=8", "responses>=0.25"]
+dev = ["pytest>=8", "responses>=0.25", "pymdptoolbox>=4.0b3"]
 copernicus = ["copernicusmarine>=2.0", "cdsapi>=0.7.4"]
+gpu = ["torch>=2.2"]   # GPU rollouts for the receding-horizon planner (Apple MPS or CUDA)
 
 [project.scripts]
 sailor-map = "simulator.mapbuilder.cli:main"
 sailor-sim = "simulator.viewer.cli:main"
+sailor-plan = "simulator.planner.cli:main"
+sailor-rhplan = "simulator.rhplan.cli:main"
 
 [tool.hatch.build.targets.wheel]
 packages = ["src/simulator"]

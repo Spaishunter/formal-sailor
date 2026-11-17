@@ -17,6 +17,12 @@ TODAY = date(2026, 11, 13)
 
 
 def _default_value(var: str, lat: float, lon: float, hour: int):
+    # Previous Runs API: <var>_previous_dayN = the base value + N (directions unchanged),
+    # so tests can tell the lead days apart
+    m = re.fullmatch(r"(.+)_previous_day(\d)", var)
+    if m:
+        base = _default_value(m.group(1), lat, lon, hour)
+        return base if "direction" in var else base + int(m.group(2))
     table = {
         "wind_speed_10m": 5.0 + 0.1 * hour,
         "wind_direction_10m": 270.0,
@@ -46,7 +52,8 @@ class FakeOpenMeteo:
         self.value = _default_value  # tests may replace: f(var, lat, lon, hour)
         self.marine_land_is_null = True
         self.marine_all_null = False
-        pattern = re.compile(r"https://(archive|marine)-api\.open-meteo\.com/v1/(archive|marine).*")
+        pattern = re.compile(r"https://(archive|marine|previous-runs)-api\.open-meteo\.com/v1/"
+                             r"(archive|marine|forecast).*")
         rsps.add_callback(responses.GET, pattern, callback=self._handle)
 
     @property
@@ -68,7 +75,7 @@ class FakeOpenMeteo:
         for lat, lon, is_land in zip(lats, lons, land):
             block = {"time": times}
             for var in hourly:
-                marine = var in self.MARINE_VARS
+                marine = re.sub(r"_previous_day\d$", "", var) in self.MARINE_VARS
                 null = marine and (self.marine_all_null or (self.marine_land_is_null and is_land))
                 block[var] = [None if null else self.value(var, lat, lon, h) for h in range(n_hours)]
             out.append({"latitude": lat, "longitude": lon, "hourly": block,

@@ -1,0 +1,300 @@
+{
+ "scenario": {
+  "base_xy_km": [
+   -32.5,
+   -17.5
+  ],
+  "checkpoints": [
+   {
+    "x_km": -12.5,
+    "y_km": 22.5
+   },
+   {
+    "x_km": 47.5,
+    "y_km": 37.5
+   },
+   {
+    "x_km": 52.5,
+    "y_km": -7.5
+   },
+   {
+    "x_km": -12.5,
+    "y_km": -52.5
+   }
+  ],
+  "name": "Virgin Islands loop (5 km)",
+  "checkpoint_pass_km": 1.0,
+  "checkpoint_radius_km": 0.0,
+  "step_hours": 3,
+  "window_days": 3,
+  "replan_hours": 24,
+  "max_days": 8,
+  "n_headings": 8,
+  "samples_side": 3,
+  "edge_margin_km": null,
+  "est_dt_s": 300.0,
+  "base_repair": true,
+  "delta": 0.05,
+  "synth_delta": 0.03,
+  "budget": "per_window",
+  "time_discount": 0.995,
+  "terminal_weight": 0.5,
+  "method": "lagrange",
+  "forecast": {
+   "kind": "synthetic",
+   "seed": 0,
+   "wind_speed_sd": [
+    0.05,
+    0.05
+   ],
+   "wind_dir_sd_deg": [
+    5.0,
+    5.0
+   ],
+   "wave_sd": [
+    0.05,
+    0.05
+   ],
+   "current_sd_mps": [
+    0.03,
+    0.03
+   ],
+   "timing_sd_h_per_day": 2.0,
+   "corr_h": 12.0,
+   "spatial": 0.5,
+   "archive": ""
+  },
+  "test": [
+   "2025-03-01",
+   "2025-03-14"
+  ],
+  "start_every_h": 24,
+  "vessel": "saildrone",
+  "dt_s": 60.0
+ },
+ "notes": [],
+ "grid": {
+  "nx": 60,
+  "ny": 60,
+  "cell_km": 5.0,
+  "water_cells": 3512
+ },
+ "product_states_per_step": 70240,
+ "starts": [
+  "2025-03-01T00:00",
+  "2025-03-02T00:00",
+  "2025-03-03T00:00"
+ ],
+ "model_build_s": {
+  "mean": 31.653483438491822,
+  "max": 32.248701333999634,
+  "n": 10,
+  "device": "auto"
+ },
+ "first_window": {
+  "issue": "2025-03-01T00:00",
+  "mu": 0.6443362257095859,
+  "aborted": false,
+  "pr_mis": 0.19517104252070314,
+  "pr_lost": 0.01656448541028029,
+  "value": 0.4069139879556627,
+  "forward_mis": 0.1951710425207031,
+  "forward_lost": 0.016564485410280272,
+  "v_safe_s0": 1.0000000000000053,
+  "R_delta_share": [
+   0.9347949886104784,
+   0.9347949886104784,
+   0.9342255125284739,
+   0.9339407744874715
+  ],
+  "almost_sure_share": [
+   0.9347949886104784,
+   0.9345102505694761,
+   0.9336560364464692,
+   0.931378132118451
+  ],
+  "R_delta_minus_AS": [
+   0.0,
+   0.0002847380410022779,
+   0.0005694760820045558,
+   0.002562642369020501
+  ],
+  "unconstrained": {
+   "mis_unconstrained": 0.3294716887989115,
+   "lost_unconstrained": 0.15545365261554053
+  }
+ },
+ "metrics": [
+  {
+   "level": "a",
+   "controller": "rh-policy",
+   "n": 60,
+   "success": 0.9833333333333333,
+   "lost": 0.016666666666666666,
+   "aborted": 0.0,
+   "timeout": 0.0,
+   "success_ci": [
+    0.9114466177322051,
+    0.9970519161391262
+   ],
+   "lost_ci": [
+    0.002948083860873682,
+    0.08855338226779477
+   ],
+   "hours_median": 102.0,
+   "hours_mean": 105.86440677966101,
+   "pred_lost": 0.00688415,
+   "windows_mean": 4.75,
+   "monitor_steps_mean": 0.0,
+   "lost_reasons": {
+    "mdp": 1
+   }
+  },
+  {
+   "level": "b",
+   "controller": "rh-policy",
+   "n": 3,
+   "success": 0.6666666666666666,
+   "lost": 0.3333333333333333,
+   "aborted": 0.0,
+   "timeout": 0.0,
+   "success_ci": [
+    0.6666666666666666,
+    0.6666666666666666
+   ],
+   "lost_ci": [
+    0.3333333333333333,
+    0.3333333333333333
+   ],
+   "hours_median": 117.66999999999999,
+   "hours_mean": 117.66999999999999,
+   "pred_lost": 0.009523666666666666,
+   "windows_mean": 4.0,
+   "monitor_steps_mean": 0.0,
+   "lost_reasons": {
+    "grounded": 1
+   }
+  },
+  {
+   "level": "b",
+   "controller": "threshold",
+   "n": 3,
+   "success": 0.0,
+   "lost": 1.0,
+   "aborted": 0.0,
+   "timeout": 0.0,
+   "success_ci": [
+    0.0,
+    0.0
+   ],
+   "lost_ci": [
+    1.0,
+    1.0
+   ],
+   "hours_median": null,
+   "hours_mean": null,
+   "lost_reasons": {
+    "grounded": 3
+   }
+  },
+  {
+   "level": "b",
+   "controller": "waypoint",
+   "n": 3,
+   "success": 0.0,
+   "lost": 1.0,
+   "aborted": 0.0,
+   "timeout": 0.0,
+   "success_ci": [
+    0.0,
+    0.0
+   ],
+   "lost_ci": [
+    1.0,
+    1.0
+   ],
+   "hours_median": null,
+   "hours_mean": null,
+   "lost_reasons": {
+    "grounded": 3
+   }
+  },
+  {
+   "level": "c",
+   "controller": "rh-policy",
+   "n": 3,
+   "success": 0.6666666666666666,
+   "lost": 0.3333333333333333,
+   "aborted": 0.0,
+   "timeout": 0.0,
+   "success_ci": [
+    0.6666666666666666,
+    0.6666666666666666
+   ],
+   "lost_ci": [
+    0.3333333333333333,
+    0.3333333333333333
+   ],
+   "hours_median": 107.275,
+   "hours_mean": 107.275,
+   "pred_lost": 0.0054856666666666665,
+   "windows_mean": 3.6666666666666665,
+   "monitor_steps_mean": 0.0,
+   "lost_reasons": {
+    "grounded": 1
+   }
+  },
+  {
+   "level": "c",
+   "controller": "threshold",
+   "n": 3,
+   "success": 0.0,
+   "lost": 1.0,
+   "aborted": 0.0,
+   "timeout": 0.0,
+   "success_ci": [
+    0.0,
+    0.0
+   ],
+   "lost_ci": [
+    1.0,
+    1.0
+   ],
+   "hours_median": null,
+   "hours_mean": null,
+   "lost_reasons": {
+    "grounded": 3
+   }
+  },
+  {
+   "level": "c",
+   "controller": "waypoint",
+   "n": 3,
+   "success": 0.0,
+   "lost": 1.0,
+   "aborted": 0.0,
+   "timeout": 0.0,
+   "success_ci": [
+    0.0,
+    0.0
+   ],
+   "lost_ci": [
+    1.0,
+    1.0
+   ],
+   "hours_median": null,
+   "hours_mean": null,
+   "lost_reasons": {
+    "grounded": 3
+   }
+  }
+ ],
+ "tradeoff": [],
+ "timings_s": {
+  "models": 316.5,
+  "first_window": 36.5,
+  "missions": 729.2,
+  "tradeoff": 0.0,
+  "total": 1082.5
+ }
+}

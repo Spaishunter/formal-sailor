@@ -5,6 +5,7 @@ from __future__ import annotations
 from types import SimpleNamespace
 
 import matplotlib
+import numpy as np
 
 matplotlib.use("Agg")
 
@@ -14,7 +15,7 @@ import pytest  # noqa: E402
 
 from simulator.engine import (Environment, Saildrone, SaildroneRudder,  # noqa: E402
                               Simulation, synthetic_map)
-from simulator.viewer.app import OVERLAYS, SPEEDS, Viewer  # noqa: E402
+from simulator.viewer.app import FIELDS, OVERLAYS, SPEEDS, Viewer  # noqa: E402
 from simulator.viewer.cli import main  # noqa: E402
 
 
@@ -98,9 +99,9 @@ def test_overlay_switches(viewer):
 
 
 def test_background_radio_and_none(viewer):
-    viewer.radio.set_active(2)
+    viewer.radio.set_active(FIELDS.index("current"))
     assert viewer.field == "current"
-    viewer.radio.set_active(3)
+    viewer.radio.set_active(FIELDS.index("none"))
     assert viewer.field == "none"
     assert not viewer.quiver.get_visible()
 
@@ -115,6 +116,42 @@ def test_damage_risk_overlay(env):
     with pytest.raises(KeyError):
         Viewer(sim, overlays={"nope": True})
     plt.close("all")
+
+
+def test_current_and_risk_keys(viewer):
+    """c: current and back; h: damage-risk background and back (no return risk
+    without a policy); the radio buttons follow the keys."""
+    env = viewer.env
+    viewer.on_key(key("m"))
+    assert viewer.field == "waves"
+    viewer.on_key(key("c"))
+    assert viewer.field == "current" and viewer.radio.value_selected == "current"
+    viewer.on_key(key("c"))
+    assert viewer.field == "waves"               # back to the field before
+    viewer.on_key(key("h"))
+    assert viewer.field == "risk" and not viewer.quiver.get_visible()
+    r = viewer.damage_risk(0)
+    assert np.isnan(r[env.land]).all() and ((r[~env.land] > 0) & (r[~env.land] < 1)).all()
+    viewer.on_key(key("h"))
+    assert viewer.field == "waves"
+    assert viewer.quiver.get_visible()
+
+
+def test_restart_key_and_button(env):
+    def new():
+        return Simulation(env, Saildrone(heading_deg=90), start_xy=(15, 0))
+    v = Viewer(new(), restart=new)
+    first = v.sim
+    v.update(0)
+    v.update(0)
+    assert first.t_s > first.track[0].t_s
+    v.on_key(key("r"))
+    assert v.sim is not first and v.restarts == 1
+    assert v.sim.t_s == v.sim.track[0].t_s and (v.sim.x_km, v.sim.y_km) == (15, 0)
+    assert "r restart" in v.info.get_text()
+    click(v.sim_buttons["restart"])
+    assert v.restarts == 2
+    plt.close(v.fig)
 
 
 def test_rudder_keys_and_reset(env):

@@ -1,0 +1,40 @@
+{
+  "comment": "The Virgin Islands loop of rh_virgin_islands.json in bad weather: Hurricane Erin passed north of the islands on 16-17 August 2025 (gusts up to 31 m/s, waves 5 m on the map). Map: sailor-map build --start 2025-08-10 --end 2025-08-23 --lat 18.4 --lon -64.57 --cell-km 5 --size 40 (Open-Meteo, 200 x 200 km). Missions start 13-15 August, so the hurricane passes mid-mission; 2-day windows and 7 days at most keep the mission and its last window inside the map.",
+  "name": "Virgin Islands loop, Hurricane Erin (5 km)",
+  "base_xy_km": [
+    -32.5,
+    -17.5
+  ],
+  "checkpoints": [
+    {
+      "x_km": -12.5,
+      "y_km": 22.5
+    },
+    {
+      "x_km": 47.5,
+      "y_km": 37.5
+    },
+    {
+      "x_km": 52.5,
+      "y_km": -7.5
+    },
+    {
+      "x_km": -12.5,
+      "y_km": -52.5
+    }
+  ],
+  "window_days": 2,
+  "max_days": 7,
+  "samples_side": 3,
+  "delta": 0.05,
+  "synth_delta": 0.03,
+  "forecast": {
+    "kind": "synthetic",
+    "seed": 0
+  },
+  "test": [
+    "2025-08-13",
+    "2025-08-15"
+  ],
+  "start_every_h": 24
+}

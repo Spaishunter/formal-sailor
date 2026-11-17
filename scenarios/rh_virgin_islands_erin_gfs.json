@@ -1,0 +1,20 @@
+{
+  "comment": "rh_virgin_islands_erin.json (Hurricane Erin, missions starting 13-15 Aug 2025) with the REAL archived wind forecasts instead of synthetic ones: NOAA GFS from the Open-Meteo Previous Runs API (sailor-map forecasts MAP), lead day L = the run available at 00 UTC of the issue day. GFS forecast Erin's gusts far too low (27-31 m/s recorded on 16-17 Aug; 17-18 m/s forecast on the day, 9-11 m/s two days ahead). Waves and currents have no archived forecasts: they stay recorded weather + synthetic errors.",
+  "name": "Virgin Islands loop, Hurricane Erin, real GFS forecasts (5 km)",
+  "base_xy_km": [-32.5, -17.5],
+  "checkpoints": [
+    {"x_km": -12.5, "y_km": 22.5},
+    {"x_km": 47.5, "y_km": 37.5},
+    {"x_km": 52.5, "y_km": -7.5},
+    {"x_km": -12.5, "y_km": -52.5}
+  ],
+  "window_days": 2,
+  "max_days": 7,
+  "samples_side": 3,
+  "delta": 0.05,
+  "synth_delta": 0.03,
+  "forecast": {"kind": "archive", "seed": 0,
+               "archive": "data/maps/map_+18.40_-64.57_5km_N40_20250810-20250823_1h_forecasts.nc"},
+  "test": ["2025-08-13", "2025-08-15"],
+  "start_every_h": 24
+}

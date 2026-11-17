@@ -113,5 +113,5 @@ JSON attributes are strings: `json.loads(ds.attrs["fill_report"])`.
 
 ## Room for later components
 
-- **Forecast layer:** add variables with a `lead_time` dimension `[lead_time, time, y, x]` in the same file, or a sibling file with the same grid attributes. See [[roadmap#Forecast layer]].
+- **Forecast layer:** a sibling file `<map>_forecasts.nc` with the same `time`, `y`, `x` and grid attributes and a `lead_day` dimension: `wind_speed`, `wind_direction`, `wind_gusts`, `wind_u`, `wind_v` `[lead_day, time, y, x]` ([[mapbuilder.forecasts#The archive file]]). The map file itself is unchanged (no `FORMAT_VERSION` bump).
 - **Storm cells:** can be derived on load from `wind_speed`, `wind_gusts` and `wave_height`; there is no need to store them unless thresholds are fixed. See [[roadmap#Storm cells]].

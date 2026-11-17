@@ -43,7 +43,7 @@ They are the example of a vessel defining its own manual control area.
 | `wave_drag_per_m`, `swell_drag_per_m` | 0.07, 0.03 |
 | `speed_time_constant_s`, `max_turn_rate_dps` | 90 s, 2°/s |
 | damage: base, gust limit, gust coeff | 1e-4 /h, 22 m/s, 0.01 |
-| damage: wave limit, wave coeff | 5 m, 0.04 |
+| damage: wave limit, wave coeff, beam coeff β | 5 m, 0.04, 1.0 (beam seas double the wave hazard) |
 | `damage_per_event`, `damage_speed_loss` | 0.25 (lost after 4 events), 0.5 |
 
 In 7 m/s of wind this gives about 2.2 m/s (4.3 kn) on a beam reach and nothing closer than 45° to the wind.

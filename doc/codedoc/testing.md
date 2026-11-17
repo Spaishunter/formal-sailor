@@ -25,7 +25,7 @@ The tests never call Open-Meteo. `responses` intercepts every HTTP request, and 
 
 | Name | What |
 |---|---|
-| `fake_api` | a `FakeOpenMeteo` that answers both endpoints. It parses the multi-location query and returns one JSON element per location, with hourly times for the requested dates |
+| `fake_api` | a `FakeOpenMeteo` that answers the archive, marine and Previous Runs endpoints (`<var>_previous_dayN` = the base value + N, directions unchanged, so lead days can be told apart). It parses the multi-location query and returns one JSON element per location, with hourly times for the requested dates |
 | `FakeOpenMeteo.value` | `f(var, lat, lon, hour)`, replaceable per test; the defaults are listed in `_default_value` (e.g. westerly wind, 1 m waves, 0.3 m/s current towards 45°) |
 | `FakeOpenMeteo.marine_land_is_null` | marine variables are `null` at GLOBE land points (default True), which simulates coastal gaps |
 | `FakeOpenMeteo.marine_all_null` | every marine value is `null`, which simulates out-of-coverage dates |
@@ -42,14 +42,18 @@ The tests never call Open-Meteo. `responses` intercepts every HTTP request, and 
 | `test_fetch.py` | [[mapbuilder.fetch]] weights, limiter, lattices |
 | `test_interp.py` | [[mapbuilder.interp]] including the 0/360 wrap and fill reporting |
 | `test_build.py` | [[mapbuilder.build]] end to end: dataset content, cache hit on rebuild, coverage errors, empty marine data, time step, budget |
+| `test_forecasts.py` | [[mapbuilder.forecasts]]: lead day L = `_previous_day(L+1)`, u/v, cache, dry run, model check, and `ArchivedForecast` reading the archive |
 | `test_preview_cli.py` | [[mapbuilder.preview]] and [[mapbuilder.cli]] |
 | `test_copernicus.py` | [[mapbuilder.copernicus]] with fake CDS and Copernicus Marine clients (no network): values, units, caching, zip merge, month split, coverage errors |
 | `test_engine.py` | [[engine.environment]], [[engine.vessel]], [[engine.simulation]] on `synthetic_map` data (no build, no network) |
 | `test_viewer.py` | [[viewer.app]] key handling and [[viewer.cli]], headless under Agg |
+| `test_rhplan.py` | [[rhplan]]: hazard integration and visited cells in [[planner.batch]], the edge geofence, the land margin (numpy, torch, and the window model), [[planner.batch_torch]] against numpy (CPU exact, MPS if present), forecasters, window-model invariants, the reachable-only model against the full one, the naive sailor (timed tacks, around an island), the Jaulin & Le Bars law against the paper, isochrone routes and both published controllers around an island upwind, the solver against an independent dense reference on a hand-built line, LP vs Lagrangian, abort, shield, almost-sure region, controllers and level a, the viewer on a receding-horizon mission, `sailor-rhplan plan` |
+| `test_planner.py` | engine extensions (beam seas, base, harbour), [[planner.batch]] against `Simulation`, [[planner.weather]], [[planner.scenario]], the automaton and [[planner.solve]] on hand-built models (incl. an independent dense reference and, if installed, pymdptoolbox), end to end on a small `synthetic_season`, the controllers, `sailor-plan` |
 
 ## Writing new tests
 
 - Use `fake_api` and `build_kwargs` for anything that calls `build_map`. Keep grids small (about 10–12 cells, 1–2 days) so the suite stays fast.
 - Assert `fake_api.calls == 0` when testing errors that must happen before fetching.
 - Pick test sites whose geography is known to be stable in GLOBE (see `test_landmask.py`).
+- Planner tests use `synthetic_season` ([[engine.environment#synthetic_season]]) or hand-built `TransitionModel`s (`line_model` in `test_planner.py`); keep maps at about 8 cells and a few samples.
 - Engine tests don't need `build_map`: use `synthetic_map` ([[engine.environment#synthetic_map]]) and overwrite fields for uniform conditions (the `calm` helper in `test_engine.py`).

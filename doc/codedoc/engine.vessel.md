@@ -15,7 +15,7 @@ The vessel base class, its single output type, and the interchangeable control s
 |---|---|---|
 | pointing angle (closest to the wind) | `polar_speed` | `pointing_angle_deg` |
 | speed by angle to wind, waves and current | `polar_speed`, `wave_factor`, `target_speed` | `polar_twa_deg`, `polar_ratio`, `max_speed_mps`, `wave_drag_per_m`, `swell_drag_per_m`, `min_wave_factor` |
-| damage probability | `damage_probability`, `apply_damage`, `damage_factor` | `damage_*` attributes |
+| damage probability | `hazard_rate`, `damage_probability`, `apply_damage`, `damage_factor` | `damage_*` attributes |
 | controls: rudder or pointing direction | `controls`, `get_control`, `_set_control_raw`, `turn` | the control mixin |
 | manual control area in the viewer | `buttons` | the control specs, plus extras in the concrete vessel |
 
@@ -46,7 +46,8 @@ Abstract base. `Vessel(heading_deg=0.0)` starts at speed 0 and damage 0.
 | `wave_factor(sample, heading_deg)` | speed multiplier `1 − Σ drag·H·(0.5 + 0.5·head)`, where `head` is 1 in head seas and 0 in following seas, floored at `min_wave_factor`. NaN heights count as calm |
 | `target_speed(sample, heading_deg)` | `polar_speed × wave_factor × damage_factor`, or 0 when disabled |
 | `true_wind_angle(sample, heading=None)` | signed TWA: + wind on starboard, − on port |
-| `damage_probability(sample, dt_s)` | `1 − exp(−λ·dt/3600)`, with hazard per hour `λ = damage_base_per_h + damage_gust_coeff·(gusts − damage_gust_limit_mps)₊² + damage_wave_coeff·(Hs − damage_wave_limit_m)₊²` |
+| `hazard_rate(sample, heading_deg=None)` | damage events per hour `λ = damage_base_per_h + damage_gust_coeff·(gusts − damage_gust_limit_mps)₊² + damage_wave_coeff·(1 + damage_beam_coeff·sin²ψ)·(Hs − damage_wave_limit_m)₊²`, ψ = angle between the heading (default: the current one) and the direction the waves come from. `damage_beam_coeff` (β) defaults to 0 |
+| `damage_probability(sample, dt_s, heading_deg=None)` | `1 − exp(−λ·dt/3600)` |
 | `apply_damage()` | adds `damage_per_event`, capped at 1 |
 | `damage_factor()` | `1 − damage_speed_loss·damage` |
 | `disabled` | `damage >= 1`: the vessel is lost |

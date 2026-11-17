@@ -1,4 +1,4 @@
-"""Command line: ``sailor-map build | preview | animate``."""
+"""Command line: ``sailor-map build | forecasts | preview | animate``."""
 
 from __future__ import annotations
 
@@ -40,6 +40,15 @@ def _parser() -> argparse.ArgumentParser:
                    help="open-meteo: point API with a call quota (default); copernicus: "
                         "bulk boxes from ERA5 + Copernicus Marine (free accounts needed)")
 
+    f = sub.add_parser("forecasts", help="fetch the archived wind forecasts for a map "
+                       "(Open-Meteo Previous Runs, lead days 0..N) into <map>_forecasts.nc")
+    f.add_argument("map", type=Path)
+    f.add_argument("--max-lead-day", type=int, default=3,
+                   help="lead days 0..N (API previous_day1..N+1; default 3)")
+    f.add_argument("--out", type=Path, help="output .nc (default <map>_forecasts.nc)")
+    f.add_argument("--cache", type=Path, help="HTTP cache file (default <map dir>/../cache/open_meteo.sqlite)")
+    f.add_argument("--dry-run", action="store_true", help="print the fetch plan only")
+
     v = sub.add_parser("preview", help="render one time step to PNG")
     v.add_argument("map", type=Path)
     g = v.add_mutually_exclusive_group()
@@ -64,6 +73,10 @@ def main(argv: list[str] | None = None) -> int:
                       cache_path=args.cache, land_threshold=args.land_threshold,
                       batch_size=args.batch_size, dry_run=args.dry_run,
                       provider=args.provider)
+        elif args.cmd == "forecasts":
+            from .forecasts import build_forecasts
+            build_forecasts(args.map, max_lead_day=args.max_lead_day, out=args.out,
+                            cache_path=args.cache, dry_run=args.dry_run)
         elif args.cmd == "preview":
             from .preview import plot_step
             ds = load_map(args.map)

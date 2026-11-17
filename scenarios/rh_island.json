@@ -1,0 +1,18 @@
+{
+  "comment": "Island area around the Virgin Islands (18.4 N, 64.57 W): small islands and narrow channels. Build a 2025 map centred at 18.4, -64.57 with small cells (e.g. 2 km, 50 x 50) so the channels are resolved. The end-of-window value measures distances over water, around the islands.",
+  "name": "island (Virgin Islands)",
+  "base_xy_km": [-30.0, -5.0],
+  "checkpoints": [
+    {"x_km": -10.0, "y_km": 20.0},
+    {"x_km": 25.0, "y_km": 15.0},
+    {"x_km": 30.0, "y_km": -25.0},
+    {"x_km": -15.0, "y_km": -30.0}
+  ],
+  "window_days": 3,
+  "max_days": 10,
+  "delta": 0.05,
+  "synth_delta": 0.03,
+  "forecast": {"kind": "synthetic", "seed": 0},
+  "test": ["2025-08-01", "2025-11-30"],
+  "start_every_h": 72
+}

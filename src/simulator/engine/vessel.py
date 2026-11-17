@@ -98,12 +98,16 @@ class Vessel(ABC):
     max_turn_rate_dps: ClassVar[float] = 3.0
 
     # --- damage ---------------------------------------------------------------
-    #: hazard per hour: base + gust_coeff*(gust excess)^2 + wave_coeff*(wave excess)^2
+    #: hazard per hour: base + gust_coeff*(gust excess)^2
+    #:                  + wave_coeff*(1 + beam_coeff*sin^2 psi)*(wave excess)^2,
+    #: psi = angle between the heading and the direction the waves come from
     damage_base_per_h: ClassVar[float] = 1e-4
     damage_gust_limit_mps: ClassVar[float] = 20.0
     damage_gust_coeff: ClassVar[float] = 0.01
     damage_wave_limit_m: ClassVar[float] = 4.0
     damage_wave_coeff: ClassVar[float] = 0.05
+    #: beta: extra wave hazard in beam seas (0 = heading has no effect)
+    damage_beam_coeff: ClassVar[float] = 0.0
     #: damage added per damage event; the vessel is lost at 1.0
     damage_per_event: ClassVar[float] = 0.25
     #: share of the speed lost at damage 1.0 (linear in between)
@@ -220,14 +224,22 @@ class Vessel(ABC):
         return (self.polar_speed(twa, sample.wind_speed)
                 * self.wave_factor(sample, heading_deg) * self.damage_factor())
 
-    def damage_probability(self, sample: EnvSample, dt_s: float) -> float:
-        """Probability of one damage event during the next ``dt_s`` seconds."""
+    def hazard_rate(self, sample: EnvSample, heading_deg: float | None = None) -> float:
+        """Damage events per hour at these conditions and this heading."""
+        h = self.heading_deg if heading_deg is None else heading_deg
         gust_excess = max(0.0, sample.wind_gusts - self.damage_gust_limit_mps)
         wave = sample.wave_height if np.isfinite(sample.wave_height) else 0.0
         wave_excess = max(0.0, wave - self.damage_wave_limit_m)
-        rate_h = (self.damage_base_per_h + self.damage_gust_coeff * gust_excess ** 2
-                  + self.damage_wave_coeff * wave_excess ** 2)
-        return float(1.0 - np.exp(-rate_h * dt_s / 3600.0))
+        beam = 0.0
+        if self.damage_beam_coeff and wave_excess > 0:
+            beam = self.damage_beam_coeff * np.sin(np.radians(sample.wave_from_deg - h)) ** 2
+        return float(self.damage_base_per_h + self.damage_gust_coeff * gust_excess ** 2
+                     + self.damage_wave_coeff * (1.0 + beam) * wave_excess ** 2)
+
+    def damage_probability(self, sample: EnvSample, dt_s: float,
+                           heading_deg: float | None = None) -> float:
+        """Probability of one damage event during the next ``dt_s`` seconds."""
+        return float(1.0 - np.exp(-self.hazard_rate(sample, heading_deg) * dt_s / 3600.0))
 
     def apply_damage(self) -> None:
         self.damage = min(1.0, self.damage + self.damage_per_event)

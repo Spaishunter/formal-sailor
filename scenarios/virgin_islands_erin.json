@@ -1,0 +1,19 @@
+{
+  "comment": "The original planner (sailor-plan) on the Virgin Islands loop of rh_virgin_islands_erin.json, for a side-by-side comparison on the Hurricane Erin map (10-23 Aug 2025). The map has only these 14 days, so the weather chain is trained on the test period itself (in-sample, in favour of this planner). Windows are wide open, so the missions are comparable to the receding-horizon planner's (no time windows).",
+  "base_xy_km": [-32.5, -17.5],
+  "checkpoints": [
+    {"x_km": -12.5, "y_km": 22.5, "open_h": 0, "close_h": 192},
+    {"x_km": 47.5, "y_km": 37.5, "open_h": 0, "close_h": 192},
+    {"x_km": 52.5, "y_km": -7.5, "open_h": 0, "close_h": 192},
+    {"x_km": -12.5, "y_km": -52.5, "open_h": 0, "close_h": 192}
+  ],
+  "checkpoint_pass_km": 1.0,
+  "step_hours": 3,
+  "horizon_days": 8,
+  "n_headings": 8,
+  "p": 0.95,
+  "train": ["2025-08-10", "2025-08-23"],
+  "test": ["2025-08-10", "2025-08-13"],
+  "vessel": "saildrone",
+  "dt_s": 60.0
+}

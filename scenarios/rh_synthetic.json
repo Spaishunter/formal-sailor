@@ -1,0 +1,25 @@
+{
+  "comment": "Receding-horizon planner (proposal2.tex) on the synthetic season (sailor-plan synth-season data/maps/synthetic_season.nc): coast in the west, Gulf-Stream-like jet in the east. Five checkpoints in order, no time windows; loss bound delta per window, synthesised with a margin.",
+  "name": "synthetic season",
+  "base_xy_km": [-32.5, 2.5],
+  "checkpoints": [
+    {"x_km": -10.0, "y_km": 30.0},
+    {"x_km": 20.0, "y_km": 20.0},
+    {"x_km": 32.5, "y_km": -5.0},
+    {"x_km": 15.0, "y_km": -35.0},
+    {"x_km": -15.0, "y_km": -25.0}
+  ],
+  "checkpoint_pass_km": 1.0,
+  "step_hours": 3,
+  "window_days": 3,
+  "replan_hours": 24,
+  "max_days": 10,
+  "n_headings": 8,
+  "samples_side": 3,
+  "delta": 0.05,
+  "synth_delta": 0.03,
+  "budget": "per_window",
+  "forecast": {"kind": "synthetic", "seed": 0},
+  "test": ["2025-10-01", "2025-11-30"],
+  "start_every_h": 48
+}

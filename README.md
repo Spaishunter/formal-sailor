@@ -11,11 +11,12 @@ a simplified MDP and test a provably safe policy against it.
 
 | Component | Status | Docs |
 |---|---|---|
-| Map builder: grid, land mask, wind, weather, waves, currents from Open-Meteo | done | [mapbuilder](doc/codedoc/mapbuilder.md) |
-| Forecast layer: archived forecasts at several lead times | planned | [roadmap](doc/codedoc/roadmap.md) |
+| Map builder: grid, land mask, wind, weather, waves, currents from Open-Meteo or Copernicus (ERA5 + Copernicus Marine) | done | [mapbuilder](doc/codedoc/mapbuilder.md) |
+| Forecast layer: archived GFS wind forecasts at lead days 0–3 (`sailor-map forecasts`); waves and currents planned | first version | [mapbuilder.forecasts](doc/codedoc/mapbuilder.forecasts.md) |
 | Storm cells: thresholds on wind, gusts, waves | planned | [roadmap](doc/codedoc/roadmap.md) |
 | Simulator engine and viewer: vessels, damage, manual control | first version | [engine](doc/codedoc/engine.md) |
-| Checkpoints, MDP, safe policy | planned | [roadmap](doc/codedoc/roadmap.md) |
+| Planner: MDP abstraction, synthesis with a 95% return guarantee, runtime monitor, evaluation (original proposal) | first version | [planner](doc/codedoc/planner.md) |
+| Receding-horizon planner: daily forecast MDP, loss bound δ, abort, GPU rollouts (updated proposal) | first version | [rhplan](doc/codedoc/rhplan.md) |
 
 ## Repository layout
 
@@ -24,14 +25,21 @@ src/simulator/          Python package (import name `simulator`)
   mapbuilder/           component 1: builds map datasets
   engine/               simulator engine: environment, vessels, simulation loop
   viewer/               interactive viewer and `sailor-sim` command
+  planner/              MDP abstraction, synthesis, evaluation, `sailor-plan` command
+  rhplan/               receding-horizon planner of the updated proposal, `sailor-rhplan` command
 tests/                  pytest suite (network always mocked)
 doc/codedoc/            code documentation (Markdown, Obsidian vault)
 doc/reports/            course reports
-scripts/                helper scripts
+scenarios/              mission scenarios for the planner (JSON)
+results/                planner results (reports and figures)
+scripts/                run_demo.sh, build_florida_2025.sh
 data/                   gitignored: built maps (data/maps/) and the HTTP cache (data/cache/)
-pyproject.toml          dependencies, `sailor-map` and `sailor-sim` commands, pytest config
+pyproject.toml          dependencies, `sailor-map`, `sailor-sim`, `sailor-plan`, `sailor-rhplan` commands, pytest config
 CLAUDE.md               guidance for Claude Code in this repo
 ```
+
+**New here?** The [user guide](doc/user-guide.md) walks from installation to a map, a
+mission, a computed policy and watching it sail, step by step.
 
 ## Setup
 
@@ -106,15 +114,37 @@ sailor-sim view data/maps/<map>.nc            # Saildrone with a heading autopil
 sailor-sim view data/maps/<map>.nc --vessel saildrone-rudder --x -20 --y 10
 sailor-sim view --synthetic                   # made-up map, no build needed
 sailor-sim run data/maps/<map>.nc --heading 135 --hours 24   # headless
+sailor-sim view data/maps/synthetic_season.nc --policy results/synthetic --start 2025-10-03   # the MDP policy sails
 ```
 
-The viewer has switches for the background field (wind, waves, current, none)
-and for each overlay (track, no-go cone, cell grid, damage risk, ...), and a
-control area with the buttons and sliders the vessel defines (for the Saildrone:
-heading −/+5°, tack, N/E/S/W). Keys: left/right steer, `t` tacks, space pauses,
-`+`/`-` change the simulation speed, `m` cycles the background, `z` zooms.
-Vessels, controls and the engine are described in
-[engine](doc/codedoc/engine.md) and the viewer in [viewer.app](doc/codedoc/viewer.app.md).
+The viewer has switches for the background field (wind, waves, current, damage
+risk, none) and for each overlay (track, no-go cone, cell grid, damage risk, ...),
+and a control area with the buttons and sliders the vessel defines (for the
+Saildrone: heading −/+5°, tack, N/E/S/W). Keys: left/right steer, `t` tacks, space
+pauses, `+`/`-` change the simulation speed, `m` cycles the background, `c` jumps
+to the current and back, `h` shows the damage risk (and, with a policy, the return
+risk), `r` restarts the run, `z` zooms. With `--policy` the synthesised policy of a
+`sailor-plan run` or `sailor-rhplan run` folder sails a full mission instead: base,
+checkpoints, the runtime monitor and the policy's actions are shown live. Vessels,
+controls and the engine are described in [engine](doc/codedoc/engine.md) and the
+viewer in [viewer.app](doc/codedoc/viewer.app.md).
+
+## Quick start: plan a mission
+
+```bash
+# synthetic season, no network (about 30 min per run on 6 cores)
+sailor-plan synth-season data/maps/synthetic_season.nc
+sailor-plan run data/maps/synthetic_season.nc --scenario scenarios/synthetic.json --out results/synthetic --workers 6
+
+# the proposal's area off Florida: build 2025 month by month (one month per day of API quota)
+scripts/build_florida_2025.sh
+sailor-plan run data/maps/florida_2025.nc --scenario scenarios/florida.json --out results/florida --workers 6
+```
+
+`run` estimates the MDP from the map, synthesises the mission policy under the
+return constraint, evaluates it against two baselines and writes
+`report.md`, figures and `summary.json` into the output folder. See
+[planner](doc/codedoc/planner.md).
 
 ## Documentation
 

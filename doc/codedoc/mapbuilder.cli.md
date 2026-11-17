@@ -32,6 +32,10 @@ The `sailor-map` console command, declared in `pyproject.toml` as `simulator.map
 | `--batch-size` | 100 | locations per request |
 | `--dry-run` | off | print the plan only |
 
+### sailor-map forecasts MAP
+
+Fetches the archived wind forecasts for an existing map into `<map>_forecasts.nc` ([[mapbuilder.forecasts]]). `--max-lead-day N` (default 3: lead days 0..3, API `_previous_day1..4`), `--out`, `--cache` (default: the map builder's cache next to the map's folder), `--dry-run`.
+
 ### sailor-map preview MAP
 
 `--time ISO` or `--index i` (mutually exclusive). `--out` defaults to `<map>_preview.png` next to the map.
@@ -47,6 +51,10 @@ sailor-map build --start 2025-03-01 --end 2025-03-14 --lat 26.5 --lon -91.0 --ce
 sailor-map build --start 2025-03-01 --end 2025-03-14 --lat 18.40 --lon -64.57 --cell-km 20 --size 100 --provider copernicus
 sailor-map preview data/maps/<map>.nc --time 2025-03-04T12:00
 sailor-map animate data/maps/<map>.nc --every 3
+```
+
+```bash
+sailor-map forecasts data/maps/map_+18.40_-64.57_5km_N40_20250810-20250823_1h.nc --dry-run
 ```
 
 ## Tests

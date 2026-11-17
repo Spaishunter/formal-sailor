@@ -1,0 +1,20 @@
+{
+  "comment": "Coastal area off Florida's Atlantic coast (29.0 N, 80.25 W): mainland in the west, Gulf Stream in the east. Map: scripts/build_florida_2025.sh (30 x 30 cells of 5 km, 2025) -> data/maps/florida_2025.nc. Base near Ponce Inlet; positions are km from the map centre and are moved to the nearest water cell if needed.",
+  "name": "coastal (Florida Atlantic)",
+  "base_xy_km": [-62.5, 7.5],
+  "checkpoints": [
+    {"x_km": -30.0, "y_km": 45.0},
+    {"x_km": 25.0, "y_km": 45.0},
+    {"x_km": 45.0, "y_km": 0.0},
+    {"x_km": 20.0, "y_km": -45.0},
+    {"x_km": -30.0, "y_km": -35.0}
+  ],
+  "window_days": 3,
+  "max_days": 14,
+  "n_headings": 8,
+  "delta": 0.05,
+  "synth_delta": 0.03,
+  "forecast": {"kind": "synthetic", "seed": 0},
+  "test": ["2025-08-01", "2025-11-30"],
+  "start_every_h": 72
+}
