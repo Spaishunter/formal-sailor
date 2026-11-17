@@ -70,9 +70,12 @@ class Source:
     marine: bool  # undefined over land
     extra_params: dict = field(default_factory=dict)
     notes: str = ""
+    #: newest allowed end date is today minus this many days (archive delay)
+    lag_days: int = 1
 
     def coverage_text(self) -> str:
-        return f"{self.available_from.isoformat()} to yesterday (UTC)"
+        last = "yesterday" if self.lag_days == 1 else f"{self.lag_days} days before today"
+        return f"{self.available_from.isoformat()} to {last} (UTC)"
 
 
 # --- native lattices ------------------------------------------------------
@@ -192,8 +195,8 @@ CURRENTS = Source(
 SOURCES: tuple[Source, ...] = (WEATHER, WAVES, CURRENTS)
 
 
-def variable(name: str) -> tuple[Source, Variable]:
-    for s in SOURCES:
+def variable(name: str, sources: tuple[Source, ...] = SOURCES) -> tuple[Source, Variable]:
+    for s in sources:
         for v in s.variables:
             if v.name == name:
                 return s, v

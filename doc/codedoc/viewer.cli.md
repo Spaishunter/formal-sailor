@@ -15,7 +15,8 @@ The `sailor-sim` command (entry point `simulator.viewer.cli:main`, declared in `
 
 ```bash
 sailor-sim view data/maps/<map>.nc [--vessel saildrone|saildrone-rudder] [--x KM --y KM]
-                [--heading DEG] [--start ISO] [--dt S] [--seed N] [--field wind|waves|current]
+                [--heading DEG] [--start ISO] [--dt S] [--seed N]
+                [--field wind|waves|current|none] [--show OVERLAY]... [--hide OVERLAY]...
                 [--snapshot out.png --steps N]
 sailor-sim view --synthetic            # no map file needed
 sailor-sim run  <map>.nc|--synthetic [--heading DEG] [--hours H] ...
@@ -30,6 +31,8 @@ sailor-sim run  <map>.nc|--synthetic [--heading DEG] [--hours H] ...
 | `--start` | start time (UTC ISO), default the first time step |
 | `--dt` | time step in seconds (default 60) |
 | `--seed` | damage random seed |
+| `view --field` | initial background field |
+| `view --show NAME`, `--hide NAME` | switch an overlay on/off at start, repeatable; names as in [[viewer.app#Layout]], e.g. `--show "damage risk" --hide track`. Unknown names return 2 |
 | `view --snapshot PATH --steps N` | run N steps headless and save a PNG instead of opening a window |
 | `run --hours H` | headless run holding the initial controls; prints events and the final state |
 

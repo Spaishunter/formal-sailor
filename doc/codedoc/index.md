@@ -34,16 +34,17 @@ Each module of `src/simulator/mapbuilder/` has a note named after its import pat
 - [[mapbuilder.build]]: `build_map` / `load_map`, the pipeline that ties it all together
 - [[mapbuilder.preview]]: PNG preview and GIF/MP4 animation
 - [[mapbuilder.cli]]: the `sailor-map` command
+- [[mapbuilder.copernicus]]: bulk provider, ERA5 (CDS) and Copernicus Marine box downloads for large maps
 
 ## Engine and viewer modules
 
 `src/simulator/engine/` and `src/simulator/viewer/`, overview in [[engine]]:
 
 - [[engine.environment]]: sample a map at any (t, x, y); `synthetic_map` for tests and demos
-- [[engine.vessel]]: `Vessel` base class, `VesselOutput`, `ControlSpec`, heading and rudder control schemes
-- [[engine.saildrone]]: the Saildrone demo vessels
+- [[engine.vessel]]: `Vessel` base class, `VesselOutput`, `ControlSpec`, `ControlButton`, heading and rudder control schemes
+- [[engine.saildrone]]: the Saildrone demo vessels and their control-area buttons
 - [[engine.simulation]]: the time-stepping loop, damage rolls, stop conditions
-- [[viewer.app]]: interactive viewer with keyboard control
+- [[viewer.app]]: interactive viewer: overlay switches, the vessel's button/slider control area, keys
 - [[viewer.cli]]: the `sailor-sim` command
 
 ## Reference

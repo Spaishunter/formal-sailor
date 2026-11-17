@@ -41,7 +41,11 @@ def main(argv: list[str] | None = None) -> int:
 
     v = sub.add_parser("view", help="interactive viewer with manual control")
     _add_common(v)
-    v.add_argument("--field", choices=("wind", "waves", "current"), default="wind")
+    v.add_argument("--field", choices=("wind", "waves", "current", "none"), default="wind")
+    v.add_argument("--show", action="append", default=[], metavar="OVERLAY",
+                   help="switch an overlay on at start (repeatable), e.g. 'damage risk'")
+    v.add_argument("--hide", action="append", default=[], metavar="OVERLAY",
+                   help="switch an overlay off at start (repeatable), e.g. track")
     v.add_argument("--snapshot", type=Path,
                    help="save one PNG after --steps steps instead of opening a window")
     v.add_argument("--steps", type=int, default=0, help="steps to run before --snapshot")
@@ -69,10 +73,16 @@ def main(argv: list[str] | None = None) -> int:
     if args.snapshot:
         import matplotlib
         matplotlib.use("Agg")
-    from .app import Viewer
+    from .app import OVERLAYS, Viewer
 
+    overlays = {**{n: True for n in args.show}, **{n: False for n in args.hide}}
+    unknown = set(overlays) - set(OVERLAYS)
+    if unknown:
+        print(f"error: unknown overlay(s) {sorted(unknown)}; known: {list(OVERLAYS)}",
+              file=sys.stderr)
+        return 2
     sim.run(args.steps)
-    viewer = Viewer(sim, field=args.field)
+    viewer = Viewer(sim, field=args.field, overlays=overlays)
     if args.snapshot:
         args.snapshot.parent.mkdir(parents=True, exist_ok=True)
         viewer.fig.savefig(args.snapshot, dpi=110)

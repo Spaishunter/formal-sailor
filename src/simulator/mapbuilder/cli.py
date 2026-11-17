@@ -8,6 +8,7 @@ from pathlib import Path
 
 from . import fetch as F
 from .build import DEFAULT_DATA_DIR, CoverageError, build_map, load_map
+from .copernicus import CopernicusError
 from .landmask import DEFAULT_LAND_THRESHOLD
 
 
@@ -26,12 +27,18 @@ def _parser() -> argparse.ArgumentParser:
     b.add_argument("--out", type=Path, help="output .nc path (default data/maps/<auto>.nc)")
     b.add_argument("--data-dir", type=Path, default=DEFAULT_DATA_DIR,
                    help="directory for maps/ and cache/ (default ./data)")
-    b.add_argument("--cache", type=Path, help="HTTP cache file (default <data-dir>/cache/open_meteo.sqlite)")
+    b.add_argument("--cache", type=Path,
+                   help="cache: HTTP cache file for open-meteo (default "
+                        "<data-dir>/cache/open_meteo.sqlite), download folder for copernicus "
+                        "(default <data-dir>/cache/copernicus)")
     b.add_argument("--land-threshold", type=float, default=DEFAULT_LAND_THRESHOLD,
                    help="cell is land if its land fraction exceeds this (default 0.5)")
     b.add_argument("--batch-size", type=int, default=F.DEFAULT_BATCH_SIZE,
                    help="locations per API request (default 100)")
     b.add_argument("--dry-run", action="store_true", help="print the fetch plan only")
+    b.add_argument("--provider", choices=("open-meteo", "copernicus"), default="open-meteo",
+                   help="open-meteo: point API with a call quota (default); copernicus: "
+                        "bulk boxes from ERA5 + Copernicus Marine (free accounts needed)")
 
     v = sub.add_parser("preview", help="render one time step to PNG")
     v.add_argument("map", type=Path)
@@ -55,7 +62,8 @@ def main(argv: list[str] | None = None) -> int:
             build_map(args.start, args.end, args.lat, args.lon, args.cell_km, args.size,
                       args.step_hours, out=args.out, data_dir=args.data_dir,
                       cache_path=args.cache, land_threshold=args.land_threshold,
-                      batch_size=args.batch_size, dry_run=args.dry_run)
+                      batch_size=args.batch_size, dry_run=args.dry_run,
+                      provider=args.provider)
         elif args.cmd == "preview":
             from .preview import plot_step
             ds = load_map(args.map)
@@ -66,7 +74,8 @@ def main(argv: list[str] | None = None) -> int:
             ds = load_map(args.map)
             out = args.out or args.map.with_suffix(".gif")
             print(f"Saved {animate(ds, out, every=args.every, fps=args.fps)}")
-    except (CoverageError, F.BudgetExceeded, F.OpenMeteoError, ValueError, IndexError) as e:
+    except (CoverageError, F.BudgetExceeded, F.OpenMeteoError, CopernicusError, ValueError,
+            IndexError) as e:
         print(f"error: {e}", file=sys.stderr)
         return 2
     return 0

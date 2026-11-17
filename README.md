@@ -81,6 +81,24 @@ ds.wind_speed.isel(time=0)      # xarray DataArray [y, x]
 Every field in the output file is described in
 [dataset-format](doc/codedoc/dataset-format.md).
 
+### Large maps: Copernicus bulk download
+
+Open-Meteo charges per location, so maps of thousands of km exceed its free
+quota. `--provider copernicus` instead downloads whole boxes: ERA5 for weather
+(0.25°) and Copernicus Marine for waves and currents (the same models
+Open-Meteo serves). It needs the optional packages and two free accounts:
+
+```bash
+uv pip install -e ".[copernicus]"
+copernicusmarine login                      # Copernicus Marine account
+# CDS account: accept the ERA5 licence, then put url + key into ~/.cdsapirc
+sailor-map build --start 2025-03-01 --end 2025-03-14 --lat 18.40 --lon -64.57 \
+    --cell-km 20 --size 100 --provider copernicus     # 2000 x 2000 km, 3 downloads
+```
+
+Copernicus maps have no `weather_code` and carry the Copernicus attribution.
+Details: [mapbuilder.copernicus](doc/codedoc/mapbuilder.copernicus.md).
+
 ## Quick start: sail a drone
 
 ```bash
@@ -90,10 +108,13 @@ sailor-sim view --synthetic                   # made-up map, no build needed
 sailor-sim run data/maps/<map>.nc --heading 135 --hours 24   # headless
 ```
 
-In the viewer, left/right steer (target heading or rudder), space pauses, `+`/`-`
-change the simulation speed, `m` cycles wind/waves/current, and `z` zooms on the
-vessel. Vessels, controls and the engine are described in
-[engine](doc/codedoc/engine.md).
+The viewer has switches for the background field (wind, waves, current, none)
+and for each overlay (track, no-go cone, cell grid, damage risk, ...), and a
+control area with the buttons and sliders the vessel defines (for the Saildrone:
+heading −/+5°, tack, N/E/S/W). Keys: left/right steer, `t` tacks, space pauses,
+`+`/`-` change the simulation speed, `m` cycles the background, `z` zooms.
+Vessels, controls and the engine are described in
+[engine](doc/codedoc/engine.md) and the viewer in [viewer.app](doc/codedoc/viewer.app.md).
 
 ## Documentation
 

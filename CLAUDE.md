@@ -35,6 +35,7 @@ uv pip install --python .venv -e ".[dev]"   # or pip install -e ".[dev]" inside 
 .venv/bin/pytest                            # all tests; the network is always mocked
 .venv/bin/pytest tests/test_build.py::test_second_build_makes_zero_network_calls   # one test
 sailor-map build --start 2025-03-01 --end 2025-03-14 --lat 26.5 --lon -91.0 --cell-km 5 --size 30 [--dry-run]
+sailor-map build ... --provider copernicus   # bulk ERA5 + Copernicus Marine; needs ".[copernicus]" and credentials
 sailor-map preview data/maps/<map>.nc --index 0
 sailor-map animate data/maps/<map>.nc --every 3
 sailor-sim view data/maps/<map>.nc [--vessel saildrone-rudder]   # interactive; --synthetic needs no map
@@ -55,5 +56,6 @@ These are summarised from the docs. The details and the reasons are in the linke
 - Never fill data silently. Fills go through `fill_nearest` and are recorded in `*_filled` and `fill_report`. → `mapbuilder.interp.md`
 - New data sources are entries in `SOURCES` (`sources.py`). The pipeline loops over them. → `mapbuilder.sources.md`
 - Tests must not hit the network. Use the `fake_api` and `build_kwargs` fixtures, and pass `today=TODAY`. → `testing.md`
-- Open-Meteo data is CC BY 4.0, and the attribution must stay in datasets and figures.
+- Open-Meteo data is CC BY 4.0, and the attribution must stay in datasets and figures. Copernicus maps (`--provider copernicus`) carry the C3S/Copernicus Marine credit instead; keep it too.
+- Large maps go through `--provider copernicus` (ERA5 + Copernicus Marine box downloads, no per-point quota). Its dataset IDs and variable names were checked against the live catalogues; don't change them from memory. → `mapbuilder.copernicus.md`
 - A vessel's only output is `VesselOutput(heading, speed through water)`; the engine adds the current. New vessels = control mixin + class attributes, registered in `VESSELS`. → `engine.md`

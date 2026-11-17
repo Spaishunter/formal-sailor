@@ -21,6 +21,17 @@ The demo vessels, loosely modelled on a Saildrone Explorer (7 m uncrewed sailboa
 
 Both concrete classes share the hull, so they sail identically; only the steering differs. See [[engine.vessel#Control schemes]].
 
+### Control area buttons
+
+Each class adds buttons to the defaults from its control spec ([[engine.vessel#ControlButton]]):
+
+| Class | Default buttons | Added |
+|---|---|---|
+| `Saildrone` | heading −5 [left], heading +5 [right] | `tack` [t]: target = `2·wind_from − heading`, the same angle to the wind on the other side; `N`, `E`, `S`, `W`: compass presets |
+| `SaildroneRudder` | rudder −5 [left], rudder +5 [right], rudder 0 [down] | `hard port` (−30°), `hard stbd` (+30°) |
+
+They are the example of a vessel defining its own manual control area.
+
 ## Parameters
 
 | Parameter | Value |
@@ -39,7 +50,7 @@ In 7 m/s of wind this gives about 2.2 m/s (4.3 kn) on a beam reach and nothing c
 
 ## Tests
 
-Used throughout `tests/test_engine.py` and `tests/test_viewer.py`. See [[testing]].
+Used throughout `tests/test_engine.py` and `tests/test_viewer.py`; `test_saildrone_buttons_presets_and_tack` checks the presets and the tack geometry. See [[testing]].
 
 ## Related
 

@@ -17,6 +17,7 @@ The vessel base class, its single output type, and the interchangeable control s
 | speed by angle to wind, waves and current | `polar_speed`, `wave_factor`, `target_speed` | `polar_twa_deg`, `polar_ratio`, `max_speed_mps`, `wave_drag_per_m`, `swell_drag_per_m`, `min_wave_factor` |
 | damage probability | `damage_probability`, `apply_damage`, `damage_factor` | `damage_*` attributes |
 | controls: rudder or pointing direction | `controls`, `get_control`, `_set_control_raw`, `turn` | the control mixin |
+| manual control area in the viewer | `buttons` | the control specs, plus extras in the concrete vessel |
 
 The current acts on every vessel the same way and is added by [[engine.simulation]], not here.
 
@@ -29,6 +30,10 @@ Frozen dataclass `VesselOutput(heading_deg, speed_mps)`: compass heading (where 
 ### ControlSpec
 
 Frozen dataclass describing one control: `name, label, units, minimum, maximum, step, decrease_key, increase_key, wrap=False, reset_key=None, reset_value=0.0`. `wrap=True` makes the value wrap around (compass headings); otherwise it is clipped. [[viewer.app]] turns the keys into bindings.
+
+### ControlButton
+
+Frozen dataclass `ControlButton(label, action, key=None)`: one button of the viewer's manual control area. `action(vessel, sample)` changes the controls; it receives the `EnvSample` at the vessel, so a button can depend on the wind (e.g. tack). `key` is an optional keyboard shortcut. The viewer lays the buttons out in order ([[viewer.app#Layout]]).
 
 ### Vessel
 
@@ -47,6 +52,8 @@ Abstract base. `Vessel(heading_deg=0.0)` starts at speed 0 and damage 0.
 | `disabled` | `damage >= 1`: the vessel is lost |
 | `controls`, `control_spec(name)`, `get_control`, `set_control`, `nudge_control(name, steps)` | control access; `set_control` wraps or clips per the spec; unknown names raise `KeyError` |
 | `commanded_heading_deg` | the heading the controls steer to, or None (rudder) |
+| `buttons` | tuple of `ControlButton`. Default: `"<name> -<step>"` and `"<name> +<step>"` per control (bound to the spec's decrease/increase keys), plus `"<name> <reset_value>"` when the spec has a reset key. Override with `super().buttons + (...)` to add vessel-specific buttons |
+| `press(label, sample)` | run the button with that label; unknown labels raise `KeyError` |
 
 ### Control schemes
 
@@ -65,7 +72,7 @@ Abstract base. `Vessel(heading_deg=0.0)` starts at speed 0 and damage 0.
 
 ## Tests
 
-`tests/test_engine.py`: no-go zero, symmetry and cap of the polar; head seas slower than following seas; damage probability grows with gusts; heading control turn rate and shortest way across north; wrap/clip/reset of controls; rudder turns; the base class can't be instantiated; a custom vessel with a different pointing angle swaps in. See [[testing]].
+`tests/test_engine.py`: no-go zero, symmetry and cap of the polar; head seas slower than following seas; damage probability grows with gusts; heading control turn rate and shortest way across north; wrap/clip/reset of controls; default buttons follow the control specs and `press` runs them; rudder turns; the base class can't be instantiated; a custom vessel with a different pointing angle swaps in. See [[testing]].
 
 ## Related
 

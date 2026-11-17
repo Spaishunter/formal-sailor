@@ -1,7 +1,12 @@
 """Interactive matplotlib viewer with manual control of the vessel.
 
-Key bindings for the vessel come from its ``ControlSpec`` list, so any vessel
-(heading autopilot, rudder, ...) works without changes here. Global keys:
+Right-hand panels:
+- **background**: radio buttons choosing the map field (wind, waves, current, none);
+- **overlays**: check boxes switching each overlay on or off;
+- **vessel controls**: the buttons the vessel defines (``Vessel.buttons``), a
+  slider per control (``Vessel.controls``), and simulation buttons.
+
+Every vessel button with a ``key`` also works from the keyboard. Global keys:
 
     space   pause / resume          + / -   faster / slower
     m       cycle background field  z       zoom on the vessel / whole map
@@ -9,19 +14,35 @@ Key bindings for the vessel come from its ``ControlSpec`` list, so any vessel
 
 from __future__ import annotations
 
+import textwrap
+
 import numpy as np
 import matplotlib.pyplot as plt
+from matplotlib.collections import LineCollection
 from matplotlib.colors import ListedColormap
 from matplotlib.lines import Line2D
 from matplotlib.patches import Polygon, Wedge
+from matplotlib.widgets import Button, CheckButtons, RadioButtons, Slider
 
 from ..engine.simulation import Simulation
-from ..engine.vessel import wrap180
 
 SPEEDS = (1, 2, 5, 10, 20, 60)          # simulation steps per frame
-FIELDS = ("wind", "waves", "current")
+FIELDS = ("wind", "waves", "current", "none")
+#: overlay name -> shown at start
+OVERLAYS = {
+    "track": True,
+    "vessel": True,
+    "no-go cone": True,
+    "commanded heading": True,
+    "course over ground": True,
+    "field arrows": True,
+    "land": True,
+    "cell grid": False,
+    "damage risk": False,
+}
 ZOOM_HALF_KM = 15.0
 KN = 1.0 / 0.514444
+RISK_MIN_PER_H = 1e-3                   # damage-risk overlay hides cells below this
 
 
 def _free_keys(keys: set[str]) -> None:
@@ -40,23 +61,28 @@ def _rotate(points: np.ndarray, heading_deg: float) -> np.ndarray:
 
 
 class Viewer:
-    def __init__(self, sim: Simulation, field: str = "wind", speed_index: int = 2):
+    def __init__(self, sim: Simulation, field: str = "wind", speed_index: int = 2,
+                 overlays: dict[str, bool] | None = None):
+        if field not in FIELDS:
+            raise ValueError(f"field must be one of {FIELDS}")
         self.sim = sim
         self.env = sim.env
         self.field = field
         self.speed_index = speed_index
         self.paused = False
         self.zoomed = False
+        self.overlays = dict(OVERLAYS)
+        for name, on in (overlays or {}).items():
+            if name not in OVERLAYS:
+                raise KeyError(f"unknown overlay {name!r}; known: {list(OVERLAYS)}")
+            self.overlays[name] = on
         self._shown_ti = -1
         self._shown_field = ""
+        self._risk_ti = -1
+        self._syncing = False
 
-        self.key_actions: dict[str, tuple[str, float | None]] = {}
-        for c in sim.vessel.controls:
-            self.key_actions[c.decrease_key] = (c.name, -1.0)
-            self.key_actions[c.increase_key] = (c.name, +1.0)
-            if c.reset_key:
-                self.key_actions[c.reset_key] = (c.name, None)
-        _free_keys(set(self.key_actions) | {" ", "+", "=", "-", "m", "z"})
+        self.key_buttons = {b.key: b for b in sim.vessel.buttons if b.key}
+        _free_keys(set(self.key_buttons) | {" ", "+", "=", "-", "m", "z"})
 
         self._grid = None
         try:
@@ -68,9 +94,11 @@ class Viewer:
             pass
 
         self._build_figure()
-        self.update(0)
+        self._build_panels()
+        self._apply_overlays()
+        self.update(0, advance=False)
 
-    # --- layout -----------------------------------------------------------------
+    # --- fields ---------------------------------------------------------------
     def _field_values(self, ti: int) -> tuple[np.ndarray, np.ndarray, np.ndarray]:
         """(magnitude, east, north) of the arrows: downwind / wave travel / current flow."""
         e = self.env
@@ -78,7 +106,10 @@ class Viewer:
             return e.wind_speed[ti], -e.wind_from_e[ti], -e.wind_from_n[ti]
         if self.field == "waves":
             return e.wave_height[ti], -e.wave_e[ti], -e.wave_n[ti]
-        return np.hypot(e.current_u[ti], e.current_v[ti]), e.current_u[ti], e.current_v[ti]
+        if self.field == "current":
+            return np.hypot(e.current_u[ti], e.current_v[ti]), e.current_u[ti], e.current_v[ti]
+        z = np.zeros_like(e.wind_speed[ti])
+        return np.full_like(z, np.nan), z, z
 
     def _field_scale(self) -> tuple[float, str, str]:
         e = self.env
@@ -86,35 +117,54 @@ class Viewer:
             return float(np.nanpercentile(e.wind_speed, 99.5)), "wind speed (m/s)", "viridis"
         if self.field == "waves":
             return float(np.nanpercentile(e.wave_height, 99.5)), "wave height (m)", "Blues"
-        cs = np.hypot(e.current_u, e.current_v)
-        return float(np.nanpercentile(cs, 99.5)), "current speed (m/s)", "PuBuGn"
+        if self.field == "current":
+            cs = np.hypot(e.current_u, e.current_v)
+            return float(np.nanpercentile(cs, 99.5)), "current speed (m/s)", "PuBuGn"
+        return 1.0, "", "Greys"
 
+    def damage_risk(self, ti: int) -> np.ndarray:
+        """Damage probability per hour for this vessel in every cell at time step ``ti``."""
+        e, v = self.env, self.sim.vessel
+        t = float(e.t_s[ti])
+        out = np.full(e.land.shape, np.nan)
+        for iy, y in enumerate(e.y_km):
+            for ix, x in enumerate(e.x_km):
+                if not e.land[iy, ix]:
+                    out[iy, ix] = v.damage_probability(e.sample(t, x, y), 3600.0)
+        return out
+
+    # --- layout -----------------------------------------------------------------
     def _build_figure(self) -> None:
-        self.fig = plt.figure(figsize=(14, 8.5))
-        gs = self.fig.add_gridspec(2, 2, width_ratios=(2.1, 1), height_ratios=(1, 1.15),
-                                   left=0.05, right=0.98, top=0.92, bottom=0.06,
-                                   wspace=0.18, hspace=0.25)
-        self.ax = self.fig.add_subplot(gs[:, 0])
-        self.ax_polar = self.fig.add_subplot(gs[0, 1], projection="polar")
-        self.ax_info = self.fig.add_subplot(gs[1, 1])
-        self.ax_info.axis("off")
-
+        self.fig = plt.figure(figsize=(16, 9))
         e = self.env
-        ax = self.ax
+        ax = self.ax = self.fig.add_axes((0.04, 0.07, 0.47, 0.84))
         ax.set_aspect("equal")
         ax.set_xlabel("x (km east of centre)")
         ax.set_ylabel("y (km north of centre)")
         mag, _, _ = self._field_values(0)
         self.mesh = ax.pcolormesh(e.x_km, e.y_km, mag, shading="nearest")
         self.cbar = self.fig.colorbar(self.mesh, ax=ax, fraction=0.04, pad=0.01)
+
+        self.risk_mesh = ax.pcolormesh(e.x_km, e.y_km, np.ma.masked_all(e.land.shape),
+                                       shading="nearest", cmap="Reds", vmin=0, vmax=0.1,
+                                       alpha=0.55, zorder=2)
         land = np.ma.masked_where(~e.land, np.ones_like(e.land, float))
-        ax.pcolormesh(e.x_km, e.y_km, land, shading="nearest",
-                      cmap=ListedColormap(["#b08b5a"]), zorder=2)
+        self.land_mesh = ax.pcolormesh(e.x_km, e.y_km, land, shading="nearest",
+                                       cmap=ListedColormap(["#b08b5a"]), zorder=2)
+        h = e.half_extent_km
+        edges = np.linspace(-h, h, e.x_km.size + 1)
+        segs = ([[(x, -h), (x, h)] for x in edges] + [[(-h, y), (h, y)] for y in edges])
+        self.grid_lines = LineCollection(segs, colors="black", linewidths=0.3, alpha=0.4,
+                                         zorder=2)
+        ax.add_collection(self.grid_lines)
+
         step = max(1, e.x_km.size // 15)
         self._qsl = (slice(None, None, step), slice(None, None, step))
         qx, qy = np.meshgrid(e.x_km[self._qsl[1]], e.y_km[self._qsl[0]])
         self.quiver = ax.quiver(qx, qy, np.zeros_like(qx), np.zeros_like(qy),
-                                color="white", alpha=0.7, zorder=3, pivot="middle")
+                                color="white", alpha=0.7, zorder=3, pivot="middle",
+                                angles="xy", scale_units="xy",
+                                scale=1.0 / (0.6 * step * e.cell_km))
 
         self.track_line = Line2D([], [], color="#ff5050", lw=1.5, zorder=4)
         ax.add_line(self.track_line)
@@ -127,62 +177,169 @@ class Viewer:
         self.boat = Polygon(np.zeros((4, 2)), closed=True, facecolor="orange",
                             edgecolor="black", zorder=6)
         ax.add_patch(self.boat)
-        ax.legend(handles=[
-            Line2D([], [], color="#ff5050", label="track"),
-            Line2D([], [], color="yellow", ls="--", label="commanded heading"),
-            Line2D([], [], color="#00e0ff", label="course over ground"),
-            Wedge((0, 0), 1, 0, 1, color="red", alpha=0.3, label="no-go cone"),
-        ], loc="upper left", fontsize=8, framealpha=0.7)
 
-        p = self.ax_polar
+        p = self.ax_polar = self.fig.add_axes((0.585, 0.58, 0.17, 0.30), projection="polar")
         p.set_theta_zero_location("N")
         p.set_theta_direction(-1)
         self.polar_line, = p.plot([], [], color="tab:blue", label="flat water")
         self.polar_now, = p.plot([], [], "o", color="red", label="now")
         self.polar_nogo = None
         p.set_rlim(0, self.sim.vessel.max_speed_mps)
-        p.legend(loc="lower left", bbox_to_anchor=(-0.25, -0.12), fontsize=8)
+        p.tick_params(labelsize=7)
+        p.legend(loc="upper center", bbox_to_anchor=(0.5, -0.06), ncol=2, fontsize=7,
+                 frameon=False)
 
+        self.ax_info = self.fig.add_axes((0.785, 0.38, 0.21, 0.55))
+        self.ax_info.axis("off")
         self.info = self.ax_info.text(0.0, 1.0, "", va="top", ha="left",
-                                      family="monospace", fontsize=9,
+                                      family="monospace", fontsize=8,
                                       transform=self.ax_info.transAxes)
         self.title = self.fig.suptitle("", fontsize=12)
-        self.fig.text(0.98, 0.01, self.env.attribution, ha="right", fontsize=8, color="grey")
+        self.fig.text(0.99, 0.01, self.env.attribution, ha="right", fontsize=7, color="grey")
         self.fig.canvas.mpl_connect("key_press_event", self.on_key)
 
-    # --- interaction ----------------------------------------------------------
-    def help_lines(self) -> list[str]:
-        lines = []
-        for c in self.sim.vessel.controls:
-            line = f"{c.decrease_key}/{c.increase_key}: {c.label} -/+{c.step:g} {c.units}"
-            if c.reset_key:
-                line += f", {c.reset_key}: centre"
-            lines.append(line)
-        lines += ["space: pause   +/-: sim speed", "m: map field   z: zoom"]
-        return lines
+    def _panel_axes(self, rect, title: str):
+        a = self.fig.add_axes(rect)
+        a.set_title(title, fontsize=9, loc="left")
+        return a
+
+    def _build_panels(self) -> None:
+        self.widgets: list = []          # keep references, or the widgets stop working
+
+        # background field (radio) and overlays (check boxes)
+        ax_r = self._panel_axes((0.575, 0.36, 0.09, 0.14), "background")
+        self.radio = RadioButtons(ax_r, FIELDS, active=FIELDS.index(self.field))
+        self.radio.on_clicked(self.set_field)
+        ax_c = self._panel_axes((0.675, 0.07, 0.105, 0.43), "overlays")
+        names = list(OVERLAYS)
+        self.checks = CheckButtons(ax_c, names, [self.overlays[n] for n in names])
+        for t in self.checks.labels:
+            t.set_fontsize(8)
+        self.checks.on_clicked(lambda name: self.set_overlay(name, not self.overlays[name]))
+        self.widgets += [self.radio, self.checks]
+
+        # vessel controls: buttons from the vessel, sliders from its ControlSpecs
+        v = self.sim.vessel
+        x0, y_top, w_area = 0.79, 0.33, 0.20
+        self.fig.text(x0, y_top + 0.005, f"vessel controls: {v.name}", fontsize=9)
+        cols = 3
+        bw, bh, gap = (w_area - (cols - 1) * 0.004) / cols, 0.032, 0.004
+        self.vessel_buttons: dict[str, Button] = {}
+        for i, b in enumerate(v.buttons):
+            r, c = divmod(i, cols)
+            ax_b = self.fig.add_axes((x0 + c * (bw + gap), y_top - (r + 1) * (bh + gap), bw, bh))
+            label = b.label + (f"  [{b.key}]" if b.key else "")
+            btn = Button(ax_b, label)
+            btn.label.set_fontsize(7.5)
+            btn.on_clicked(lambda _e, lab=b.label: self.press(lab))
+            self.vessel_buttons[b.label] = btn
+        rows = -(-len(v.buttons) // cols)
+        y = y_top - rows * (bh + gap) - 0.012
+
+        self.sliders: dict[str, Slider] = {}
+        for spec in v.controls:
+            y -= 0.03
+            ax_s = self.fig.add_axes((x0 + 0.06, y, w_area - 0.10, 0.022))
+            s = Slider(ax_s, spec.label, spec.minimum, spec.maximum,
+                       valinit=v.get_control(spec.name), valstep=1.0)
+            s.label.set_fontsize(8)
+            s.valtext.set_fontsize(8)
+            s.on_changed(lambda val, name=spec.name: self._slider_changed(name, val))
+            self.sliders[spec.name] = s
+
+        # simulation buttons
+        y -= 0.05
+        sim_buttons = [("pause [space]", self.toggle_pause), ("slower [-]", self.slower),
+                       ("faster [+]", self.faster), ("zoom [z]", self.toggle_zoom)]
+        sw = (w_area - 3 * gap) / 4
+        self.sim_buttons: dict[str, Button] = {}
+        for i, (label, fn) in enumerate(sim_buttons):
+            ax_b = self.fig.add_axes((x0 + i * (sw + gap), y, sw, bh))
+            btn = Button(ax_b, label)
+            btn.label.set_fontsize(7)
+            btn.on_clicked(lambda _e, fn=fn: (fn(), self._redraw()))
+            self.sim_buttons[label.split(" ")[0]] = btn
+        self.widgets += [*self.vessel_buttons.values(), *self.sliders.values(),
+                         *self.sim_buttons.values()]
+
+    # --- actions (used by widgets, keys and tests) ---------------------------------
+    def press(self, label: str) -> None:
+        """Run one of the vessel's buttons."""
+        self.sim.vessel.press(label, self.sim.sample())
+        self._redraw()
+
+    def _slider_changed(self, name: str, value: float) -> None:
+        if not self._syncing:
+            self.sim.vessel.set_control(name, value)
+            self._redraw()
+
+    def set_field(self, field: str) -> None:
+        if field not in FIELDS:
+            raise ValueError(f"field must be one of {FIELDS}")
+        self.field = field
+        self._redraw()
+
+    def set_overlay(self, name: str, on: bool) -> None:
+        if name not in self.overlays:
+            raise KeyError(f"unknown overlay {name!r}")
+        self.overlays[name] = on
+        status = self.checks.get_status()
+        i = list(OVERLAYS).index(name)
+        if status[i] != on:              # keep the check box in sync (e.g. called from code)
+            self.checks.eventson = False
+            self.checks.set_active(i)
+            self.checks.eventson = True
+        self._apply_overlays()
+        self._redraw()
+
+    def toggle_pause(self) -> None:
+        self.paused = not self.paused
+
+    def faster(self) -> None:
+        self.speed_index = min(len(SPEEDS) - 1, self.speed_index + 1)
+
+    def slower(self) -> None:
+        self.speed_index = max(0, self.speed_index - 1)
+
+    def toggle_zoom(self) -> None:
+        self.zoomed = not self.zoomed
+
+    def _apply_overlays(self) -> None:
+        o = self.overlays
+        self.track_line.set_visible(o["track"])
+        self.boat.set_visible(o["vessel"])
+        self.nogo.set_visible(o["no-go cone"])
+        self.cmd_line.set_visible(o["commanded heading"])
+        self.cog_line.set_visible(o["course over ground"])
+        self.quiver.set_visible(o["field arrows"] and self.field != "none")
+        self.land_mesh.set_visible(o["land"])
+        self.grid_lines.set_visible(o["cell grid"])
+        self.risk_mesh.set_visible(o["damage risk"])
 
     def on_key(self, event) -> None:
         key = event.key
-        v = self.sim.vessel
-        if key in self.key_actions:
-            name, direction = self.key_actions[key]
-            if direction is None:
-                v.set_control(name, v.control_spec(name).reset_value)
-            else:
-                v.nudge_control(name, direction)
+        if key in self.key_buttons:
+            self.sim.vessel.press(self.key_buttons[key].label, self.sim.sample())
         elif key == " ":
-            self.paused = not self.paused
+            self.toggle_pause()
         elif key in ("+", "="):
-            self.speed_index = min(len(SPEEDS) - 1, self.speed_index + 1)
+            self.faster()
         elif key == "-":
-            self.speed_index = max(0, self.speed_index - 1)
+            self.slower()
         elif key == "m":
             self.field = FIELDS[(FIELDS.index(self.field) + 1) % len(FIELDS)]
+            self.radio.eventson = False
+            self.radio.set_active(FIELDS.index(self.field))
+            self.radio.eventson = True
         elif key == "z":
-            self.zoomed = not self.zoomed
+            self.toggle_zoom()
         else:
             return
+        self._redraw()
+
+    def _redraw(self) -> None:
         self.update(None, advance=False)
+        self.fig.canvas.draw_idle()
 
     # --- drawing ------------------------------------------------------------------
     def update(self, _frame, advance: bool = True):
@@ -199,12 +356,17 @@ class Viewer:
                 self.mesh.set_cmap(cmap)
                 self.mesh.set_clim(0, vmax if np.isfinite(vmax) and vmax > 0 else 1)
                 self.cbar.set_label(label)
-            self.mesh.set_array(mag)
+                self._apply_overlays()
+            self.mesh.set_array(np.ma.masked_invalid(mag))
             with np.errstate(invalid="ignore", divide="ignore"):
                 norm = np.hypot(ue, vn)
                 ue, vn = ue / norm, vn / norm
             self.quiver.set_UVC(np.nan_to_num(ue[self._qsl]), np.nan_to_num(vn[self._qsl]))
             self._shown_ti, self._shown_field = ti, self.field
+        if self.overlays["damage risk"] and ti != self._risk_ti:
+            risk = self.damage_risk(ti)
+            self.risk_mesh.set_array(np.ma.masked_where(~(risk >= RISK_MIN_PER_H), risk))
+            self._risk_ti = ti
 
         x, y = sim.x_km, sim.y_km
         half = ZOOM_HALF_KM if self.zoomed else e.half_extent_km
@@ -244,15 +406,29 @@ class Viewer:
         pa = np.radians(np.linspace(-v.pointing_angle_deg, v.pointing_angle_deg, 30))
         self.polar_nogo = self.ax_polar.fill_between(pa, 0, v.max_speed_mps,
                                                      color="red", alpha=0.15)
-        self.ax_polar.set_title(f"speed polar, wind from top, TWS {s.wind_speed:.1f} m/s",
-                                fontsize=9)
+        self.ax_polar.set_title(f"speed polar, wind from top\nTWS {s.wind_speed:.1f} m/s",
+                                fontsize=8)
 
+        self._sync_sliders()
         self.info.set_text(self._info_text(s, twa))
         tstr = np.datetime_as_string(sim.time, unit="m").replace("T", " ")
         state = "PAUSED" if self.paused and sim.running else sim.status.value.upper()
         self.title.set_text(f"{v.name}  |  {tstr} UTC  |  {state}  |  "
                             f"x{SPEEDS[self.speed_index] * sim.dt_s / 60:g} min/frame")
+        self.sim_buttons["pause"].label.set_text(
+            "resume [space]" if self.paused else "pause [space]")
         return ()
+
+    def _sync_sliders(self) -> None:
+        """Move sliders to the vessel's control values without re-triggering them."""
+        self._syncing = True
+        try:
+            for name, s in self.sliders.items():
+                val = self.sim.vessel.get_control(name)
+                if abs(s.val - val) > 1e-9:
+                    s.set_val(val)
+        finally:
+            self._syncing = False
 
     def _info_text(self, s, twa: float) -> str:
         sim, v = self.sim, self.sim.vessel
@@ -270,21 +446,25 @@ class Viewer:
             f"{'speed (water)':<15}{v.speed_mps:7.2f} m/s ({v.speed_mps * KN:4.1f} kn)",
             f"{'SOG / COG':<15}{sim.sog_mps:7.2f} m/s  {sim.cog_deg:5.1f} deg",
             f"{'TWA':<15}{abs(twa):7.1f} deg {side}"
-            + ("  IN NO-GO" if abs(twa) < v.pointing_angle_deg else ""),
+            + ("  NO-GO" if abs(twa) < v.pointing_angle_deg else ""),
             f"{'damage':<15}{v.damage:7.2f}   p/h {v.damage_probability(s, 3600):.4f}",
             "",
-            f"{'wind':<15}{s.wind_speed:5.1f} m/s from {s.wind_from_deg:5.1f}  gusts {s.wind_gusts:.1f}",
-            f"{'waves':<15}{s.wave_height:5.1f} m   from {s.wave_from_deg:5.1f}  T {s.wave_period:.1f} s",
-            f"{'swell':<15}{s.swell_height:5.1f} m   from {s.swell_from_deg:5.1f}",
-            f"{'current':<15}{s.current_speed:5.2f} m/s to {s.current_to_deg:5.1f}",
+            f"{'wind':<9}{s.wind_speed:5.1f} m/s from {s.wind_from_deg:5.1f}",
+            f"{'gusts':<9}{s.wind_gusts:5.1f} m/s",
+            f"{'waves':<9}{s.wave_height:5.1f} m from {s.wave_from_deg:5.1f}, {s.wave_period:.0f} s",
+            f"{'swell':<9}{s.swell_height:5.1f} m from {s.swell_from_deg:5.1f}",
+            f"{'current':<9}{s.current_speed:5.2f} m/s to {s.current_to_deg:5.1f}",
             f"{'wave factor':<15}{v.wave_factor(s, v.heading_deg):5.2f}",
             "",
-            *self.help_lines(),
+            "keys: space pause, +/- speed,",
+            "      m background, z zoom",
         ]
         if sim.events:
-            lines += ["", "events:"] + [
-                f" {np.datetime_as_string(self.env.time_at(t), unit='m')[5:].replace('T', ' ')} {msg}"
-                for t, msg in sim.events[-3:]]
+            lines += ["", "events:"]
+            for t, msg in sim.events[-3:]:
+                stamp = np.datetime_as_string(self.env.time_at(t), unit="m")[5:].replace("T", " ")
+                lines += textwrap.wrap(f"{stamp} {msg}", 40, initial_indent=" ",
+                                       subsequent_indent="   ")
         return "\n".join(lines)
 
     def show(self) -> None:

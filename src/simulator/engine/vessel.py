@@ -16,6 +16,7 @@ and integrates the position (``simulation.py``).
 from __future__ import annotations
 
 from abc import ABC, abstractmethod
+from collections.abc import Callable
 from dataclasses import dataclass
 from typing import ClassVar
 
@@ -50,6 +51,28 @@ class ControlSpec:
     wrap: bool = False                 # e.g. a compass heading
     reset_key: str | None = None
     reset_value: float = 0.0
+
+
+@dataclass(frozen=True)
+class ControlButton:
+    """One button in the viewer's manual control area, defined by the vessel.
+
+    ``action(vessel, sample)`` changes the vessel's controls; ``sample`` is the
+    environment at the vessel, so buttons can depend on the wind (e.g. tack).
+    ``key`` is an optional keyboard shortcut for the same action.
+    """
+
+    label: str
+    action: Callable[["Vessel", EnvSample], None]
+    key: str | None = None
+
+
+def _nudge(name: str, steps: float) -> Callable[["Vessel", EnvSample], None]:
+    return lambda v, s: v.nudge_control(name, steps)
+
+
+def _set(name: str, value: float) -> Callable[["Vessel", EnvSample], None]:
+    return lambda v, s: v.set_control(name, value)
 
 
 class Vessel(ABC):
@@ -111,6 +134,31 @@ class Vessel(ABC):
     def commanded_heading_deg(self) -> float | None:
         """Heading the controls are steering to, if the scheme has one."""
         return None
+
+    @property
+    def buttons(self) -> tuple[ControlButton, ...]:
+        """Manual control area shown by the viewer.
+
+        Default: a -/+ button per control (bound to the spec's keys) and a
+        reset button where the spec has a reset key. Subclasses extend it with
+        ``super().buttons + (ControlButton(...), ...)``.
+        """
+        out: list[ControlButton] = []
+        for c in self.controls:
+            out.append(ControlButton(f"{c.name} -{c.step:g}", _nudge(c.name, -1), c.decrease_key))
+            out.append(ControlButton(f"{c.name} +{c.step:g}", _nudge(c.name, +1), c.increase_key))
+            if c.reset_key:
+                out.append(ControlButton(f"{c.name} {c.reset_value:g}",
+                                         _set(c.name, c.reset_value), c.reset_key))
+        return tuple(out)
+
+    def press(self, label: str, sample: EnvSample) -> None:
+        """Run the button with this label (as the viewer does on a click)."""
+        for b in self.buttons:
+            if b.label == label:
+                b.action(self, sample)
+                return
+        raise KeyError(f"{self.name} has no button {label!r}")
 
     def control_spec(self, name: str) -> ControlSpec:
         for c in self.controls:

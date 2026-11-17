@@ -122,6 +122,32 @@ def test_controls_wrap_clip_and_reset():
         r.control_spec("heading")
 
 
+def test_default_buttons_follow_control_specs(env):
+    s = env.sample(0, 30, 0)
+    r = SaildroneRudder()
+    labels = [b.label for b in r.buttons]
+    assert labels[:3] == ["rudder -5", "rudder +5", "rudder 0"]
+    assert {b.key for b in r.buttons if b.key} == {"left", "right", "down"}
+    r.press("rudder +5", s)
+    r.press("hard port", s)
+    assert r.rudder_deg == -r.max_rudder_deg
+    r.press("rudder 0", s)
+    assert r.rudder_deg == 0
+    with pytest.raises(KeyError):
+        r.press("tack", s)
+
+
+def test_saildrone_buttons_presets_and_tack(env):
+    ds = calm(env.ds, wind=8, wind_from=0.0)
+    s = Environment(ds).sample(0, 30, 0)
+    v = Saildrone(heading_deg=50)              # close-hauled, wind on starboard
+    v.press("W", s)
+    assert v.get_control("heading") == 270
+    v.press("tack", s)                         # mirror 50 across the wind (0) -> 310
+    assert v.get_control("heading") == pytest.approx(310)
+    assert next(b for b in v.buttons if b.label == "tack").key == "t"
+
+
 def test_rudder_turns_vessel(env):
     v = SaildroneRudder(heading_deg=0)
     v.set_control("rudder", 15)

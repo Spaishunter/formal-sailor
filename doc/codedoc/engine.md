@@ -45,9 +45,9 @@ The vessel's **only output** is `VesselOutput(heading_deg, speed_mps)`: where it
 |---|---|---|
 | `Vessel` base | [[engine.vessel#Vessel]] | speed polar and no-go cone (pointing angle), wave and swell losses, speed inertia, damage probability and its effect; all set by class attributes |
 | control mixin | [[engine.vessel#Control schemes]] | what the user or a policy sets (`ControlSpec`) and how the heading changes: `HeadingControl` (autopilot) or `RudderControl` (rudder angle) |
-| concrete vessel | [[engine.saildrone]] | the numbers: `Saildrone = HeadingControl + SaildroneHull`, `SaildroneRudder = RudderControl + SaildroneHull` |
+| concrete vessel | [[engine.saildrone]] | the numbers: `Saildrone = HeadingControl + SaildroneHull`, `SaildroneRudder = RudderControl + SaildroneHull`; extra buttons for the viewer's control area (`tack`, compass presets, hard over) |
 
-A new vessel is a subclass that picks a control mixin and overrides class attributes (or `polar_speed`, `wave_factor`, `damage_probability`). Register it in `VESSELS` (`engine/__init__.py`) to make it selectable with `sailor-sim --vessel`. The viewer needs no change, because it builds its key bindings from the vessel's `ControlSpec`s.
+A new vessel is a subclass that picks a control mixin and overrides class attributes (or `polar_speed`, `wave_factor`, `damage_probability`). Register it in `VESSELS` (`engine/__init__.py`) to make it selectable with `sailor-sim --vessel`. The viewer needs no change: it builds its manual control area (buttons, key bindings, sliders) from the vessel's `buttons` and `controls` ([[engine.vessel#ControlButton]], [[viewer.app#Layout]]).
 
 ## Module dependency graph
 
@@ -68,10 +68,10 @@ The engine reads only the dataset; it never imports the fetch code or touches th
 ## Modules
 
 - [[engine.environment]]: `Environment`, `EnvSample`, `synthetic_map`
-- [[engine.vessel]]: `Vessel`, `VesselOutput`, `ControlSpec`, `HeadingControl`, `RudderControl`
+- [[engine.vessel]]: `Vessel`, `VesselOutput`, `ControlSpec`, `ControlButton`, `HeadingControl`, `RudderControl`
 - [[engine.saildrone]]: the Saildrone demo vessels
 - [[engine.simulation]]: `Simulation`, `Status`, `TrackPoint`
-- [[viewer.app]]: the interactive matplotlib viewer
+- [[viewer.app]]: the interactive matplotlib viewer, with overlay switches and the vessel's control area
 - [[viewer.cli]]: the `sailor-sim` command
 
 ## Not modelled yet
