@@ -48,7 +48,7 @@ sailor-sim view data/maps/synthetic_season.nc --policy results/rh_synthetic --st
 uv pip install --python .venv -e ".[gpu]"   # optional: PyTorch, GPU rollouts (Apple MPS / CUDA)
 ```
 
-`data/` is gitignored. It holds the built maps (`data/maps/`) and the permanent HTTP cache (`data/cache/open_meteo.sqlite`). A real build makes real API calls against rate-limited free quotas. Use `--dry-run` first, and prefer small maps when you only need to verify something.
+`data/` and `results/` are gitignored (results stay local). `data/` holds the built maps (`data/maps/`) and the permanent HTTP cache (`data/cache/open_meteo.sqlite`). A real build makes real API calls against rate-limited free quotas. Use `--dry-run` first, and prefer small maps when you only need to verify something.
 
 ## Rules that are easy to break
 

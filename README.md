@@ -31,7 +31,7 @@ tests/                  pytest suite (network always mocked)
 doc/codedoc/            code documentation (Markdown, Obsidian vault)
 doc/reports/            course reports
 scenarios/              mission scenarios for the planner (JSON)
-results/                planner results (reports and figures)
+results/                gitignored: planner results (reports, figures, models), local only
 scripts/                run_demo.sh, build_florida_2025.sh
 data/                   gitignored: built maps (data/maps/) and the HTTP cache (data/cache/)
 pyproject.toml          dependencies, `sailor-map`, `sailor-sim`, `sailor-plan`, `sailor-rhplan` commands, pytest config

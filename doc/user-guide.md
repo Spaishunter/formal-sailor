@@ -242,7 +242,9 @@ Typical times on a laptop: 2 to 20 minutes. The results folder contains:
 | `tracks.png` | the routes of the first mission, one colour per policy |
 | `value_maps.png`, `regions.png`, `policy.png` | where the planner thinks it is safe, and what it does there |
 | `summary.json` | all numbers, and the scenario used (the viewer reads it) |
-| `models/` | the cached plan models (large, not in git; rebuilt when missing) |
+| `models/` | the cached plan models (large; rebuilt when missing) |
+
+The whole `results/` folder is gitignored: results stay on your machine. Share a run by sending its folder (without `models/`), or by its scenario file and command, which reproduce it.
 
 Useful options: `--controllers rh-policy,naive` (only these policies), `--levels c` (only
 the real weather; much faster), `--max-missions 2` (fewer departures),

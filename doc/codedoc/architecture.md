@@ -20,7 +20,7 @@ tests/                  pytest suite, network mocked → [[testing]]
 doc/codedoc/            these notes (Obsidian vault)
 doc/reports/            course reports
 scenarios/              mission scenarios for the planner (JSON) → [[planner.scenario]]
-results/                planner results: report.md, figures, summary.json (models and plans are gitignored)
+results/                gitignored, local only: planner results (report.md, figures, summary.json, models)
 scripts/                run_demo.sh (synthetic demo), build_florida_2025.sh (real map, monthly)
 data/                   gitignored: built maps (data/maps/) and the HTTP cache (data/cache/)
 ```
