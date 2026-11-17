@@ -19,7 +19,8 @@ The orchestrator. `build_map` validates the inputs, prints the fetch plan, fetch
 build_map(start, end, lat, lon, cell_km, size, step_hours=1, *,
           out=None, data_dir="data", cache_path=None, land_threshold=0.5,
           batch_size=100, budget=None, session=None, dry_run=False,
-          log=print, today=None) -> xr.Dataset | None
+          log=print, today=None, provider="open-meteo", cds_client=None,
+          cmems_subset=None) -> xr.Dataset | None
 ```
 
 The positional parameters are the same as the CLI options of `sailor-map build` ([[mapbuilder.cli]]).
@@ -30,9 +31,11 @@ The positional parameters are the same as the CLI options of `sailor-map build` 
 | `lat`, `lon` | map centre |
 | `cell_km`, `size` | cell size and N |
 | `step_hours` | time step, at least 1 (see [[#Time step]]) |
-| `out` | output path; default `data_dir/maps/<BuildParams.default_filename()>` |
+| `out` | output path; default `data_dir/maps/<BuildParams.default_filename()>`, with `_copernicus` before `.nc` for that provider |
 | `data_dir` | root for `maps/` and `cache/` |
-| `cache_path` | HTTP cache file; default `data_dir/cache/open_meteo.sqlite` |
+| `cache_path` | Open-Meteo: HTTP cache file, default `data_dir/cache/open_meteo.sqlite`. Copernicus: download folder, default `data_dir/cache/copernicus` |
+| `provider` | `"open-meteo"` (point API, call budget; [[open-meteo]]) or `"copernicus"` (bulk boxes from ERA5 and Copernicus Marine; [[mapbuilder.copernicus]]). The keys of `PROVIDERS` |
+| `cds_client`, `cmems_subset` | Copernicus only: inject fake clients in tests |
 | `land_threshold` | mixed-cell rule ([[mapbuilder.landmask]]) |
 | `batch_size`, `budget` | passed to [[mapbuilder.fetch]] |
 | `session` | inject a `requests.Session`; default `make_session(cache_path)` |
@@ -50,7 +53,7 @@ Validation errors are raised **before any network call**.
 
 ### check_dates
 
-`check_dates(start, end, today=None)` raises `CoverageError` if `end < start`, if `end >= today` (only complete past days are allowed; the message names the last allowed date), or if `start` is before a source's `available_from`. The message lists **every** affected source with its variables, model and available range. This check exists because the marine API doesn't report errors for such dates; see [[open-meteo#Quirks]].
+`check_dates(start, end, today=None, sources=SOURCES)` raises `CoverageError` if `end < start`, if `end >= today` (only complete past days are allowed; the message names the last allowed date), if `end` is later than `today − lag_days` for a source (ERA5 lags about 6 days), or if `start` is before a source's `available_from`. The message lists **every** affected source with its variables, model and available range. This check exists because the marine API doesn't report errors for such dates; see [[open-meteo#Quirks]].
 
 ### load_map
 
@@ -66,17 +69,19 @@ Frozen dataclass of the inputs. `as_dict()` gives the content of the `build_para
 
 ### Other names
 
-`DEFAULT_DATA_DIR = Path("data")` and `FORMAT_VERSION = "1"`.
+`DEFAULT_DATA_DIR = Path("data")`, `FORMAT_VERSION = "2"`, and `PROVIDERS`: `{"open-meteo": SOURCES, "copernicus": COPERNICUS_SOURCES}`.
 
 ## How it works
 
-1. Parse the parameters, check `step_hours`, then `check_dates`.
-2. Create the `GridSpec` and the session; `plan_source` for each source; `mark_cached`.
-3. Print the plan (`_summary`): grid size and extent, then per source the model, native resolution, cell/source ratio, lattice nodes, requests (cached) and weighted calls. Also prints the totals and the estimated pacing time. A **warning** is printed if the cells are finer than the source data.
-4. Check the daily budget; stop here if `dry_run`.
-5. `land_fraction` and `land_mask`.
-6. For each source: `fetch_source` → `_check_not_empty` → `_resample_time` → `_interpolate` → set marine values to NaN on land cells → `fill_nearest` on each variable (allowed cells: water for marine sources, every cell for weather) → log the fill counts.
-7. `_assemble` → `save_map` → return the dataset.
+1. Check the provider, parse the parameters, check `step_hours`, then `check_dates` against that provider's sources.
+2. Plan, depending on the provider:
+   - **open-meteo:** create the session; `plan_source` for each source; `mark_cached`. Print the plan (`_header` + `_summary`): per source the model, native resolution, cell/source ratio, lattice nodes, requests (cached) and weighted calls, plus totals and the estimated pacing time. Check the daily budget.
+   - **copernicus:** `plan_downloads` ([[mapbuilder.copernicus#Functions]]). Print `_header` + the file plan (files, cached, estimated MB). There is no budget.
+
+   Either way a **warning** is printed if the cells are finer than the source data. Stop here if `dry_run`.
+3. `land_fraction` and `land_mask`.
+4. For each source, fetch the `RawField` (Open-Meteo: `fetch_source`; Copernicus: `download` + `to_raw`), then the shared steps: `_check_not_empty` → `_resample_time` → `_interpolate` → set marine values to NaN on land cells → `fill_nearest` on each variable (allowed cells: water for marine sources, every cell for weather) → log the fill counts.
+5. `_assemble` (attribution, licence and `provider` per provider) → `save_map` → return the dataset.
 
 ### Time step
 

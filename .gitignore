@@ -218,3 +218,7 @@ __marimo__/
 
 # Streamlit
 .streamlit/secrets.toml
+
+# formal-sailor: built maps, HTTP cache, planner results (local only)
+data/
+results/

@@ -1,0 +1,64 @@
+{
+  "comment": "The proposal's scenario off Florida's Atlantic coast. Build the map with scripts/build_florida_2025.sh (centre 29.0 N, 80.25 W, 30 x 30 cells of 5 km). Base near Ponce Inlet; the Gulf Stream crosses the eastern third (x > ~25 km). Positions are km from the map centre (x east, y north); windows are hours after departure. The base and checkpoints are moved to the nearest water cell if needed.",
+  "base_xy_km": [
+    -62.5,
+    7.5
+  ],
+  "checkpoints": [
+    {
+      "x_km": -30.0,
+      "y_km": 45.0,
+      "open_h": 6,
+      "close_h": 60
+    },
+    {
+      "x_km": 25.0,
+      "y_km": 45.0,
+      "open_h": 36,
+      "close_h": 108
+    },
+    {
+      "x_km": 45.0,
+      "y_km": 0.0,
+      "open_h": 72,
+      "close_h": 144
+    },
+    {
+      "x_km": 20.0,
+      "y_km": -45.0,
+      "open_h": 108,
+      "close_h": 180
+    },
+    {
+      "x_km": -30.0,
+      "y_km": -35.0,
+      "open_h": 144,
+      "close_h": 216
+    }
+  ],
+  "checkpoint_radius_km": 0.0,
+  "checkpoint_square": 0,
+  "checkpoint_pass_km": 1.0,
+  "step_hours": 3,
+  "horizon_days": 14,
+  "n_headings": 16,
+  "p": 0.95,
+  "synth_p": 0.97,
+  "weather": {
+    "building_gust_mps": 15.0,
+    "building_wave_m": 3.0,
+    "storm_gust_mps": 22.0,
+    "storm_wave_m": 5.0
+  },
+  "wind_sectors": 1,
+  "train": [
+    "2025-01-01",
+    "2025-09-30"
+  ],
+  "test": [
+    "2025-10-01",
+    "2025-12-31"
+  ],
+  "vessel": "saildrone",
+  "dt_s": 60.0
+}

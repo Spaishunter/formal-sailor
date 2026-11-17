@@ -1,0 +1,19 @@
+{
+  "comment": "Virgin Islands on the Copernicus map aggregated to 5 km cells (data/maps/map_+18.40_-64.57_5km_N60_20250301-20250314_1h_copernicus_agg.nc, from the 1 km N300 map). Departs from a harbour south of St Thomas, loops around the British Virgin Islands and comes back through the passage north of St Croix. The map covers 1-14 March 2025 only, so missions start 1-3 March.",
+  "name": "Virgin Islands loop (5 km)",
+  "base_xy_km": [-32.5, -17.5],
+  "checkpoints": [
+    {"x_km": -12.5, "y_km": 22.5},
+    {"x_km": 47.5, "y_km": 37.5},
+    {"x_km": 52.5, "y_km": -7.5},
+    {"x_km": -12.5, "y_km": -52.5}
+  ],
+  "window_days": 3,
+  "max_days": 8,
+  "samples_side": 3,
+  "delta": 0.05,
+  "synth_delta": 0.03,
+  "forecast": {"kind": "synthetic", "seed": 0},
+  "test": ["2025-03-01", "2025-03-14"],
+  "start_every_h": 24
+}

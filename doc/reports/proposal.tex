@@ -1,0 +1,161 @@
+\documentclass[conference]{IEEEtran}
+\IEEEoverridecommandlockouts
+% The preceding line is only needed to identify funding in the first footnote. If that is unneeded, please comment it out.
+%Template version as of 6/27/2024
+
+\usepackage{cite}
+\usepackage{amsmath,amssymb,amsfonts}
+\usepackage{algorithmic}
+\usepackage{graphicx}
+\usepackage{textcomp}
+\usepackage{xcolor}
+\usepackage{url}
+\newcommand{\G}{\mathbf{G}\,}
+\newcommand{\F}{\mathbf{F}\,}
+\makeatletter
+\newcommand{\linebreakand}{%
+  \end{@IEEEauthorhalign}
+  \hfill\mbox{}\par
+  \mbox{}\hfill\begin{@IEEEauthorhalign}
+}
+\makeatother
+\def\BibTeX{{\rm B\kern-.05em{\sc i\kern-.025em b}\kern-.08em
+    T\kern-.1667em\lower.7ex\hbox{E}\kern-.125emX}}
+\begin{document}
+
+\title{Riding Out the Storm: Probabilistic Reachability for Storm-Safe Sailing Drone Navigation}
+
+\author{\IEEEauthorblockN{1\textsuperscript{st} Shan Sundal}
+\IEEEauthorblockA{\textit{Electrical and Computer Engineering} \\
+\textit{University of Florida}\\
+Gainesville, U.S. \\
+shan.sundal@ufl.edu}
+\and
+\IEEEauthorblockN{2\textsuperscript{nd} Krishiv Agarwal}
+\IEEEauthorblockA{\textit{Computer and Information Science and Engineering} \\
+\textit{University of Florida}\\
+Gainesville, U.S. \\
+krishiv.agarwal@ufl.edu}
+\linebreakand
+\IEEEauthorblockN{3\textsuperscript{rd} Colin Keller}
+\IEEEauthorblockA{\textit{School of Engineering} \\
+\textit{Zurich University of Applied Sciences}\\
+Zurich, Switzerland \\
+kellecol@students.zhaw.ch}
+}
+
+\maketitle
+
+\begin{abstract}
+Uncrewed sailing drones are sent into storms to collect ocean and atmosphere data, but their routes are planned by human pilots without formal guarantees that the vehicle will finish its mission or come back. We propose to synthesize mission controllers for a sailing drone off Florida's Atlantic coast that visit five checkpoints in order within time windows, return to base for repair whenever damaged, and return safely with probability at least 95\%. We abstract a simulator driven by real 2025 weather, wave, and current data into a finite-horizon Markov decision process (MDP) whose weather evolves as a Markov chain fitted to historical data. On the product of this MDP with an automaton for the linear temporal logic (LTL) mission specification, we compute the region from which the 95\% return guarantee can be maintained throughout the mission and the policy that maximizes mission success inside it. We then test the policy in the continuous simulator on held-out storms.
+\end{abstract}
+
+\begin{IEEEkeywords}
+Markov decision processes, linear temporal logic, probabilistic model checking, autonomous surface vehicles, sailing drones
+\end{IEEEkeywords}
+
+\section{Introduction and Motivation}
+Autonomous sailing drones are now routinely used for ocean science in extreme weather. Since 2021, NOAA and Saildrone have sent wind-powered uncrewed surface vehicles into Atlantic hurricanes every season to measure conditions at the air--sea interface that no crewed vessel can reach~\cite{saildrone2021,gpsworld2024}. These vehicles follow waypoints autonomously, but the routes themselves are defined by remote pilots according to the weather forecast~\cite{gpsworld2024}. To our knowledge, such plans come with no formal guarantee that the drone will complete its mission or survive it.
+
+The waters off Florida's Atlantic coast show why this matters. When wind opposes the north-flowing Gulf Stream, waves become shorter, steeper, and higher than the forecast for the wind alone, and they can break~\cite{gcaptain2018}. A drone that is damaged far from base slows down and becomes more vulnerable, so the decisions to press on, wait, or turn back interact over time. This is a sequential decision problem under uncertainty with temporal requirements, which is the setting where MDP synthesis from temporal logic specifications applies~\cite{baier2008,ding2014}.
+
+Our goal is a controller that answers three questions with computed probabilities rather than intuition: which route to take, when to wait out weather, and when to return for repair. It must also guarantee that the drone comes back with probability at least 95\%.
+
+\section{Background and Related Work}
+Controller synthesis for MDPs against LTL specifications builds the product of the MDP with an automaton for the formula and solves a reachability problem on it~\cite{baier2008,ding2014}. For finite missions, LTL over finite traces (LTL$_f$) translates to a deterministic finite automaton (DFA)~\cite{degiacomo2013}. Almost-sure (probability one) objectives reduce to graph algorithms, while quantitative ones use value iteration or backward induction~\cite{baier2008,puterman1994}. Constraints on a second objective, such as a minimum return probability, lead to constrained MDPs~\cite{altman1999}, and restricting a controller to actions that keep a safety property is known as shielding~\cite{alshiekh2018}. Existing surface-vehicle simulators model wind, waves, and currents for control design~\cite{paravisi2019}, but they do not address mission specifications or damage risk.
+
+\section{Problem Statement}
+\subsection{Environment and vehicle}
+Our team's simulator~\cite{formalsailor} divides a square sea area off Florida's Atlantic coast, near 29$^\circ$N, into an $N \times N$ grid of square cells. Each cell has a land mask and hourly 2025 wind, gusts, waves, swell, and surface currents from Open-Meteo~\cite{openmeteo}. The map builder accepts any extent and cell size. We have not fixed them yet and will choose them so that the resulting MDP remains tractable to build and solve. At this latitude the shelf is wide and the Gulf Stream runs about 100\,km offshore, so the base lies on the coast in the west and the Gulf Stream crosses the eastern part of the area. A Saildrone-like vehicle follows a speed polar, cannot sail closer than 45$^\circ$ to the wind, loses speed in waves, and drifts with the current. Its only control is the heading.
+
+Damage events arrive as a Poisson process~\cite{esary1973,nakagawa2007} with hourly rate
+\begin{equation}
+\lambda = \lambda_0 + \alpha_g (g - \bar g)_+^2 + \alpha_h\,(1 + \beta \sin^2 \psi)\,(h - \bar h)_+^2,
+\label{eq:hazard}
+\end{equation}
+where $g$ is the gust speed, $h$ the significant wave height, $\bar g$ and $\bar h$ damage thresholds, $\psi$ the angle between heading and waves (beam seas are the most dangerous~\cite{wolfson}), and $(x)_+ = \max(x,0)$. Each event adds 0.25 to the damage level $d$ and slows the drone. At $d=1$, or when it leaves the area, the drone is lost. The base cell is safe and repairs the drone. The parameters are tentative ($\lambda_0$ is based on glider failure rates~\cite{brito2014}), and we will test the results' sensitivity to them.
+
+\subsection{MDP and mission specification}
+We abstract the simulator into a finite-horizon MDP with a time step $\Delta$ of 3 to 6\,h over 14 days. A state $s = (c, d, w, t)$ holds the water cell $c$, the damage level $d \in \{0, 0.25, \dots, 1\}$, a regional weather level $w \in \{\text{calm}, \text{building}, \text{storm}\}$, and the time $t$. There are two additional absorbing states: \emph{lost} and \emph{home}. The actions are to sail one of $K$ compass headings, to wait, or, in the base cell only, to dock. Transitions factor as $P_W(w' \mid w)\,P_{CD}(c', n \mid c, d, a, w)$, where $n$ is the number of damage events during the step. The two LTL$_f$ objectives are
+\begin{equation*}
+\begin{aligned}
+\varphi_{ret} ={} & \G \neg lost \;\wedge\; \F home,\\
+\varphi_{mis} ={} & \F\big(cp_1 \wedge \tau_1 \wedge \F(cp_2 \wedge \tau_2 \wedge \cdots \\
+& \quad \F(cp_5 \wedge \tau_5 \wedge \F home))\big):
+\end{aligned}
+\end{equation*}
+the drone must return safely, and the mission is to visit five checkpoints $cp_i$ in order within the time windows $\tau_i$ and then dock.
+
+\subsection{Problem}
+For a threshold $p = 0.95$, we first check feasibility: if $V_{ret}(s_0) = \max_\pi \Pr^\pi_{s_0}(\varphi_{ret}) < p$, we report $V_{ret}(s_0)$ and stop. Otherwise we compute a policy that solves
+\begin{equation}
+\max_{\pi}\ \Pr^{\pi}_{s_0}(\varphi_{mis}) \quad \text{subject to} \quad \Pr^{\pi}_{s_0}(\varphi_{ret}) \ge p,
+\label{eq:cmdp}
+\end{equation}
+and during execution we monitor $V_{ret}(s_t)$ and report when it falls below $p$.
+
+\section{Proposed Approach}
+\subsection{Building the MDP from data}
+\emph{Weather chain.} We label each hour of the training months with a regional level by thresholding the region-wide maximum gust and wave height, then estimate $P_W$ by counting level-to-level transitions at lag $\Delta$. Per-cell conditions at each level are the empirical distributions of that cell's gusts, waves, and currents over hours with that level.
+ 
+\emph{Motion and damage.} For each cell, damage level, action, and weather level, we run the simulator many times from random start points in the cell and with sampled conditions for $\Delta$ hours. From each run we record the landing cell and the number of damage events together, and estimate $P_{CD}$ from these pairs. Damage events in the simulator follow \eqref{eq:hazard} along the path actually sailed. Headings too close to the wind or against strong current lead to small or no progress, land cells are excluded, and runs that leave the area count as lost.
+ 
+\subsection{Synthesis}
+We translate $\varphi_{mis}$ into a DFA. Because the drone visits checkpoints in order, the DFA state is a progress counter $k \in \{0,\dots,5\}$ plus two sinks, \emph{done} and \emph{failed}; it moves to \emph{failed} when a window closes before its checkpoint is visited. The product $\mathcal{M} \otimes \mathcal{A}$ therefore adds a factor of 8. Since time is part of the state, all values are computed by backward induction from $t = H$ to $0$, one time slice at a time (about $120\,N^2$ states per slice, e.g., roughly $10^5$ for $N = 30$; this count and the simulation runs needed to estimate $P_{CD}$ determine how fine a grid we can afford).
+\begin{enumerate}
+\item \emph{Return values and feasibility.} Compute $V_{ret}(s)$ and a return-optimal policy $\pi_{ret}$ by backward induction. If $V_{ret}(s_0) < p$, the planner reports infeasibility together with $V_{ret}(s_0)$ and produces no mission policy.
+\item \emph{Recoverable region.} The set $R_p = \{s : V_{ret}(s) \ge p\}$ contains the states from which a return with probability $p$ is still possible. Outside it, no controller can meet the threshold. $R_p$ is a necessary condition, not an invariant: a policy cannot be forced to stay inside it, because every action carries some risk of damage.
+\item \emph{Constrained mission policy.} We solve \eqref{eq:cmdp} with a Lagrangian weight $\mu \ge 0$: for fixed $\mu$, backward induction on the product maximizes $\Pr(\varphi_{mis}) + \mu \Pr(\varphi_{ret})$, which is a reachability reward of $1 + \mu$ for docking after a completed mission and $\mu$ for docking otherwise. We evaluate the resulting policy's return probability with a second backward pass and bisect on $\mu$ to find the smallest weight for which it is at least $p$. In \emph{failed} states the policy follows $\pi_{ret}$. Restricting to deterministic policies makes the result slightly conservative, since the exact optimum of \eqref{eq:cmdp} may randomize between two policies~\cite{altman1999}.
+\item \emph{Runtime monitor.} At every step the controller reports $V_{ret}(s_t)$. If it falls below $p$, the controller announces that the threshold can no longer be met from the current state and switches to $\pi_{ret}$; if it is zero, it reports that no return is possible. Switching to $\pi_{ret}$ can only raise the return probability, so the constraint in \eqref{eq:cmdp} still holds.
+\end{enumerate}
+As a comparison that uses the almost-sure algorithms from the course, we also consider the variant with $\lambda_0 = 0$, in which damage is impossible below the thresholds. There a probability-one return region exists and can be computed as a graph fixed point; we compare it with $R_p$.
+ 
+All steps are implemented as our own backward induction in NumPy and SciPy with sparse matrices, applying $P_W$ and $P_{CD}$ as separate factors. We use pymdptoolbox~\cite{pymdptoolbox} only to cross-check the solver on a small instance.
+ 
+\subsection{Evaluation}
+We fit the weather chain on part of the 2025 data and test on held-out months. To separate the sources of error we evaluate at three levels: (a) the policy run inside the MDP, which must reproduce the computed probabilities and checks the implementation; (b) the continuous simulator with weather sampled from the fitted chain, which isolates the error of the motion and damage abstraction; and (c) the continuous simulator replaying held-out real weather, which adds the error of the weather model. Because an optimal policy sits exactly on the constraint, we synthesize with a margin (for example $p = 0.97$) and report the achieved return rate with a confidence interval. Missions are started at many dates; runs through the same storm are not independent, so intervals are computed by resampling whole weeks.
+ 
+We compare with two baselines: a straight-line waypoint follower and a threshold rule that avoids cells with gusts above a fixed value and returns to base when damaged. The metrics are the mission success rate, the return rate, the loss rate, and the gap between the probabilities the MDP predicts and the rates the simulator achieves.
+ 
+\section{Expected Outcomes}
+We expect to deliver: the feasibility verdict and $V_{ret}(s_0)$ for each weather level at departure, showing in which conditions the planner refuses to start; maps of $V_{ret}$ and of the recoverable region $R_p$ for each weather and damage level, showing how far from base the drone can go and still return with 95\% probability; a trade-off curve of mission success against $p$ (from 0.8 to 0.99); and an interpretable policy, for example waiting out a building storm, avoiding wind-against-current areas, or giving up the mission and returning after a damage event. We expect the synthesized policy to keep its return rate at or above $p$ in simulation, within the confidence interval, while the baselines either lose drones in storms or abandon missions unnecessarily.
+
+\section{Questions for the Instructor}
+\begin{enumerate}
+\item Is a probability threshold for the return guarantee, enforced as a constraint on the initial state with the recoverable region $R_p$ used for runtime monitoring, an appropriate substitute for an almost-sure objective, or would you prefer a stricter formulation that keeps the drone inside $R_p$ at every step (which is not always possible, as noted above)?
+\item Is it acceptable to encode the time windows as time-dependent labels with time in the state, rather than in the automaton?
+\item Our transition probabilities are estimated from simulation and historical data, so the guarantees hold for the abstraction rather than the real system. Is validating them on held-out storms in the continuous simulator sufficient evaluation?
+\item For an extension, would you prefer modeling the weather adversarially (a stochastic game) or a richer spatial weather model?
+\end{enumerate}
+
+
+\begin{thebibliography}{00}
+
+\bibitem{saildrone2021} Saildrone, ``Sailing into the eye of the storm,'' Jun. 2021. [Online]. Available: \url{https://www.saildrone.com/news/tropical-atlantic-hurricane-mission-launch}
+
+\bibitem{gpsworld2024} J. Khalil, ``Saildrone, NOAA initiate tracking of seasonal hurricane activity,'' \textit{GPS World}, Aug. 2024. [Online]. Available: \url{https://www.gpsworld.com/saildrone-noaa-initiate-tracking-of-seasonal-hurricane-activity/}
+
+\bibitem{gcaptain2018} F. Pickhardt, ``High wind and wave events crossing the Gulf Stream, explained,'' \textit{gCaptain}, Mar. 2018. [Online]. Available: \url{https://gcaptain.com/high-wind-wave-events-crossing-gulf-stream-explained/}
+
+\bibitem{baier2008} C. Baier and J.-P. Katoen, \textit{Principles of Model Checking}. Cambridge, MA: MIT Press, 2008.
+
+\bibitem{ding2014} X. Ding, S. L. Smith, C. Belta, and D. Rus, ``Optimal control of Markov decision processes with linear temporal logic constraints,'' \textit{IEEE Trans. Autom. Control}, vol. 59, no. 5, pp. 1244--1257, 2014.
+
+\bibitem{degiacomo2013} G. De Giacomo and M. Y. Vardi, ``Linear temporal logic and linear dynamic logic on finite traces,'' in \textit{Proc. 23rd Int. Joint Conf. Artificial Intelligence (IJCAI)}, 2013, pp. 854--860.
+
+\bibitem{puterman1994} M. L. Puterman, \textit{Markov Decision Processes: Discrete Stochastic Dynamic Programming}. New York: Wiley, 1994.
+
+\bibitem{altman1999} E. Altman, \textit{Constrained Markov Decision Processes}. Boca Raton, FL: Chapman \& Hall/CRC, 1999.
+
+\bibitem{alshiekh2018} M. Alshiekh, R. Bloem, R. Ehlers, B. K\"{o}nighofer, S. Niekum, and U. Topcu, ``Safe reinforcement learning via shielding,'' in \textit{Proc. AAAI Conf. Artificial Intelligence}, 2018, pp. 2669--2678.
+
+\bibitem{paravisi2019} M. Paravisi, D. H. Santos, V. Jorge, G. Heck, L. M. Gon\c{c}alves, and A. Amory, ``Unmanned surface vehicle simulator with realistic environmental disturbances,'' \textit{Sensors}, vol. 19, no. 5, p. 1068, 2019.
+
+\bibitem{formalsailor} S. Sundal, K. Agarwal, and C. Keller, ``formal-sailor: Sailing-drone simulator,'' GitHub repository, 2026. [Online]. Available: \url{https://github.com/Spaishunter/formal-sailor}
+
+\bibitem{openmeteo} P. Zippenfenig, ``Open-Meteo.com weather API,'' Zenodo, 2023, doi: 10.5281/ZENODO.7970649. Data licensed under CC BY 4.0.
+
+\bibitem{pymdptoolbox} S. Cordwell, ``pymdptoolbox: Markov decision process toolbox for Python,'' GitHub repository. [Online]. Available: \url{https://github.com/sawcordwell/pymdptoolbox}
+
+\end{thebibliography}
+\end{document}

@@ -8,6 +8,12 @@ Each step:
 5. stop on land, outside the map, at the end of the data, or when the vessel
    is lost.
 
+An optional base cell is a safe harbour: no damage there, a vessel inside it is
+repaired (damage back to 0), ``moored = True`` keeps it in place, and ``dock()``
+ends the run with status HOME. With ``harbour = True`` (the default) a vessel
+that sails into the base cell moors there by itself; a controller departs by
+setting ``moored = False``.
+
 Positions are km on the map grid. The grid's x/y axes are treated as east/north
 (exact at the centre, within about 1 degree elsewhere; see mapbuilder.grid).
 """
@@ -30,6 +36,7 @@ class Status(str, Enum):
     LOST = "lost (damage)"
     END_OF_DATA = "end of data"
     NO_DATA = "no marine data"
+    HOME = "home (docked)"
 
 
 @dataclass(frozen=True)
@@ -46,7 +53,8 @@ class TrackPoint:
 
 class Simulation:
     def __init__(self, env: Environment, vessel: Vessel, start_xy: tuple[float, float] = (0.0, 0.0),
-                 start_time=None, dt_s: float = 60.0, seed: int | None = None):
+                 start_time=None, dt_s: float = 60.0, seed: int | None = None,
+                 base_cell: tuple[int, int] | None = None):
         if dt_s <= 0:
             raise ValueError("dt_s must be positive")
         self.env = env
@@ -62,6 +70,18 @@ class Simulation:
             raise ValueError(f"start position {start_xy} km is outside the map")
         if env.land[iy, ix]:
             raise ValueError(f"start position {start_xy} km is on land")
+        if base_cell is not None:
+            by, bx = int(base_cell[0]), int(base_cell[1])
+            if not (0 <= by < env.land.shape[0] and 0 <= bx < env.land.shape[1]):
+                raise ValueError(f"base cell {base_cell} is outside the map")
+            if env.land[by, bx]:
+                raise ValueError(f"base cell {base_cell} is on land")
+            base_cell = (by, bx)
+        self.base_cell = base_cell
+        #: hold position while in the base cell (a moored vessel does not drift)
+        self.moored = False
+        #: moor automatically when sailing into the base cell
+        self.harbour = True
         self.status = Status.RUNNING
         self.events: list[tuple[float, str]] = []
         self.last_output: VesselOutput | None = None
@@ -78,6 +98,23 @@ class Simulation:
     @property
     def running(self) -> bool:
         return self.status is Status.RUNNING
+
+    @property
+    def cell(self) -> tuple[int, int]:
+        iy, ix, _ = self.env.cell_of(self.x_km, self.y_km)
+        return iy, ix
+
+    @property
+    def in_base(self) -> bool:
+        return self.base_cell is not None and self.cell == self.base_cell
+
+    def dock(self) -> None:
+        """End the run at the base (status HOME). Only allowed inside the base cell."""
+        if not self.running:
+            raise RuntimeError("the simulation has already stopped")
+        if not self.in_base:
+            raise ValueError("can only dock inside the base cell")
+        self._stop(Status.HOME, "docked at base")
 
     def sample(self) -> EnvSample:
         return self.env.sample(self.t_s, self.x_km, self.y_km)
@@ -100,23 +137,39 @@ class Simulation:
             self._stop(Status.NO_DATA, "no wave/current data at this cell")
             return None
 
+        in_base = self.in_base
+        held = in_base and self.moored
         out = self.vessel.step(s, self.dt_s)
+        if held:
+            self.vessel.speed_mps = 0.0
+            out = VesselOutput(out.heading_deg, 0.0)
         self.last_output = out
 
-        if self.rng.random() < self.vessel.damage_probability(s, self.dt_s):
+        if in_base:
+            if self.vessel.damage > 0:
+                self.vessel.damage = 0.0
+                self.events.append((self.t_s, "repaired at base"))
+        elif self.rng.random() < self.vessel.damage_probability(s, self.dt_s):
             self.vessel.apply_damage()
             self.events.append((self.t_s, f"damage event, damage now {self.vessel.damage:.2f} "
                                           f"(gusts {s.wind_gusts:.1f} m/s, waves {s.wave_height:.1f} m)"))
 
         h = np.radians(out.heading_deg)
-        vx = out.speed_mps * np.sin(h) + s.current_u
-        vy = out.speed_mps * np.cos(h) + s.current_v
+        if held:
+            vx = vy = 0.0
+        else:
+            vx = out.speed_mps * np.sin(h) + s.current_u
+            vy = out.speed_mps * np.cos(h) + s.current_v
         self.sog_mps = float(np.hypot(vx, vy))
         if self.sog_mps > 1e-9:
             self.cog_deg = float(np.degrees(np.arctan2(vx, vy)) % 360.0)
         self.x_km += float(vx) * self.dt_s / 1000.0
         self.y_km += float(vy) * self.dt_s / 1000.0
         self.t_s += self.dt_s
+        if self.harbour and not in_base and self.in_base:
+            self.moored = True
+            self.vessel.speed_mps = 0.0
+            self.events.append((self.t_s, "entered the base and moored"))
         self._record()
 
         iy, ix, inside = self.env.cell_of(self.x_km, self.y_km)

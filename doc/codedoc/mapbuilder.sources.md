@@ -47,7 +47,8 @@ Frozen dataclass:
 | `lattice` | `f(lat_min, lat_max, lon_min, lon_max) -> (lat[], lon[])`: the native nodes covering the box plus one node of margin |
 | `marine` | True means the data is undefined over land (NaN on land cells) |
 | `extra_params` | extra query parameters, e.g. `wind_speed_unit=ms`, `cell_selection=nearest` |
-| `coverage_text()` | `"YYYY-MM-DD to yesterday (UTC)"`, used in error messages |
+| `lag_days` | archive delay: the newest allowed end date is today minus this (default 1; ERA5 uses 6) |
+| `coverage_text()` | `"YYYY-MM-DD to yesterday (UTC)"` (or `"... to N days before today"`), used in error messages |
 
 ### Registered sources
 
@@ -57,7 +58,9 @@ Frozen dataclass:
 | `WAVES` | waves | `meteofrance_wave` | 1/12° | `regular_lattice(1/12, 1/24)` | 2021-10-01 |
 | `CURRENTS` | currents | `meteofrance_currents` | 1/12° | `regular_lattice(1/12, 1/24)` | 2022-01-01 |
 
-`SOURCES = (WEATHER, WAVES, CURRENTS)`. `variable(name)` returns the `(Source, Variable)` pair for an output name and raises `KeyError` if there is none.
+`SOURCES = (WEATHER, WAVES, CURRENTS)`. `variable(name, sources=SOURCES)` returns the `(Source, Variable)` pair for an output name and raises `KeyError` if there is none.
+
+These are the Open-Meteo sources. The Copernicus provider has its own registry, `COPERNICUS_SOURCES`, with the same output names ([[mapbuilder.copernicus#Sources]]).
 
 The variables of each source are listed in [[dataset-format]].
 

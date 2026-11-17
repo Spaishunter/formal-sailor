@@ -15,6 +15,8 @@ Entry points:
 - Python: `build_map(...)` and `load_map(path)` in [[mapbuilder.build]]
 - CLI: `sailor-map build | preview | animate` in [[mapbuilder.cli]]
 
+Two providers deliver the data: **open-meteo** (default; point API with a call budget, [[open-meteo]]) and **copernicus** (bulk bounding-box downloads from ERA5 and Copernicus Marine with no per-point quota, for large maps; [[mapbuilder.copernicus]]). Both feed the same interpolation, fill and output steps.
+
 ## Pipeline
 
 ```mermaid
@@ -65,6 +67,8 @@ flowchart LR
 
 ## Extending
 
-- **New data source or forecast layer:** add a `Source` to [[mapbuilder.sources]]. See [[roadmap#Forecast layer]].
+- **New data source:** add a `Source` to [[mapbuilder.sources]].
+- **New bulk provider:** follow [[mapbuilder.copernicus]]: produce a `RawField` per source and add the provider to `PROVIDERS` in [[mapbuilder.build]].
+- **Forecast layer:** [[mapbuilder.forecasts]] (`sailor-map forecasts`) fetches archived wind forecasts for an existing map into a sibling file with a `lead_day` dimension. See [[roadmap#Forecast layer]].
 - **New output variable from an existing model:** add a `Variable` to that source. [[mapbuilder.build#Assembly]] picks it up automatically. Directions also need `magnitude` and `convention`.
 - **Bump `FORMAT_VERSION`** in [[mapbuilder.build]] whenever the dataset layout changes incompatibly, and update [[dataset-format]].
