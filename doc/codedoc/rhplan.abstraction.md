@@ -42,7 +42,7 @@ Helpers: `n_damage_levels(vessel)` (= 1 / `damage_per_event`, 4 for the Saildron
 
 For every step t, action a (K headings, then wait), damage level d and cell c, `samples_side`² runs of [[planner.batch]] start at points spread evenly over the cell, at the forecast time t · Δ, and run for Δ with the heading held (wait: point into the wind, moored in the harbour).
 
-- **Motion** is deterministic given the weather; the start points give the spread over end cells. A run that enters a non-water cell, or comes within `edge_margin_km` of the map edge, is lost.
+- **Motion** is deterministic given the weather; the start points give the spread over end cells. A run that enters a non-water cell, comes within `land_margin_km` of one (outside the base and checkpoint cells), or comes within `edge_margin_km` of the map edge, is lost.
 - **Damage**: `BatchSim.run(roll_damage=False)` integrates the hazard rate (equation (1) of the proposal, beam seas included) along each path, outside the harbour. The number of events is Poisson with that mean Λ: d' = d + n with probability e^−Λ Λⁿ / n!, and the tail n ≥ D − d is *lost*. With `T0` the background rate is left out.
 - **Checkpoints**: `cell_bits` is OR-ed over every cell the run is in after each simulator step, so the column records which checkpoints the path passed (`mask`). The automaton advances in order through the passed checkpoints ([[rhplan.synth#Mission automaton and terminal value]]).
 - **Harbour** (`base_repair`): a run that ends in the base cell has d' = 0, unless the damage events before arriving destroyed it.
@@ -50,6 +50,7 @@ For every step t, action a (K headings, then wait), damage level d and cell c, `
 ## Gotchas
 
 - **Edge geofence.** The MDP forgets where in its cell the drone is. Without a margin, a drone sailing along the map edge 200 m inside it was predicted safe (all start points of its cell 1.25 km or more inside) and was lost off the map in the simulator; on the demo all 5 losses of the policy at level c were of this kind. `edge_margin_km` (default half a cell) makes the abstraction conservative at the edge; the simulator still loses the drone only at the real edge.
+- **Coastline margin.** The same blind spot at coasts: all level-c losses of the planner on the island maps (Virgin Islands 2 March, Erin with GFS forecasts) were groundings where the drone cut the corner of a land cell between two water cells, and the start points of its cell had passed clear. `land_margin_km` counts a rollout as grounded once it comes that close to land. The default is the gap around each start point, `cell_km / (2 * samples_side)` (0.83 km for 5 km cells). Half a cell was too much: a harbour in a corner of the coast became unreachable, and the planner stayed in the base. The base and checkpoint cells are exempt, because the drone has to enter them even when they lie on a coast.
 
 - Within one step the speed does not drop after a damage event (damage is fixed at the start level along the path). The effect is small (one event = 0.25 · `damage_speed_loss`) and only matters for the rest of that step.
 - Within one step the order of passed checkpoints is lost: two checkpoints passed in the wrong order in the same step both count. Use shorter steps or farther-apart checkpoints if that matters.
@@ -58,7 +59,7 @@ For every step t, action a (K headings, then wait), damage level d and cell c, `
 
 ## Tests
 
-`test_batch_integrates_the_hazard_and_records_cells`, `test_reachable_only_model_gives_the_same_plan`, `test_window_rows_are_distributions_and_checkpoints_are_marked`, `test_window_model_save_load`, `test_checkpoint_bits`. See [[testing]].
+`test_batch_integrates_the_hazard_and_records_cells`, `test_land_margin_counts_paths_near_the_coast_as_grounded`, `test_land_margin_keeps_the_planner_off_the_coast`, `test_reachable_only_model_gives_the_same_plan`, `test_window_rows_are_distributions_and_checkpoints_are_marked`, `test_window_model_save_load`, `test_checkpoint_bits`. See [[testing]].
 
 ## Related
 

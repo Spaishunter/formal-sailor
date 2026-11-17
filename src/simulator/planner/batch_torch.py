@@ -25,7 +25,8 @@ import numpy as np
 
 from ..engine.environment import Environment
 from ..engine.vessel import Vessel
-from .batch import ALIVE, DESTROYED, GROUNDED, OUT_OF_BOUNDS, BatchResult
+from .batch import (ALIVE, DESTROYED, GROUNDED, NEAR_LAND_SUB, OUT_OF_BOUNDS, BatchResult,
+                    near_land_raster)
 
 _FIELDS = ("wind_speed", "wind_gusts", "wind_from_e", "wind_from_n", "wave_height",
            "wave_e", "wave_n", "swell_height", "swell_e", "swell_n", "current_u", "current_v")
@@ -145,7 +146,8 @@ class TorchBatchSim:
     # --- the run --------------------------------------------------------------------------
     def run(self, t0_s, x0_km, y0_km, heading_deg, damage0, duration_s: float, rng=None,
             speed0=None, roll_damage: bool = False, cell_bits: np.ndarray | None = None,
-            edge_margin_km: float = 0.0) -> BatchResult:
+            edge_margin_km: float = 0.0, land_margin_km: float = 0.0,
+            margin_exempt: np.ndarray | None = None) -> BatchResult:
         """Same arguments and result as ``BatchSim.run``; only
         ``roll_damage=False`` (hazard integration) is implemented."""
         if roll_damage:
@@ -174,6 +176,12 @@ class TorchBatchSim:
             bits = cb[iy * self.nx + ix]
         speed = None if speed0 is None else f(np.broadcast_to(speed0, (n,))).clone()
         dt_h = self.dt_s / 3600.0
+        near = None
+        if land_margin_km > 0:
+            nr = near_land_raster(np.asarray(self.water.cpu()).reshape(self.ny, self.nx),
+                                  self.env.cell_km, land_margin_km, margin_exempt)
+            near = torch.as_tensor(nr.reshape(-1), device=self.device)
+            sub, hx, nfx = NEAR_LAND_SUB, self.env.half_extent_km, nr.shape[1]
         for _ in range(int(round(duration_s / self.dt_s))):
             s = self._sample(t, iy, ix)
             wind_from = torch.rad2deg(torch.atan2(s["wind_from_e"], s["wind_from_n"])) % 360.0
@@ -207,9 +215,14 @@ class TorchBatchSim:
             entered = alive & ~in_base & (cy == by) & (cx == bx)
             moored |= entered
             speed = torch.where(entered, zeros, speed)
+            ground = ~self.water[cy * self.nx + cx]
+            if near is not None:
+                fy = torch.clamp(torch.floor((y + hx) / self.env.cell_km * sub).long(), 0, self.ny * sub - 1)
+                fx = torch.clamp(torch.floor((x + hx) / self.env.cell_km * sub).long(), 0, nfx - 1)
+                ground = ground | near[fy * nfx + fx]
             st = torch.where(damage >= 1.0, DESTROYED,
                              torch.where(~inside, OUT_OF_BOUNDS,
-                                         torch.where(~self.water[cy * self.nx + cx], GROUNDED, ALIVE)))
+                                         torch.where(ground, GROUNDED, ALIVE)))
             status = torch.where(alive, st.to(torch.int8), status)
             alive = status == ALIVE
             if not bool(alive.any()):

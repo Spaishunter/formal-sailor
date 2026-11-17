@@ -70,6 +70,7 @@ class ModelStore:
         return dict(forecast=sc.forecast.__dict__ if sc.forecast.kind != "perfect" else "perfect",
                     kind=self.fc.kind, step=sc.step_hours, window=sc.window_steps,
                     headings=sc.n_headings, samples=sc.samples_side, est_dt=sc.est_dt_s, margin=sc.edge_margin_km,
+                    land_margin=sc.land_margin_km,
                     vessel=sc.vessel, repair=sc.base_repair, base=self.rs.base,
                     cps=[np.flatnonzero(m).tolist() for m in self.rs.checkpoint_cells],
                     grid=[t.sizes["y"], t.sizes["x"], float(t["x"].values[1] - t["x"].values[0])],

@@ -204,6 +204,11 @@ def build_window(forecast: xr.Dataset, rs: ResolvedScenario, sc: RHScenario,
     bits = checkpoint_bits(rs)
     s = sc.samples_side
     margin = env.cell_km / 2 if sc.edge_margin_km is None else sc.edge_margin_km
+    land_margin = (env.cell_km / (2 * sc.samples_side) if sc.land_margin_km is None
+                   else sc.land_margin_km)
+    exempt = np.zeros(rs.water.shape, dtype=bool)        # base and checkpoints: entering is allowed
+    for k in [rs.base] + [j for m_ in rs.checkpoint_cells for j in np.flatnonzero(m_)]:
+        exempt[tuple(rs.cells[k])] = True
     off = ((np.arange(s) + 0.5) / s - 0.5) * env.cell_km
     ox, oy = (a.ravel() for a in np.meshgrid(off, off))
     S = ox.size
@@ -230,7 +235,8 @@ def build_window(forecast: xr.Dataset, rs: ResolvedScenario, sc: RHScenario,
         cc, dd, aa = r % C, (r // C) % D, r // (C * D)
         return sim.run(tt * step_s, cx[cc] + ox[jj], cy[cc] + oy[jj], heading[aa],
                        dd * vessel.damage_per_event, step_s, None, roll_damage=False,
-                       cell_bits=bits, edge_margin_km=margin)
+                       cell_bits=bits, edge_margin_km=margin, land_margin_km=land_margin,
+                       margin_exempt=exempt)
 
     batch, b_lo, b_hi = None, 0, 0
     for t in range(H):
@@ -281,7 +287,7 @@ def build_window(forecast: xr.Dataset, rs: ResolvedScenario, sc: RHScenario,
             M.sum_duplicates()
             out.append(M)
     meta = dict(vessel=vessel.__name__, lambda0=vessel.damage_base_per_h, edge_margin_km=margin,
-                device=str(getattr(sim, "device", "numpy")),
+                land_margin_km=land_margin, device=str(getattr(sim, "device", "numpy")),
                 origin=origin, v_max_mps=None if v_max is None else round(v_max, 3),
                 rollouts=int(sum(x.size for x in sels)), rollouts_full=int(H * idx_all.size),
                 samples=S, est_dt_s=sc.est_dt_s, window_steps=H,

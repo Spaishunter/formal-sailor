@@ -300,7 +300,8 @@ def test_controllers_and_levels_run(small):
         assert 0 <= r.k_final <= 2
         if ctl.name == "rh-policy":
             assert r.windows and r.windows[0]["pr_lost"] <= sc.plan_delta + 1e-12
-            assert len(r.windows) == int(np.ceil(r.hours / sc.replan_hours + 1e-9)) or r.success
+            # a replan at every replan_hours, but not at the very end (the mission stops first)
+            assert len(r.windows) == int(np.floor(r.hours / sc.replan_hours - 1e-9)) + 1 or r.success
     a = run_mission_mdp(rs, sc, store, pl, when, seed=2)
     assert a.outcome in ("success", "lost", "aborted", "timeout")
 
@@ -358,7 +359,9 @@ def test_torch_batch_matches_numpy(season, device):
     iy, ix = np.argwhere(water)[5]
     bits = np.arange(water.size, dtype=np.int64).reshape(water.shape) % 4
     t, x, y, hd, d = _batch_inputs(env, water)
-    kw = dict(roll_damage=False, cell_bits=bits, edge_margin_km=1.0)
+    exempt = np.zeros(water.shape, bool)
+    exempt[iy, ix] = True
+    kw = dict(roll_damage=False, cell_bits=bits, edge_margin_km=1.0, land_margin_km=1.0, margin_exempt=exempt)
     a = BatchSim(env, v, water, (iy, ix), 300).run(t, x, y, hd, d, 3 * 3600, None, **kw)
     b = TorchBatchSim(env, v, water, (iy, ix), 300, device=device).run(t, x, y, hd, d, 3 * 3600, **kw)
     same = (a.status == b.status) & (a.iy == b.iy) & (a.ix == b.ix)
@@ -383,6 +386,36 @@ def test_edge_margin_counts_paths_near_the_edge_as_lost(season):
         r = sim.run(np.zeros(1), x, y, np.array([0.0]), np.zeros(1), 600, None,
                     roll_damage=False, edge_margin_km=margin)
         assert bool(r.lost[0]) is lost
+
+
+def test_land_margin_counts_paths_near_the_coast_as_grounded(season):
+    from simulator.planner.batch import GROUNDED
+    env = Environment(season)
+    water = ~env.land & np.isfinite(env.wave_height).all(0)
+    # a water cell with land to its west and water to its north
+    iy, ix = next((int(a), int(b)) for a, b in np.argwhere(water)
+                  if b > 0 and not water[a, b - 1] and a + 1 < water.shape[0] and water[a + 1, b])
+    c, h = env.cell_km, env.half_extent_km
+    x = np.array([-h + ix * c + 0.5])                       # 0.5 km off the coast to the west
+    y = np.array([-h + (iy + 0.5) * c])
+    sim = BatchSim(env, VESSELS["saildrone"], water, None, 300)
+    exempt = np.zeros(water.shape, bool)
+    exempt[iy, ix] = True
+    for margin, ex, lost in ((0.0, None, False), (1.0, None, True), (1.0, exempt, False)):
+        r = sim.run(np.zeros(1), x, y, np.array([90.0]), np.zeros(1), 300, None,
+                    roll_damage=False, land_margin_km=margin, margin_exempt=ex)
+        assert bool(r.status[0] == GROUNDED) is lost, (margin, ex is not None)
+
+
+def test_land_margin_keeps_the_planner_off_the_coast(small):
+    env, rs, sc = small["env"], small["rs"], small["sc"]
+    off = RHScenario(**{**sc.__dict__, "land_margin_km": 0.0})
+    m_on = small["store"].get(env.times[48])
+    m_off = ModelStore(small["store"].fc, rs, off).get(env.times[48])
+    assert m_on.meta["land_margin_km"] == pytest.approx(env.cell_km / (2 * sc.samples_side))
+    lost_on = sum(T[:, m_on.lost_col].sum() for T in m_on.T)
+    lost_off = sum(T[:, m_off.lost_col].sum() for T in m_off.T)
+    assert lost_on > lost_off                               # coastal moves now carry a risk
 
 
 def test_viewer_sails_a_receding_horizon_mission(small):

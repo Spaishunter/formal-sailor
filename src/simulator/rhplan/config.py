@@ -67,6 +67,11 @@ class RHScenario:
     #: a rollout that comes this close to the map edge counts as lost (a
     #: geofence that covers where in its cell the drone really is); None = half a cell
     edge_margin_km: float | None = None
+    #: a rollout that comes this close to land counts as grounded, except in the
+    #: base and checkpoint cells (the coastline blind spot: the MDP does not know
+    #: where in its cell the drone is); None = the gap around each rollout start
+    #: point, cell / (2 * samples_side); 0 = off
+    land_margin_km: float | None = None
     #: build each window MDP only over the states reachable from the drone's
     #: cell (speed bound from the forecast); same solution, fewer rollouts; the
     #: model is then per (issue time, cell) instead of shared by all missions

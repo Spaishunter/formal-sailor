@@ -15,11 +15,12 @@ A vectorised copy of the engine's physics. Estimating P_CD needs millions of run
 
 `BatchSim(env, vessel_cls, water, base_cell=None, dt_s=60)`
 
-`run(t0_s, x0_km, y0_km, heading_deg, damage0, duration_s, rng, speed0=None, roll_damage=True, cell_bits=None, edge_margin_km=0.0) -> BatchResult` runs N particles. `heading_deg` NaN means **wait**: point into the wind, moored in the base cell. `speed0=None` starts each particle at its target speed (already under way).
+`run(t0_s, x0_km, y0_km, heading_deg, damage0, duration_s, rng, speed0=None, roll_damage=True, cell_bits=None, edge_margin_km=0.0, land_margin_km=0.0, margin_exempt=None) -> BatchResult` runs N particles. `heading_deg` NaN means **wait**: point into the wind, moored in the base cell. `speed0=None` starts each particle at its target speed (already under way).
 
 - `roll_damage=False`: no damage rolls (damage stays at `damage0`, `rng` may be None); instead `hazard_int` is the hazard rate integrated along each path outside the base cell (the Poisson mean of the number of damage events) and `weather_hazard_int` its weather part (without `damage_base_per_h`). Used by [[rhplan.abstraction]].
 - `cell_bits` (int [y, x]): OR-ed over the start cell and every cell a particle is in after each step (`bits`), e.g. which checkpoints a path passed.
 - `edge_margin_km` > 0: a particle that comes this close to the map edge is `OUT_OF_BOUNDS` (a conservative geofence for abstractions; the engine itself uses 0).
+- `land_margin_km` > 0: a particle that comes this close to a cell that is not water is `GROUNDED`, except inside the `margin_exempt` cells (bool [y, x]). The distance is looked up in `near_land_raster(water, cell_km, margin_km, exempt)`, a raster of `NEAR_LAND_SUB` = 8 sub-cells per cell side. `TorchBatchSim` uses the same raster.
 
 A GPU copy of the `roll_damage=False` path is [[planner.batch_torch]].
 

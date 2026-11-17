@@ -52,6 +52,25 @@ class BatchResult:
         return self.status != ALIVE
 
 
+#: sub-cells per cell side of the land-margin raster
+NEAR_LAND_SUB = 8
+
+
+def near_land_raster(water: np.ndarray, cell_km: float, margin_km: float,
+                     exempt: np.ndarray | None = None, sub: int = NEAR_LAND_SUB) -> np.ndarray:
+    """bool [ny*sub, nx*sub]: sub-cells closer than ``margin_km`` to a cell that
+    is not ``water`` (the land margin of the abstractions), False inside the
+    ``exempt`` cells (bool [ny, nx], e.g. the base and checkpoints)."""
+    from scipy.ndimage import distance_transform_edt
+    fine = np.repeat(np.repeat(np.asarray(water, bool), sub, axis=0), sub, axis=1)
+    step = cell_km / sub
+    near = distance_transform_edt(fine, sampling=step) - step / 2 < margin_km
+    near &= fine
+    if exempt is not None:
+        near &= ~np.repeat(np.repeat(np.asarray(exempt, bool), sub, axis=0), sub, axis=1)
+    return near
+
+
 def _wrap180(a: np.ndarray) -> np.ndarray:
     return (a + 180.0) % 360.0 - 180.0
 
@@ -119,7 +138,8 @@ class BatchSim:
 
     def run(self, t0_s, x0_km, y0_km, heading_deg, damage0, duration_s: float,
             rng: np.random.Generator | None, speed0=None, roll_damage: bool = True,
-            cell_bits: np.ndarray | None = None, edge_margin_km: float = 0.0) -> BatchResult:
+            cell_bits: np.ndarray | None = None, edge_margin_km: float = 0.0,
+            land_margin_km: float = 0.0, margin_exempt: np.ndarray | None = None) -> BatchResult:
         """Run N particles for ``duration_s``. ``heading_deg`` NaN means wait
         (point into the wind; moored in the base cell). ``speed0`` None starts
         each particle at its target speed (already under way).
@@ -131,7 +151,10 @@ class BatchSim:
         rate). ``cell_bits`` (int [y, x]) is OR-ed over every cell a particle
         is in after each step (``bits``), e.g. to record checkpoint visits.
         ``edge_margin_km`` > 0 counts a particle as OUT_OF_BOUNDS once it comes
-        that close to the map edge (a conservative geofence for abstractions)."""
+        that close to the map edge (a conservative geofence for abstractions).
+        ``land_margin_km`` > 0 likewise counts a particle as GROUNDED once it
+        comes that close to a cell that is not water, except inside the
+        ``margin_exempt`` cells (bool [y, x]); see ``near_land_raster``."""
         t = np.asarray(t0_s, dtype=float).copy()
         x = np.asarray(x0_km, dtype=float).copy()
         y = np.asarray(y0_km, dtype=float).copy()
@@ -151,6 +174,10 @@ class BatchSim:
         act = np.arange(n)
         lam = np.zeros(n) if not roll_damage else None
         lam_w = np.zeros(n) if not roll_damage else None
+        near = None
+        if land_margin_km > 0:
+            near = near_land_raster(self.water, self.env.cell_km, land_margin_km, margin_exempt)
+            sub, hx = NEAR_LAND_SUB, self.env.half_extent_km
         bits = None
         if cell_bits is not None:
             bits = np.asarray(cell_bits)[iy, ix].astype(np.int64)
@@ -198,9 +225,14 @@ class BatchSim:
             entered = ~in_base & (cy == by) & (cx == bx)       # harbour: moor on entry
             moored[act] |= entered
             speed[act] = np.where(entered, 0.0, speed[act])
+            ground = ~self.water[cy, cx]
+            if near is not None:
+                fy = np.clip(np.floor((y[act] + hx) / self.env.cell_km * sub).astype(int), 0, near.shape[0] - 1)
+                fx = np.clip(np.floor((x[act] + hx) / self.env.cell_km * sub).astype(int), 0, near.shape[1] - 1)
+                ground |= near[fy, fx]
             st = np.where(d >= 1.0, DESTROYED,
                           np.where(~inside, OUT_OF_BOUNDS,
-                                   np.where(~self.water[cy, cx], GROUNDED, ALIVE)))
+                                   np.where(ground, GROUNDED, ALIVE)))
             status[act] = st
             act = act[st == ALIVE]
         return BatchResult(x, y, iy, ix, damage, status, events, seen, lam, lam_w, bits)

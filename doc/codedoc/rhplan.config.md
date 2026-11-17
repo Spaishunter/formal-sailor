@@ -29,6 +29,7 @@ Frozen dataclass; `RHScenario.load(path)`, `from_dict` (rejects unknown keys, ig
 | `n_headings` | 8 | K |
 | `samples_side` | 3 | rollouts per (t, a, d, c): side² start points spread over the cell |
 | `edge_margin_km` | None | a rollout that comes this close to the map edge is lost (geofence); None = half a cell ([[rhplan.abstraction#Gotchas]]) |
+| `land_margin_km` | None | a rollout that comes this close to land is grounded, except in the base and checkpoint cells; None = `cell_km / (2 * samples_side)`, 0 = off ([[rhplan.abstraction#Gotchas]]) |
 | `reachable_only` | false | build each window MDP only over the states reachable from the drone's cell: same plan, fewer rollouts (4× fewer on the 2000 km map), but one model per (issue, cell) instead of one shared by all missions ([[rhplan.abstraction#Reachable states only]]) |
 | `est_dt_s` | 300 | simulator step of the rollouts (the evaluation uses `dt_s`) |
 | `base_repair` | true | the base cell is a harbour that moors and repairs |

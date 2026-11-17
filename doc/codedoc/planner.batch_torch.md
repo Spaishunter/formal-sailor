@@ -16,7 +16,7 @@ GPU rollouts. `TorchBatchSim` is a PyTorch copy of [[planner.batch]]'s `run(roll
 | Name | Meaning |
 |---|---|
 | `TorchBatchSim(env, vessel, water, base_cell=None, dt_s=60, device="auto", dtype=None)` | same constructor as `BatchSim` plus the device; dtype float32 on MPS, float64 elsewhere |
-| `run(t0_s, x0_km, y0_km, heading_deg, damage0, duration_s, rng=None, speed0=None, roll_damage=False, cell_bits=None, edge_margin_km=0)` | same arguments and `BatchResult` as `BatchSim.run`; `roll_damage=True` raises `NotImplementedError` |
+| `run(t0_s, x0_km, y0_km, heading_deg, damage0, duration_s, rng=None, speed0=None, roll_damage=False, cell_bits=None, edge_margin_km=0, land_margin_km=0, margin_exempt=None)` | same arguments and `BatchResult` as `BatchSim.run`; `roll_damage=True` raises `NotImplementedError` |
 | `available()` | PyTorch can be imported |
 | `resolve_device("auto")` | CUDA, else MPS, else CPU |
 | `default_device()` | `auto` if PyTorch and a GPU are present, else `numpy` (what the CLIs use without `--device`) |
