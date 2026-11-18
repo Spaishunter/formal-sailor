@@ -22,12 +22,8 @@ from typing import ClassVar
 
 import numpy as np
 
+from ..utils.angles import wrap180  # noqa: F401  (re-exported: engine.vessel.wrap180)
 from .environment import EnvSample
-
-
-def wrap180(deg: float) -> float:
-    """Normalise an angle difference to [-180, 180)."""
-    return (deg + 180.0) % 360.0 - 180.0
 
 
 @dataclass(frozen=True)

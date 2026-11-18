@@ -3,12 +3,11 @@
 Level (a), the policy inside the MDP, is ``solve.simulate_mdp``. This module
 runs level (b), weather sampled from the fitted chain, and level (c), replay of
 held-out real weather, for every controller on the same weather and seed.
-Missions can run in parallel worker processes (fork).
+Missions can run in parallel worker processes (``utils.parallel``: fork, or spawn on Windows).
 """
 
 from __future__ import annotations
 
-import multiprocessing as mp
 from collections.abc import Callable
 from dataclasses import dataclass
 
@@ -16,13 +15,13 @@ import numpy as np
 import xarray as xr
 
 from simulator.engine.environment import Environment
-from simulator.utils.stats import week_bootstrap, wilson  # noqa: F401  (used by summarise)
+from simulator.utils.parallel import pmap, shared
+from simulator.utils.stats import (by_level_and_controller, lost_reasons, start_weeks,  # noqa: F401
+                                   week_bootstrap, wilson)  # wilson, week_bootstrap: re-exported
 from .execute import Controller, run_mission
 from .scenario import ResolvedScenario
 from .solve import Mission
 from .weather import WeatherChain, chain_weather, weather_states
-
-_G: dict = {}     # shared with forked workers
 
 
 @dataclass
@@ -39,7 +38,7 @@ class EvalSetup:
 
 
 def _run_b(i: int) -> list[dict]:
-    st: EvalSetup = _G["setup"]
+    st: EvalSetup = shared["setup"]
     rng = np.random.default_rng(10_000 + i)
     occ = st.chain.occupancy
     w0 = int(rng.choice(occ.size, p=occ / occ.sum()))
@@ -55,7 +54,7 @@ def _run_b(i: int) -> list[dict]:
 
 
 def _run_c(args: tuple[int, int]) -> list[dict]:
-    st: EvalSetup = _G["setup"]
+    st: EvalSetup = shared["setup"]
     i, h = args
     rows = []
     for ctl in st.controllers:
@@ -66,23 +65,11 @@ def _run_c(args: tuple[int, int]) -> list[dict]:
 
 
 def _map(fn: Callable, items: list, workers: int, log: Callable[[str], None]) -> list[dict]:
-    out: list[dict] = []
-    if workers > 1:
-        with mp.get_context("fork").Pool(workers) as pool:
-            for j, rows in enumerate(pool.imap_unordered(fn, items)):
-                out.extend(rows)
-                if (j + 1) % 10 == 0:
-                    log(f"    {j + 1}/{len(items)} missions")
-    else:
-        for j, it in enumerate(items):
-            out.extend(fn(it))
-            if (j + 1) % 10 == 0:
-                log(f"    {j + 1}/{len(items)} missions")
-    return out
+    return [r for rows in pmap(fn, items, workers, log, "missions", every=10) for r in rows]
 
 
 def evaluate_b(setup: EvalSetup, n: int, workers: int = 1, log=print) -> list[dict]:
-    _G["setup"] = setup
+    shared["setup"] = setup
     return _map(_run_b, list(range(n)), workers, log)
 
 
@@ -101,47 +88,37 @@ def test_starts(env: Environment, test: np.ndarray, horizon_h: int, every_h: int
 
 def evaluate_c(setup: EvalSetup, test: np.ndarray, every_h: int, workers: int = 1,
                log=print) -> list[dict]:
-    _G["setup"] = setup
+    shared["setup"] = setup
     sc = setup.rs.scenario
     starts = test_starts(setup.env, test, setup.mission.horizon * sc.step_hours, every_h)
     return _map(_run_c, list(enumerate(starts)), workers, log)
 
 
 # --- metrics ----------------------------------------------------------------------
-
-
 def summarise(rows: list[dict]) -> list[dict]:
     """Per level and controller: rates with 95% intervals and the MDP's prediction."""
     out = []
-    for level in sorted({r["level"] for r in rows}):
-        for ctl in dict.fromkeys(r["controller"] for r in rows if r["level"] == level):
-            rr = [r for r in rows if r["level"] == level and r["controller"] == ctl]
-            n = len(rr)
-            mis = np.array([r["mission"] for r in rr], dtype=float)
-            ret = np.array([r["outcome"] in ("home", "refused") for r in rr], dtype=float)
-            lost = np.array([r["outcome"] == "lost" for r in rr], dtype=float)
-            timeout = np.array([r["outcome"] == "timeout" for r in rr], dtype=float)
-            refused = np.array([r["outcome"] == "refused" for r in rr], dtype=float)
-            row = dict(level=level, controller=ctl, n=n, mission=mis.mean(), returned=ret.mean(),
-                       lost=lost.mean(), timeout=timeout.mean(), refused=refused.mean())
-            if level == "c":
-                weeks = np.array([np.datetime64(r["start"][:10], "W").astype(int) for r in rr])
-                row["mission_ci"] = week_bootstrap(mis, weeks)
-                row["returned_ci"] = week_bootstrap(ret, weeks)
-            else:
-                row["mission_ci"] = wilson(int(mis.sum()), n)
-                row["returned_ci"] = wilson(int(ret.sum()), n)
-            pm = [r["pred_mis"] if r["pred_mis"] is not None else 0.0 for r in rr]
-            pr = [r["pred_ret"] if r["pred_ret"] is not None else 1.0 for r in rr]
-            if any(r["pred_mis"] is not None for r in rr) or ctl == "mdp-policy":
-                row["pred_mission"] = float(np.mean(pm))
-                row["pred_returned"] = float(np.mean(pr))
-            reasons: dict[str, int] = {}
-            for r in rr:
-                if r["outcome"] == "lost":
-                    reasons[r["lost_reason"]] = reasons.get(r["lost_reason"], 0) + 1
-            row["lost_reasons"] = reasons
-            out.append(row)
+    for level, ctl, rr in by_level_and_controller(rows):
+        n = len(rr)
+        mis = np.array([r["mission"] for r in rr], dtype=float)
+        ret = np.array([r["outcome"] in ("home", "refused") for r in rr], dtype=float)
+        lost = np.array([r["outcome"] == "lost" for r in rr], dtype=float)
+        timeout = np.array([r["outcome"] == "timeout" for r in rr], dtype=float)
+        refused = np.array([r["outcome"] == "refused" for r in rr], dtype=float)
+        row = dict(level=level, controller=ctl, n=n, mission=mis.mean(), returned=ret.mean(),
+                   lost=lost.mean(), timeout=timeout.mean(), refused=refused.mean())
+        if level == "c":
+            weeks = start_weeks(rr)
+            row["mission_ci"] = week_bootstrap(mis, weeks)
+            row["returned_ci"] = week_bootstrap(ret, weeks)
+        else:
+            row["mission_ci"] = wilson(int(mis.sum()), n)
+            row["returned_ci"] = wilson(int(ret.sum()), n)
+        pm = [r["pred_mis"] if r["pred_mis"] is not None else 0.0 for r in rr]
+        pr = [r["pred_ret"] if r["pred_ret"] is not None else 1.0 for r in rr]
+        if any(r["pred_mis"] is not None for r in rr) or ctl == "mdp-policy":
+            row["pred_mission"] = float(np.mean(pm))
+            row["pred_returned"] = float(np.mean(pr))
+        row["lost_reasons"] = lost_reasons(rr)
+        out.append(row)
     return out
-
-

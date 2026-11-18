@@ -12,10 +12,11 @@ import numpy as np
 import requests
 import xarray as xr
 
+from ..utils.angles import direction_to_uv
 from . import copernicus as C
 from . import fetch as F
 from .grid import GridSpec
-from .interp import Interpolator, direction_to_uv, fill_nearest
+from .interp import Interpolator, fill_nearest
 from .landmask import DEFAULT_LAND_THRESHOLD, MASK_SOURCE, land_fraction, land_mask, samples_per_side
 from .sources import ATTRIBUTION, SOURCES, Source
 

@@ -6,6 +6,8 @@ from typing import TYPE_CHECKING
 
 import numpy as np
 
+from .angles import to_components
+
 if TYPE_CHECKING:
     from ..engine.simulation import Simulation
 
@@ -31,8 +33,8 @@ def best_vmg_heading(sim: Simulation, target_xy: tuple[float, float],
         if allowed is not None and not allowed(h):
             continue
         sp = sim.vessel.target_speed(s, h)
-        r = np.radians(h)
-        v = (sp * np.sin(r) + s.current_u) * ux + (sp * np.cos(r) + s.current_v) * uy
+        e, n_ = to_components(h, sp)
+        v = (e + s.current_u) * ux + (n_ + s.current_v) * uy
         if v > best_v:
             best, best_v = float(h), v
     return best

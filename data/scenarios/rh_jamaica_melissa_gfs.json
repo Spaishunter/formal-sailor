@@ -1,0 +1,41 @@
+{
+  "comment": "rh_jamaica_melissa.json (Kingston into Hurricane Melissa, missions starting 23-26 Oct 2025) with the REAL archived wind forecasts instead of synthetic ones: NOAA GFS from the Open-Meteo Previous Runs API (sailor-map forecasts MAP), lead day L = the run available at 00 UTC of the issue day. Waves and currents have no archived forecasts: they stay recorded weather + synthetic errors.",
+  "name": "Kingston into Hurricane Melissa, real GFS forecasts (5 km)",
+  "base_xy_km": [
+    38.0,
+    92.0
+  ],
+  "checkpoints": [
+    {
+      "x_km": 96.0,
+      "y_km": -22.0
+    },
+    {
+      "x_km": 32.0,
+      "y_km": -83.0
+    },
+    {
+      "x_km": -74.0,
+      "y_km": -55.0
+    },
+    {
+      "x_km": 27.0,
+      "y_km": 78.0
+    }
+  ],
+  "window_days": 2,
+  "max_days": 6,
+  "samples_side": 3,
+  "delta": 0.05,
+  "synth_delta": 0.03,
+  "forecast": {
+    "kind": "archive",
+    "seed": 0,
+    "archive": "data/maps/map_+17.10_-77.20_5km_N60_20251021-20251103_1h_copernicus_forecasts.nc"
+  },
+  "test": [
+    "2025-10-23",
+    "2025-10-26"
+  ],
+  "start_every_h": 24
+}

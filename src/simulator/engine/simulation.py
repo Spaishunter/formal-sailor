@@ -25,6 +25,7 @@ from enum import Enum
 
 import numpy as np
 
+from ..utils.angles import bearing_deg
 from .environment import EnvSample, Environment
 from .vessel import Vessel, VesselOutput
 
@@ -162,7 +163,7 @@ class Simulation:
             vy = out.speed_mps * np.cos(h) + s.current_v
         self.sog_mps = float(np.hypot(vx, vy))
         if self.sog_mps > 1e-9:
-            self.cog_deg = float(np.degrees(np.arctan2(vx, vy)) % 360.0)
+            self.cog_deg = float(bearing_deg(vx, vy))
         self.x_km += float(vx) * self.dt_s / 1000.0
         self.y_km += float(vy) * self.dt_s / 1000.0
         self.t_s += self.dt_s

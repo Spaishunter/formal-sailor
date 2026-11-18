@@ -17,7 +17,6 @@ from __future__ import annotations
 
 import csv
 import json
-import multiprocessing as mp
 import time
 from collections.abc import Callable
 from pathlib import Path
@@ -26,7 +25,9 @@ import numpy as np
 import xarray as xr
 
 from simulator.engine.environment import Environment
-from simulator.utils.stats import week_bootstrap, wilson
+from simulator.utils.jsonio import to_json
+from simulator.utils.parallel import pmap, shared
+from simulator.utils.stats import by_level_and_controller, lost_reasons, start_weeks, week_bootstrap, wilson
 from simulator.utils.timeutil import period_mask
 from . import figures
 from .abstraction import build_window
@@ -36,8 +37,6 @@ from .runner import (ModelStore, NaiveController, RHPlanner, RHPolicyController,
                      ThresholdController, WaypointController, run_mission, run_mission_mdp)
 from .routing import IsochroneController, LineFollowingController
 from .synth import almost_sure_safe, forward_eval
-
-_G: dict = {}           # shared with forked workers
 
 CONTROLLERS = {"rh-policy": RHPolicyController, "waypoint": WaypointController,
                "threshold": ThresholdController, "naive": NaiveController,
@@ -74,49 +73,42 @@ def issue_times(env: Environment, sc: RHScenario, starts: list[int]) -> list:
 
 # --- workers -----------------------------------------------------------------------------
 def _build(when) -> float:
-    st = _G["store"]
+    st = shared["store"]
     t = time.time()
     st.get(when)
     return time.time() - t
 
 
-def _missions(task: tuple[str, int, int]) -> list[dict]:
-    level, i, h = task
-    g = _G
+def mission_tasks(levels: str, starts: list[int], controllers, mdp_runs: int) -> list[tuple]:
+    """One task per mission: (level, start index, start hour, part), where part is
+    the run number at level a and the controller name at levels b and c. Small
+    tasks keep every worker busy (one level-a start alone is ``mdp_runs`` missions)."""
+    tasks = []
+    for lv in levels:
+        for i, h in enumerate(starts):
+            parts = range(mdp_runs) if lv == "a" else controllers
+            tasks.extend((lv, i, h, p) for p in parts)
+    return tasks
+
+
+def _missions(task: tuple[str, int, int, int | str]) -> list[dict]:
+    level, i, h, part = task
+    g = shared
     sc, rs = g["sc"], g["rs"]
-    rows = []
     if level == "a":
-        for r in range(g["mdp_runs"]):
-            res = run_mission_mdp(rs, sc, g["store"], g["planner"], g["env"].times[h],
-                                  seed=1000 * i + r)
-            rows.append(dict(res.as_row(), level="a", run=i, rep=r, _windows=res.windows))
-        return rows
+        r = int(part)
+        res = run_mission_mdp(rs, sc, g["store"], g["planner"], g["env"].times[h],
+                              seed=1000 * i + r)
+        return [dict(res.as_row(), level="a", run=i, rep=r, _windows=res.windows)]
     env = g["env"] if level == "c" else g["env_b"]
-    for name in g["controllers"]:
-        ctl = CONTROLLERS[name]() if name != "rh-policy" else RHPolicyController(seed=i)
-        res = run_mission(env, rs, sc, ctl, g["store"], g["planner"], g["env"].times[h], seed=i,
-                          keep_track=(i == g["track_run"]))
-        row = dict(res.as_row(), level=level, run=i, rep=0, _windows=res.windows)
-        if res.track is not None:
-            row["_track"] = res.track
-        rows.append(row)
-    return rows
-
-
-def _pmap(fn: Callable, items: list, workers: int, log, what: str) -> list:
-    out = []
-    if workers > 1 and len(items) > 1:
-        with mp.get_context("fork").Pool(workers) as pool:
-            for j, r in enumerate(pool.imap_unordered(fn, items)):
-                out.append(r)
-                if (j + 1) % max(1, len(items) // 10) == 0:
-                    log(f"    {what}: {j + 1}/{len(items)}")
-    else:
-        for j, it in enumerate(items):
-            out.append(fn(it))
-            if (j + 1) % max(1, len(items) // 10) == 0:
-                log(f"    {what}: {j + 1}/{len(items)}")
-    return out
+    name = part
+    ctl = CONTROLLERS[name]() if name != "rh-policy" else RHPolicyController(seed=i)
+    res = run_mission(env, rs, sc, ctl, g["store"], g["planner"], g["env"].times[h], seed=i,
+                      keep_track=(i == g["track_run"]))
+    row = dict(res.as_row(), level=level, run=i, rep=0, _windows=res.windows)
+    if res.track is not None:
+        row["_track"] = res.track
+    return [row]
 
 
 # --- metrics -------------------------------------------------------------------------------
@@ -126,36 +118,30 @@ def summarise(rows: list[dict]) -> list[dict]:
     since missions through the same storm are correlated), mission time, and
     the loss probability the planner predicted."""
     out = []
-    for level in sorted({r["level"] for r in rows}):
-        for ctl in dict.fromkeys(r["controller"] for r in rows if r["level"] == level):
-            rr = [r for r in rows if r["level"] == level and r["controller"] == ctl]
-            n = len(rr)
-            succ = np.array([r["success"] for r in rr], float)
-            lost = np.array([r["outcome"] == "lost" for r in rr], float)
-            row = dict(level=level, controller=ctl, n=n, success=succ.mean(), lost=lost.mean(),
-                       aborted=np.mean([r["outcome"] == "aborted" for r in rr]),
-                       timeout=np.mean([r["outcome"] == "timeout" for r in rr]))
-            if level == "a":
-                row["success_ci"] = wilson(int(succ.sum()), n)
-                row["lost_ci"] = wilson(int(lost.sum()), n)
-            else:
-                weeks = np.array([np.datetime64(r["start"][:10], "W").astype(int) for r in rr])
-                row["success_ci"] = week_bootstrap(succ, weeks)
-                row["lost_ci"] = week_bootstrap(lost, weeks)
-            hrs = np.array([r["hours"] for r in rr if r["success"]], float)
-            row["hours_median"] = float(np.median(hrs)) if hrs.size else None
-            row["hours_mean"] = float(hrs.mean()) if hrs.size else None
-            pred = [r["pred_lost_exec_sum"] for r in rr if r["pred_lost_exec_sum"] is not None]
-            if pred:
-                row["pred_lost"] = float(np.mean(pred))
-                row["windows_mean"] = float(np.mean([r["windows"] for r in rr]))
-                row["monitor_steps_mean"] = float(np.mean([r["monitor_steps"] for r in rr]))
-            reasons: dict[str, int] = {}
-            for r in rr:
-                if r["outcome"] == "lost":
-                    reasons[r["lost_reason"]] = reasons.get(r["lost_reason"], 0) + 1
-            row["lost_reasons"] = reasons
-            out.append(row)
+    for level, ctl, rr in by_level_and_controller(rows):
+        n = len(rr)
+        succ = np.array([r["success"] for r in rr], float)
+        lost = np.array([r["outcome"] == "lost" for r in rr], float)
+        row = dict(level=level, controller=ctl, n=n, success=succ.mean(), lost=lost.mean(),
+                   aborted=np.mean([r["outcome"] == "aborted" for r in rr]),
+                   timeout=np.mean([r["outcome"] == "timeout" for r in rr]))
+        if level == "a":
+            row["success_ci"] = wilson(int(succ.sum()), n)
+            row["lost_ci"] = wilson(int(lost.sum()), n)
+        else:
+            weeks = start_weeks(rr)
+            row["success_ci"] = week_bootstrap(succ, weeks)
+            row["lost_ci"] = week_bootstrap(lost, weeks)
+        hrs = np.array([r["hours"] for r in rr if r["success"]], float)
+        row["hours_median"] = float(np.median(hrs)) if hrs.size else None
+        row["hours_mean"] = float(hrs.mean()) if hrs.size else None
+        pred = [r["pred_lost_exec_sum"] for r in rr if r["pred_lost_exec_sum"] is not None]
+        if pred:
+            row["pred_lost"] = float(np.mean(pred))
+            row["windows_mean"] = float(np.mean([r["windows"] for r in rr]))
+            row["monitor_steps_mean"] = float(np.mean([r["monitor_steps"] for r in rr]))
+        row["lost_reasons"] = lost_reasons(rr)
+        out.append(row)
     return out
 
 
@@ -199,10 +185,10 @@ def run_rh_pipeline(ds: xr.Dataset, sc: RHScenario, out_dir: str | Path, workers
 
     # --- window MDPs, one per forecast ----------------------------------------------------
     t0 = time.time()
-    _G.update(store=store)
+    shared.update(store=store)
     # on a GPU the models are built in this process (one device context, no fork)
     # with reachable_only the models depend on the drone's cell: built during the missions
-    secs = [0.0] if sc.reachable_only else _pmap(
+    secs = [0.0] if sc.reachable_only else pmap(
         _build, issues, 1 if device != "numpy" else workers, log, f"window MDPs ({device})")
     timings["models"] = time.time() - t0
     summary["model_build_s"] = dict(mean=float(np.mean(secs)), max=float(np.max(secs)),
@@ -244,10 +230,10 @@ def run_rh_pipeline(ds: xr.Dataset, sc: RHScenario, out_dir: str | Path, workers
                          sc.replan_hours)]
         env_b_ds = forecast_truth(fc, lattice, sc.replan_hours)
         env_b = Environment(env_b_ds)
-    _G.update(sc=sc, rs=rs, env=env, env_b=env_b, planner=planner, store=store,
+    shared.update(sc=sc, rs=rs, env=env, env_b=env_b, planner=planner, store=store,
               controllers=list(controllers), mdp_runs=mdp_runs, track_run=0)
-    tasks = [(lv, i, h) for lv in levels for i, h in enumerate(starts)]
-    rows = [r for rs_ in _pmap(_missions, tasks, workers, log, "missions") for r in rs_]
+    tasks = mission_tasks(levels, starts, list(controllers), mdp_runs)
+    rows = [r for rs_ in pmap(_missions, tasks, workers, log, "missions") for r in rs_]
     timings["missions"] = time.time() - t0
     tracks = {}
     for r in rows:
@@ -267,10 +253,10 @@ def run_rh_pipeline(ds: xr.Dataset, sc: RHScenario, out_dir: str | Path, workers
     for dl in deltas:
         sc_d = sc.replace(delta=float(dl), synth_delta=None)
         planner_d = RHPlanner(store, rs, sc_d, env.cell_km)
-        _G.update(sc=sc_d, planner=planner_d, controllers=["rh-policy"], track_run=-1)
+        shared.update(sc=sc_d, planner=planner_d, controllers=["rh-policy"], track_run=-1)
         lv = "c" if "c" in levels else "a"
-        rr = [r for x in _pmap(_missions, [(lv, i, h) for i, h in enumerate(starts)], workers,
-                               log, f"delta {dl}") for r in x]
+        rr = [r for x in pmap(_missions, mission_tasks(lv, starts, ["rh-policy"], mdp_runs),
+                              workers, log, f"delta {dl}") for r in x]
         for r in rr:
             r.pop("_windows", None)
         s = summarise(rr)[0]
@@ -279,7 +265,7 @@ def run_rh_pipeline(ds: xr.Dataset, sc: RHScenario, out_dir: str | Path, workers
                                                           "hours_median", "success_ci",
                                                           "lost_ci", "pred_lost")
                                                          if k in s}))
-    _G.update(sc=sc, planner=planner)
+    shared.update(sc=sc, planner=planner)
     summary["tradeoff"] = trade
     timings["tradeoff"] = time.time() - t0
 
@@ -299,21 +285,13 @@ def run_rh_pipeline(ds: xr.Dataset, sc: RHScenario, out_dir: str | Path, workers
             w.writerows(windows)
     timings["total"] = time.time() - t_all
     summary["timings_s"] = {k: round(v, 1) for k, v in timings.items()}
-    (out / "summary.json").write_text(json.dumps(summary, indent=1, default=_json))
+    (out / "summary.json").write_text(json.dumps(summary, indent=1, default=to_json))
     (out / "report.md").write_text(_report(summary, sc, ds))
     log(f"done in {timings['total']:.0f} s -> {out}")
     for s in summary["metrics"]:
         log(f"  level {s['level']} {s['controller']:>10}: success {s['success']:.2f}, "
             f"lost {s['lost']:.2f}, aborted {s['aborted']:.2f} (n={s['n']})")
     return summary
-
-
-def _json(o):
-    if isinstance(o, (np.floating, np.integer)):
-        return o.item()
-    if isinstance(o, np.ndarray):
-        return o.tolist()
-    return str(o)
 
 
 def _num(x, fmt: str) -> str:

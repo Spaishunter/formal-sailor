@@ -14,6 +14,8 @@ import xarray as xr  # noqa: E402
 from matplotlib.animation import FFMpegWriter, FuncAnimation, PillowWriter  # noqa: E402
 from matplotlib.colors import ListedColormap  # noqa: E402
 
+from ..utils.angles import to_components  # noqa: E402
+
 LAND_CMAP = ListedColormap([(0, 0, 0, 0), (0.55, 0.5, 0.42, 1.0)])
 
 PANELS = [
@@ -33,9 +35,7 @@ def _arrows(ds: xr.Dataset, name_u, name_v, t: int, colour_var: str):
     if name_u is not None:
         return ds[name_u].values[t], ds[name_v].values[t]
     # Waves: arrows show the propagation direction (opposite of "from").
-    rad = np.deg2rad(ds["wave_direction"].values[t] + 180.0)
-    h = ds[colour_var].values[t]
-    return h * np.sin(rad), h * np.cos(rad)
+    return to_components(ds["wave_direction"].values[t] + 180.0, ds[colour_var].values[t])
 
 
 def _time_index(ds: xr.Dataset, time: str | None, index: int | None) -> int:

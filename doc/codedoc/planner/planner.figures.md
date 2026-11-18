@@ -21,7 +21,7 @@ The result figures of [planner.pipeline](planner.pipeline.md), drawn headless wi
 | `policy_map(env, rs, policy, headings, t, k, path, title)` | arrows (headings), crosses (wait), diamonds (dock) at step t, automaton state k, damage 0 and 0.5 |
 | `tracks(env, rs, results, path, title)` | example tracks of several controllers over the current speed |
 
-Base: black square; checkpoints: numbered red dots; land: grey.
+Base: black square; checkpoints: numbered red dots; land: grey. The map extent, land layer, per-cell images, policy arrows and the attribution line come from [utils.plotting](../utils/utils.plotting.md), shared with the receding-horizon figures.
 
 ## Tests
 

@@ -1,0 +1,40 @@
+{
+  "comment": "Into Hurricane Melissa (Cat 5, October 2025): the drone departs from Kingston harbour, which the storm threatens from the start, and its checkpoints lie on Melissa's track south of Jamaica, where the hurricane sat nearly stationary on 25-27 Oct (NHC: 16.3N 76.3W on 26 Oct 09Z, 16.4N 77.2W on 26 Oct 21Z, 16.7N 78.4W on 27 Oct 21Z) before landfall near New Hope on 28 Oct. Loop: south-east of the storm, its centre on 26 Oct, west where it turned north, and back to the south coast. Map: sailor-map build --start 2025-10-21 --end 2025-11-03 --lat 17.1 --lon -77.2 --cell-km 5 --size 60 --provider copernicus (ERA5 + Copernicus Marine, 300 x 300 km; ERA5 wind is 0.25 deg, so the hurricane core is smoothed). Missions start 23-26 Oct, so every one meets the hurricane; 2-day windows and 6 days at most keep each mission and its last window inside the map.",
+  "name": "Kingston into Hurricane Melissa (5 km)",
+  "base_xy_km": [
+    38.0,
+    92.0
+  ],
+  "checkpoints": [
+    {
+      "x_km": 96.0,
+      "y_km": -22.0
+    },
+    {
+      "x_km": 32.0,
+      "y_km": -83.0
+    },
+    {
+      "x_km": -74.0,
+      "y_km": -55.0
+    },
+    {
+      "x_km": 27.0,
+      "y_km": 78.0
+    }
+  ],
+  "window_days": 2,
+  "max_days": 6,
+  "samples_side": 3,
+  "delta": 0.05,
+  "synth_delta": 0.03,
+  "forecast": {
+    "kind": "synthetic",
+    "seed": 0
+  },
+  "test": [
+    "2025-10-23",
+    "2025-10-26"
+  ],
+  "start_every_h": 24
+}

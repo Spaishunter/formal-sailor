@@ -27,6 +27,7 @@ from dataclasses import dataclass
 
 import numpy as np
 
+from ..utils.angles import bearing_deg, wrap180
 from .environment import Environment
 from .vessel import Vessel
 
@@ -71,10 +72,6 @@ def near_land_raster(water: np.ndarray, cell_km: float, margin_km: float,
     return near
 
 
-def _wrap180(a: np.ndarray) -> np.ndarray:
-    return (a + 180.0) % 360.0 - 180.0
-
-
 class BatchSim:
     def __init__(self, env: Environment, vessel: type[Vessel], water: np.ndarray,
                  base_cell: tuple[int, int] | None = None, dt_s: float = 60.0):
@@ -109,8 +106,8 @@ class BatchSim:
 
     def _target_speed(self, s, heading, damage):
         v = self.v
-        wind_from = np.degrees(np.arctan2(s["wind_from_e"], s["wind_from_n"])) % 360.0
-        twa = np.abs(_wrap180(wind_from - heading))
+        wind_from = bearing_deg(s["wind_from_e"], s["wind_from_n"])
+        twa = np.abs(wrap180(wind_from - heading))
         ratio = np.interp(twa, v.polar_twa_deg, v.polar_ratio)
         polar = np.minimum(v.max_speed_mps, ratio * s["wind_speed"])
         polar = np.where((twa < v.pointing_angle_deg) | (s["wind_speed"] <= 0), 0.0, polar)
@@ -185,7 +182,7 @@ class BatchSim:
             if act.size == 0:
                 break
             s = self._sample(t[act], iy[act], ix[act])
-            wind_from = np.degrees(np.arctan2(s["wind_from_e"], s["wind_from_n"])) % 360.0
+            wind_from = bearing_deg(s["wind_from_e"], s["wind_from_n"])
             heading = np.where(wait[act], wind_from, hd[act])
             d = damage[act]
             target = self._target_speed(s, heading, d)

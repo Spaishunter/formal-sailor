@@ -25,7 +25,7 @@ src/simulator/          the simulator (import name `simulator`)
   mapbuilder/           component 1: builds map datasets, `sailor-map` command
   engine/               environment, vessels, simulation loop, batch/GPU copies of the physics
   viewer/               interactive viewer and `sailor-sim` command
-  utils/                helpers shared by the simulator and the planners
+  utils/                helpers shared by the simulator and the planners (angles, process pools, statistics, ...)
 src/planners/           the planners (import name `planners`); they use the simulator, never the reverse
   planner/              MDP abstraction, synthesis, evaluation, `sailor-plan` command
   rhplan/               receding-horizon planner of the updated proposal, `sailor-rhplan` command

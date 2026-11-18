@@ -27,12 +27,12 @@ import scipy.sparse as sp
 from scipy.ndimage import distance_transform_edt
 from scipy.sparse.csgraph import dijkstra
 
-from simulator.engine.simulation import Simulation
 from simulator.engine.batch import BatchSim
+from simulator.engine.simulation import Simulation
+from simulator.utils.angles import angle_diff, bearing_deg
+from simulator.utils.navigation import hold_into_wind
 from ..planner.scenario import ResolvedScenario
 from .runner import Context, Controller, State
-from simulator.utils.angles import angle_diff
-from simulator.utils.navigation import hold_into_wind
 
 # 8 neighbours and the 8 knight moves: headings every 22.5 deg on average
 MOVES = ((0, 1), (1, 1), (1, 0), (1, -1), (0, -1), (-1, -1), (-1, 0), (-1, 1),
@@ -54,7 +54,7 @@ class Grid:
         self.length_km = np.empty(M)
         s = np.linspace(0.0, 1.0, 21)
         for m, (dy, dx) in enumerate(MOVES):
-            self.heading[m] = math.degrees(math.atan2(dx, dy)) % 360.0
+            self.heading[m] = bearing_deg(dx, dy)
             self.length_km[m] = cell_km * math.hypot(dy, dx)
             offs = {(int(np.floor(t * dy + 0.5 + ey)), int(np.floor(t * dx + 0.5 + ex)))
                     for t in s for ey in (-0.2, 0.2) for ex in (-0.2, 0.2)}
@@ -273,7 +273,7 @@ class IsochroneController(Controller):
             self.action = "no route"
         else:
             self.action = f"route, ETA {self.eta_h:.0f} h"
-        bearing = float(np.degrees(np.arctan2(tgt[0] - sim.x_km, tgt[1] - sim.y_km)) % 360.0)
+        bearing = float(bearing_deg(tgt[0] - sim.x_km, tgt[1] - sim.y_km))
         wind = sim.sample().wind_from_deg
         h = _crab(sim, bearing)
         close = sim.vessel.pointing_angle_deg + 5.0

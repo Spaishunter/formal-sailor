@@ -12,23 +12,15 @@ import numpy as np  # noqa: E402
 
 from simulator.engine.environment import Environment  # noqa: E402
 from simulator.utils.maps import map_extent  # noqa: E402
+from simulator.utils.plotting import action_arrows, cell_grid, credit, draw_land  # noqa: E402
 from .scenario import ResolvedScenario  # noqa: E402
 from .weather import LEVELS  # noqa: E402
 
 DAMAGE_LABELS = ("d = 0", "d = 0.25", "d = 0.5", "d = 0.75")
 
 
-def _grid(rs: ResolvedScenario, values: np.ndarray) -> np.ndarray:
-    g = np.full(rs.water.shape, np.nan)
-    g[rs.cells[:, 0], rs.cells[:, 1]] = values
-    return g
-
-
-
 def _decorate(ax, env: Environment, rs: ResolvedScenario, checkpoints: bool = True) -> None:
-    ext = map_extent(env.half_extent_km)
-    ax.imshow(np.where(env.land, 1.0, np.nan), origin="lower", extent=ext, cmap="Greys",
-              vmin=0, vmax=1.6, interpolation="nearest")
+    draw_land(ax, env, vmax=1.6, interpolation="nearest")
     iy, ix = rs.base_cell
     ax.plot(env.x_km[ix], env.y_km[iy], marker="s", color="black", ms=6, mec="white")
     if checkpoints:
@@ -40,10 +32,6 @@ def _decorate(ax, env: Environment, rs: ResolvedScenario, checkpoints: bool = Tr
     ax.set_yticks([])
 
 
-def _credit(fig, env: Environment) -> None:
-    fig.text(0.99, 0.005, env.attribution, ha="right", va="bottom", fontsize=6, color="0.4")
-
-
 def value_maps(env: Environment, rs: ResolvedScenario, V_ret0: np.ndarray, p: float,
                path: Path) -> None:
     """V_ret*(t = 0) for every weather level (rows) and damage level (columns),
@@ -53,7 +41,7 @@ def value_maps(env: Environment, rs: ResolvedScenario, V_ret0: np.ndarray, p: fl
     for w in range(3):
         for d in range(4):
             ax = axes[w, d]
-            g = _grid(rs, V_ret0[w, d])
+            g = cell_grid(rs, V_ret0[w, d])
             im = ax.imshow(g, origin="lower", extent=ext, vmin=0, vmax=1, cmap="viridis",
                            interpolation="nearest")
             ax.contour(np.nan_to_num(g, nan=0.0) >= p, levels=[0.5], origin="lower", extent=ext,
@@ -65,7 +53,7 @@ def value_maps(env: Environment, rs: ResolvedScenario, V_ret0: np.ndarray, p: fl
                 ax.set_ylabel(LEVELS[w], fontsize=9)
     fig.colorbar(im, ax=axes, shrink=0.6, label="best return probability V_ret (t = 0)")
     fig.suptitle(f"Return values; white line: recoverable region R_p (p = {p})", fontsize=10)
-    _credit(fig, env)
+    credit(fig, env)
     fig.savefig(path, dpi=130)
     plt.close(fig)
 
@@ -77,7 +65,7 @@ def region_compare(env: Environment, rs: ResolvedScenario, Rp: np.ndarray, AS: n
     ext = map_extent(env.half_extent_km)
     for w in range(3):
         code = Rp[w, 0].astype(int) + 2 * AS[w, 0].astype(int)
-        g = _grid(rs, code.astype(float))
+        g = cell_grid(rs, code.astype(float))
         cmap = matplotlib.colors.ListedColormap(["#d9d9d9", "#6baed6", "#fd8d3c", "#08519c"])
         axes[w].imshow(g, origin="lower", extent=ext, cmap=cmap, vmin=-0.5, vmax=3.5,
                        interpolation="nearest")
@@ -89,7 +77,7 @@ def region_compare(env: Environment, rs: ResolvedScenario, Rp: np.ndarray, AS: n
     fig.legend(handles=handles, loc="lower center", ncol=4, fontsize=8, bbox_to_anchor=(0.5, -0.08))
     fig.suptitle("Recoverable region R_p (main model) vs almost-sure return region (lambda_0 = 0)",
                  fontsize=10)
-    _credit(fig, env)
+    credit(fig, env)
     fig.savefig(path, dpi=130, bbox_inches="tight")
     plt.close(fig)
 
@@ -125,10 +113,7 @@ def policy_map(env: Environment, rs: ResolvedScenario, policy: np.ndarray, headi
             ax = axes[w, j]
             _decorate(ax, env, rs)
             a = policy[t, k, w, d]
-            mv = a < K
-            r = np.radians(headings[np.minimum(a, K - 1)])
-            ax.quiver(xs[mv], ys[mv], np.sin(r[mv]), np.cos(r[mv]), angles="xy", scale=28,
-                      width=0.004, color="tab:blue")
+            action_arrows(ax, xs, ys, a, headings, angles="xy", scale=28, width=0.004)
             ax.scatter(xs[a == K], ys[a == K], s=8, marker="x", color="tab:orange", label="wait")
             ax.scatter(xs[a == K + 1], ys[a == K + 1], s=18, marker="D", color="black", label="dock")
             ax.set_title(f"{LEVELS[w]}, {DAMAGE_LABELS[d]}", fontsize=9)
@@ -137,7 +122,7 @@ def policy_map(env: Environment, rs: ResolvedScenario, policy: np.ndarray, headi
             ax.set_ylim(-h, h)
     axes[0, 0].legend(fontsize=7, loc="lower right")
     fig.suptitle(title or f"Policy at step {t}, automaton state {k}", fontsize=10)
-    _credit(fig, env)
+    credit(fig, env)
     fig.savefig(path, dpi=130)
     plt.close(fig)
 
@@ -158,6 +143,6 @@ def tracks(env: Environment, rs: ResolvedScenario, results: list, path: Path, ti
     ax.set_ylim(-h, h)
     ax.legend(fontsize=7, loc="lower right")
     ax.set_title(title, fontsize=9)
-    _credit(fig, env)
+    credit(fig, env)
     fig.savefig(path, dpi=130)
     plt.close(fig)

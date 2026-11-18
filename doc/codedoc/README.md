@@ -73,12 +73,15 @@ Each module of `src/simulator/mapbuilder/` has a note named after its import pat
 
 `src/simulator/utils/`, overview in [utils](utils/utils.md):
 
-- [utils.angles](utils/utils.angles.md): compass bearing of a vector, smallest angle difference
+- [utils.angles](utils/utils.angles.md): compass bearings, angle wrapping, speed/direction ↔ components
 - [utils.maps](utils/utils.maps.md): `load_map`, `concat_maps`, `map_extent`
 - [utils.timeutil](utils/utils.timeutil.md): `period_mask` on a map's time axis
-- [utils.stats](utils/utils.stats.md): `wilson` and `week_bootstrap` intervals
+- [utils.stats](utils/utils.stats.md): `wilson` and `week_bootstrap` intervals, grouping of mission rows
 - [utils.navigation](utils/utils.navigation.md): `best_vmg_heading`, `hold_into_wind`
 - [utils.device](utils/utils.device.md): PyTorch device detection
+- [utils.parallel](utils/utils.parallel.md): process pools for fork (Linux, macOS) and spawn (Windows)
+- [utils.jsonio](utils/utils.jsonio.md): `to_json` for numpy values in `summary.json`
+- [utils.plotting](utils/utils.plotting.md): the map background of the result figures
 
 ## Planner modules
 

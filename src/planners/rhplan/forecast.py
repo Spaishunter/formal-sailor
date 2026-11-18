@@ -28,7 +28,7 @@ from __future__ import annotations
 import numpy as np
 import xarray as xr
 
-from simulator.utils.angles import bearing_deg
+from simulator.utils.angles import bearing_deg, to_components
 from .config import ForecastSpec
 
 HOUR = np.timedelta64(1, "h")
@@ -45,8 +45,6 @@ def _time_index(ds: xr.Dataset, when) -> int:
 def _step_h(ds: xr.Dataset) -> float:
     t = ds["time"].values
     return float((t[1] - t[0]) / HOUR) if t.size > 1 else 1.0
-
-
 
 
 class Forecaster:
@@ -101,8 +99,7 @@ class SyntheticForecast(Forecaster):
         for name, h, d in (("wave", "wave_height", "wave_direction"),
                            ("swell", "swell_height", "swell_direction")):
             if h in a and d in a:
-                r = np.radians(a[d])
-                a[f"_{name}_e"], a[f"_{name}_n"] = a[h] * np.sin(r), a[h] * np.cos(r)
+                a[f"_{name}_e"], a[f"_{name}_n"] = to_components(a[d], a[h])
 
     def _field(self, rng, lead_h: np.ndarray, sd: tuple[float, float]) -> np.ndarray:
         """[n, y, x] error field for lead times ``lead_h``."""

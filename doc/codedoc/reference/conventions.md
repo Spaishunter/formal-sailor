@@ -26,7 +26,7 @@ All angles are degrees **clockwise from north**, in [0, 360).
 
 Each variable states its convention in its `direction_convention` attribute ([dataset-format › Per-variable attributes](dataset-format.md#per-variable-attributes)).
 
-Never average or interpolate raw angles. Use vector components ([mapbuilder.interp › Interpolator](../mapbuilder/mapbuilder.interp.md#interpolator)).
+Never average or interpolate raw angles. Use vector components ([mapbuilder.interp › Interpolator](../mapbuilder/mapbuilder.interp.md#interpolator)). The conversions live in [utils.angles](../utils/utils.angles.md): `bearing_deg`, `to_components`, `direction_to_uv`, `uv_to_speed_dir`, `wrap180`, `angle_diff`.
 
 ## Vectors
 

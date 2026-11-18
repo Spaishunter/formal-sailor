@@ -39,7 +39,8 @@ import xarray as xr
 from . import fetch as F
 from .build import _interpolate, _resample_time, load_map, save_map
 from .grid import GridSpec
-from .interp import direction_to_uv, fill_nearest
+from ..utils.angles import direction_to_uv
+from .interp import fill_nearest
 from .sources import ATTRIBUTION, Source, Variable, regular_lattice
 
 PREVIOUS_RUNS_URL = "https://previous-runs-api.open-meteo.com/v1/forecast"

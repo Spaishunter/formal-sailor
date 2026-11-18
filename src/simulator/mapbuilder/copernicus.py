@@ -27,6 +27,7 @@ from typing import Callable
 import numpy as np
 import xarray as xr
 
+from ..utils.angles import bearing_deg, to_components, uv_to_speed_dir
 from .fetch import RawField
 from .grid import GridSpec
 from .sources import Source, Variable, variable
@@ -312,9 +313,7 @@ def _hourly(src_t: np.ndarray, a: np.ndarray, target: np.ndarray) -> np.ndarray:
 
 def _speed_dir(u: np.ndarray, v: np.ndarray, convention: str) -> tuple[np.ndarray, np.ndarray]:
     """Speed and compass direction from east/north motion components."""
-    speed = np.hypot(u, v)
-    sign = -1.0 if convention == "from" else 1.0
-    deg = np.degrees(np.arctan2(sign * u, sign * v)) % 360.0
+    speed, deg = uv_to_speed_dir(u, v, convention)
     return speed.astype(np.float32), deg.astype(np.float32)
 
 
@@ -344,10 +343,8 @@ def to_raw(source: Source, paths: list[Path], start: date, end: date) -> RawFiel
         values["precipitation"] = flat("tp")[idx] * 1000.0          # m -> mm
     elif source is CMEMS_WAVES:
         def interp_dir(dir_name: str, h: np.ndarray) -> np.ndarray:
-            rad = np.radians(flat(dir_name))
-            east = _hourly(src_t, h * np.sin(rad), target)
-            north = _hourly(src_t, h * np.cos(rad), target)
-            return (np.degrees(np.arctan2(east, north)) % 360.0).astype(np.float32)
+            e, n = to_components(flat(dir_name), h)
+            return bearing_deg(_hourly(src_t, e, target), _hourly(src_t, n, target)).astype(np.float32)
 
         hs, sw = flat("VHM0"), flat("VHM0_SW1")
         values["wave_height"] = _hourly(src_t, hs, target)

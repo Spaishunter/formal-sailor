@@ -18,6 +18,9 @@ from __future__ import annotations
 from dataclasses import dataclass
 
 import numpy as np
+
+# re-exported: callers import them from here
+from ..utils.angles import bearing_deg, direction_to_uv, to_components  # noqa: F401
 from scipy.spatial import Delaunay, cKDTree
 from scipy.sparse import csr_matrix
 
@@ -62,28 +65,16 @@ class Interpolator:
 
     def direction(self, deg: np.ndarray, magnitude: np.ndarray | None = None) -> np.ndarray:
         """Interpolate compass directions (deg clockwise from north) via components."""
-        rad = np.deg2rad(np.asarray(deg, float))
-        m = np.ones_like(rad) if magnitude is None else np.asarray(magnitude, float)
+        deg = np.asarray(deg, float)
+        m = np.ones_like(deg) if magnitude is None else np.asarray(magnitude, float)
         # Calm (zero-magnitude) nodes carry no direction information.
-        east = self.scalar(m * np.sin(rad))
-        north = self.scalar(m * np.cos(rad))
-        return components_to_direction(east, north)
+        east, north = to_components(deg, m)
+        return components_to_direction(self.scalar(east), self.scalar(north))
 
 
 def components_to_direction(east: np.ndarray, north: np.ndarray) -> np.ndarray:
-    out = np.rad2deg(np.arctan2(east, north)) % 360.0
-    return np.where(np.isnan(east) | np.isnan(north), np.nan, out)
-
-
-def direction_to_uv(speed: np.ndarray, deg: np.ndarray, convention: str) -> tuple[np.ndarray, np.ndarray]:
-    """Eastward (u) and northward (v) components of the motion.
-
-    ``convention='from'`` (wind, waves): the angle is where the flow comes from,
-    so the motion points the opposite way.
-    """
-    rad = np.deg2rad(deg)
-    sign = -1.0 if convention == "from" else 1.0
-    return sign * speed * np.sin(rad), sign * speed * np.cos(rad)
+    """Compass direction of east/north components; NaN where either is NaN."""
+    return bearing_deg(east, north)
 
 
 @dataclass

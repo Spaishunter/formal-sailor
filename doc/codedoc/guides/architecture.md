@@ -14,7 +14,7 @@ src/simulator/          the simulator (import name `simulator`)
   mapbuilder/           component 1: map builder, `sailor-map`
   engine/               environment, vessels, simulation loop, batch copies of the physics
   viewer/               interactive viewer and `sailor-sim` command
-  utils/                helpers shared by the simulator and the planners
+  utils/                helpers shared by the simulator and the planners: angles, maps, statistics, process pools, JSON, figures
 src/planners/           the planners (import name `planners`), built on the simulator
   planner/              MDP abstraction, synthesis, monitor, evaluation, `sailor-plan`
   rhplan/               receding-horizon planner (updated proposal), `sailor-rhplan`
@@ -91,6 +91,8 @@ The **map dataset** is the contract between the map builder and everything after
 | Viewer | matplotlib `FuncAnimation`, key bindings from `ControlSpec` ([viewer.app](../viewer/viewer.app.md)) | no extra GUI dependency; any vessel works without viewer changes |
 | MDP estimation | vectorised copy of the engine physics ([engine.batch](../engine/engine.batch.md)), tested against `Simulation` | millions of one-step runs in minutes instead of days |
 | Runtime monitor | built into the policy as a shield ([planner.solve](../planner/planner.solve.md)) | the computed probabilities are those of the controller that runs |
+| Shared helpers | one `simulator.utils` package that never imports `planners` ([utils](../utils/utils.md)) | one copy of angle maths, pools and statistics instead of one per component; no import cycles |
+| Parallel evaluation | fork where available, spawn on Windows, setup shared once per worker ([utils.parallel](../utils/utils.parallel.md)) | the same `--workers` on every platform |
 
 ## Dependencies
 

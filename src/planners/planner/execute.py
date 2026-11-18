@@ -22,6 +22,7 @@ import numpy as np
 from simulator.engine import VESSELS
 from simulator.engine.environment import Environment
 from simulator.engine.simulation import Simulation, Status
+from simulator.utils.angles import to_components
 from simulator.utils.navigation import best_vmg_heading, hold_into_wind
 from .estimate import DAMAGE_STEP, N_DAMAGE
 from .scenario import ResolvedScenario, Scenario
@@ -205,8 +206,8 @@ class ThresholdController(WaypointController):
         look = self.look or ctx.env.cell_km
 
         def ok(h: float) -> bool:
-            r = np.radians(h)
-            return not self._bad(ctx, sim, sim.x_km + look * np.sin(r), sim.y_km + look * np.cos(r))
+            dx, dy = to_components(h, look)
+            return not self._bad(ctx, sim, sim.x_km + dx, sim.y_km + dy)
         return ok
 
     def act(self, sim, s, ctx) -> None:

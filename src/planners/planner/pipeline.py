@@ -25,6 +25,7 @@ import xarray as xr
 
 from simulator.engine import VESSELS
 from simulator.engine.environment import Environment
+from simulator.utils.jsonio import to_json
 from . import figures
 from .estimate import TransitionModel, estimate
 from .evaluate import EvalSetup, evaluate_b, evaluate_c, summarise, test_starts
@@ -221,22 +222,12 @@ def run_pipeline(ds: xr.Dataset, sc: Scenario, out_dir: str | Path, samples: int
 
     timings["total"] = time.time() - t_all
     summary["timings_s"] = {k: round(v, 1) for k, v in timings.items()}
-    (out / "summary.json").write_text(json.dumps(summary, indent=2, default=_json))
+    (out / "summary.json").write_text(json.dumps(summary, indent=2, default=to_json))
     (out / "report.md").write_text(report(summary, env))
     log(f"done in {timings['total']:.0f} s; results in {out}")
     return summary
 
 
-def _json(o):
-    if isinstance(o, (np.integer,)):
-        return int(o)
-    if isinstance(o, (np.floating,)):
-        return float(o)
-    if isinstance(o, np.ndarray):
-        return o.tolist()
-    if isinstance(o, tuple):
-        return list(o)
-    return str(o)
 
 
 def _pct(x) -> str:

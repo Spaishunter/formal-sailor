@@ -20,11 +20,11 @@ Evaluation levels (b) and (c) of the proposal for every controller on the same w
 | `evaluate_c(setup, test, every_h, workers=1)` | missions starting every `every_h` hours in the test period, with the whole horizon inside it |
 | `test_starts(env, test, horizon_h, every_h)` | those start hours |
 | `summarise(rows)` | per level and controller: n, mission, returned (refused counts as returned), lost, timeout, refused, intervals, MDP prediction, loss reasons |
-| `wilson(k, n)`, `week_bootstrap(values, weeks)` | imported from [utils.stats](../utils/utils.stats.md): Wilson interval for level b, start-week bootstrap for level c |
+| `wilson(k, n)`, `week_bootstrap(values, weeks)` | re-exported from [utils.stats](../utils/utils.stats.md): Wilson interval at level b (independent missions), week bootstrap at level c (runs through the same storm are not independent) |
 
 ## Gotchas
 
-- `workers > 1` uses fork; the setup is shared through a module global.
+- `workers > 1` runs missions in worker processes through [utils.parallel](../utils/utils.parallel.md) (fork, or spawn on Windows); the `EvalSetup` is shared through `utils.parallel.shared`, so under spawn it is pickled once per worker.
 
 ## Tests
 

@@ -306,6 +306,42 @@ def test_controllers_and_levels_run(small):
     assert a.outcome in ("success", "lost", "aborted", "timeout")
 
 
+def test_mission_tasks_split_level_a_by_run_and_b_c_by_controller():
+    from planners.rhplan.pipeline import mission_tasks
+    t = mission_tasks("ac", [0, 24], ["waypoint", "rh-policy"], mdp_runs=3)
+    assert t[:3] == [("a", 0, 0, 0), ("a", 0, 0, 1), ("a", 0, 0, 2)]
+    assert len(t) == 2 * 3 + 2 * 2
+    assert t[-1] == ("c", 1, 24, "rh-policy")
+
+
+def test_spawned_workers_give_the_serial_missions(small, monkeypatch):
+    """Windows has no fork: the pool falls back to spawn and passes the shared
+    state to each worker; the missions must equal the serial ones."""
+    from planners.rhplan import pipeline as P
+    from simulator.utils import parallel
+    env = small["env"]
+    saved = dict(parallel.shared)
+    parallel.shared.clear()
+    parallel.shared.update(sc=small["sc"], rs=small["rs"], env=env, env_b=None, planner=small["planner"],
+                store=small["store"], controllers=["waypoint", "rh-policy"], mdp_runs=2,
+                track_run=-1)
+    tasks = P.mission_tasks("ac", [24 * 3], ["waypoint", "rh-policy"], mdp_runs=2)
+
+    def rows(workers):
+        out = [r for x in parallel.pmap(P._missions, tasks, workers) for r in x]
+        for r in out:
+            r.pop("_windows")
+        return sorted(out, key=lambda r: (r["level"], r["rep"], r["controller"]))
+
+    try:
+        serial = rows(1)
+        monkeypatch.setattr(parallel.mp, "get_all_start_methods", lambda: ["spawn"])
+        assert rows(2) == serial
+    finally:
+        parallel.shared.clear()
+        parallel.shared.update(saved)
+
+
 def test_carry_budget_shrinks_the_window_bound(small):
     sc = small["sc"].replace(budget="carry", delta=0.05)
     ctl = RHPolicyController()

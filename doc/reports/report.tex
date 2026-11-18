@@ -1,0 +1,181 @@
+\documentclass[conference]{IEEEtran}
+\IEEEoverridecommandlockouts
+
+\usepackage{cite}
+\usepackage{amsmath,amssymb,amsfonts}
+\usepackage{algorithmic}
+\usepackage{graphicx}
+\usepackage{textcomp}
+\usepackage{xcolor}
+\usepackage{url}
+\newcommand{\G}{\mathbf{G}\,}
+\newcommand{\F}{\mathbf{F}\,}
+\makeatletter
+\newcommand{\linebreakand}{%
+  \end{@IEEEauthorhalign}
+  \hfill\mbox{}\par
+  \mbox{}\hfill\begin{@IEEEauthorhalign}
+}
+\makeatother
+\def\BibTeX{{\rm B\kern-.05em{\sc i\kern-.025em b}\kern-.08em
+    T\kern-.1667em\lower.7ex\hbox{E}\kern-.125emX}}
+\begin{document}
+
+\title{Riding Out the Storm: Probabilistic Reachability for Storm-Safe Sailing Drone Navigation}
+
+\author{\IEEEauthorblockN{1\textsuperscript{st} Shan Sundal}
+\IEEEauthorblockA{\textit{Electrical and Computer Engineering} \\
+\textit{University of Florida}\\
+Gainesville, U.S. \\
+shan.sundal@ufl.edu}
+\and
+\IEEEauthorblockN{2\textsuperscript{nd} Krishiv Agarwal}
+\IEEEauthorblockA{\textit{Computer Science} \\
+\textit{University of Florida}\\
+Gainesville, U.S. \\
+krishiv.agarwal@ufl.edu}
+\linebreakand
+\IEEEauthorblockN{3\textsuperscript{rd} Colin Keller}
+\IEEEauthorblockA{\textit{Data Science} \\
+\textit{Zurich University of Applied Sciences}\\
+Zurich, Switzerland \\
+kellecol@students.zhaw.ch}
+}
+
+\maketitle
+
+\begin{abstract}
+Sailing drones collect ocean data far offshore, where storms can damage them or end their missions, but human pilots still plan their routes without a quantified risk of loss. We propose a planner that takes a sailing drone through a sequence of checkpoints as quickly as possible while keeping the probability of losing it below a bound $\delta$. We target three areas: a coastal one off Florida's Atlantic coast, an offshore one in the open Gulf of Mexico, and an island one around the Virgin Islands. Our simulator builds maps from real 2025 wind, wave, and current data and models damage as a random process driven by gusts and waves. Each day, the planner turns the latest forecast into a time-varying Markov decision process (MDP), solves a risk-constrained reachability problem against a temporal-logic mission, executes one day, and re-plans. It aborts when the bound cannot be met. We evaluate it by planning on archived forecasts and simulating the drone in the recorded weather.
+\end{abstract}
+
+\begin{IEEEkeywords}
+Markov decision processes, temporal logic, constrained MDPs, autonomous surface vehicles, sailing drones
+\end{IEEEkeywords}
+
+\section{Introduction and Motivation}
+Uncrewed sailing drones, such as Saildrone's wind- and solar-powered vehicles, collect ocean data far offshore, where they can meet storms strong enough to damage them. Some missions even seek such storms out: NOAA has steered them into Atlantic hurricanes since 2021 to measure inside the storm~\cite{noaa2021}. The drones sail autonomously, but pilots define their routes according to the weather~\cite{satnews2024}. To our knowledge, these plans carry no quantified probability that the drone completes its mission or survives it.
+
+The weather makes this a hard decision. Off Florida, wind opposing the north-flowing Gulf Stream makes waves shorter and steeper than the wind alone predicts, and they can break~\cite{gcaptain2018}. A route may be fast in calm weather and dangerous hours later, and a damaged drone is slower and more vulnerable. Choosing whether to press on, detour, or wait is a sequential decision under uncertainty, the setting of MDP synthesis from temporal logic~\cite{baier2008,ding2014}, and we want it backed by a computed loss probability.
+
+\section{Background and Related Work}
+Synthesis for MDPs against LTL solves reachability on the product of the MDP with an automaton for the formula~\cite{baier2008,ding2014}, and LTL$_f$ translates to a deterministic finite automaton (DFA)~\cite{degiacomo2013}. Bounding a second objective, such as the loss probability, leads to constrained MDPs~\cite{altman1999}, and restricting actions to those that preserve safety is known as shielding~\cite{alshiekh2018}. Receding-horizon planning keeps temporal-logic synthesis tractable over long missions~\cite{wongpiromsarn2012}. Reliability-aware routing for sailing craft has been studied without temporal logic~\cite{dickson2018}, and surface-vehicle simulators model disturbances only for low-level control~\cite{paravisi2019}.
+
+\section{Problem Statement}
+\subsection{Environment and damage model}
+Our simulator~\cite{formalsailor} builds gridded maps with a land mask and hourly 2025 wind, gusts, waves, and currents from Open-Meteo~\cite{openmeteo}. We target three areas. The \emph{coastal} area off Florida's Atlantic coast (29.0$^\circ$N, 80.25$^\circ$W) is bounded by the mainland to the west and crossed by the Gulf Stream, so wind against current is the main hazard. The \emph{offshore} area in the Gulf of Mexico (26.5$^\circ$N, 91.0$^\circ$W) has no land, so the risk comes from the weather alone. In the \emph{island} area around the Virgin Islands (18.4$^\circ$N, 64.57$^\circ$W), small islands and narrow channels restrict the routes. A Saildrone-like vehicle follows a speed polar, cannot sail closer than 45$^\circ$ to the wind, slows in waves, and drifts with the current. Its control input is the heading.
+
+Damage events arrive as a Poisson process~\cite{nakagawa2007} whose hourly rate grows with gusts $g$ and significant wave height $h$ above thresholds $\bar g, \bar h$, and with beam seas~\cite{imo2007}:
+\begin{equation}
+\lambda = \lambda_0 + \alpha_g (g - \bar g)_+^2 + \alpha_h(1 + \beta \sin^2 \psi)(h - \bar h)_+^2,
+\label{eq:hazard}
+\end{equation}
+where $\psi$ is the angle between heading and waves and $(\cdot)_+ = \max(\cdot,\,0)$ keeps only the amount by which a quantity exceeds its threshold. Each event raises a damage level $d$ and reduces speed. At the maximum level, or on leaving the area, the drone is \emph{lost}. The parameters are tentative ($\lambda_0$ from glider failure rates~\cite{brito2014}).
+
+\subsection{Mission and objective}
+Given checkpoints $cp_1,\dots,cp_m$, the mission and safety requirements are
+\begin{equation*}
+\varphi_{mis} = \F\big(cp_1 \wedge \F(cp_2 \wedge \cdots \F cp_m)\big), \qquad \varphi_{safe} = \G \neg lost.
+\end{equation*}
+For a risk bound $\delta$ (e.g.\ 0.05) and a planning window of $H$ steps from state $s_0$, we seek a policy $\pi$ that solves
+\begin{equation}
+\max_{\pi}\ \Pr^{\pi}_{s_0}(\varphi_{mis} \text{ within } H) \quad \text{s.t.} \quad \Pr^{\pi}_{s_0}(\neg\varphi_{safe}) \le \delta,
+\label{eq:cmdp}
+\end{equation}
+where efficiency enters through progress within the window or through an expected-time objective among policies that meet the bound. If no policy meets the bound, the planner reports the lowest achievable loss probability and aborts.
+
+\section{Proposed Approach}
+\subsection{Receding-horizon planning loop}
+Our leading design re-plans once per day $k$:
+\begin{enumerate}
+\item Take the forecast issued on day $k$ for days $k,\dots,k{+}x$.
+\item Build a finite MDP over this window with time-indexed transition probabilities, since the forecast gives the conditions in every cell at every step.
+\item Solve \eqref{eq:cmdp} on its product with the mission automaton (Sec.~\ref{sec:synth}). If the bound cannot be met, abort and follow the safest policy.
+\item Execute one day in the simulator under the \emph{recorded} weather and repeat.
+\end{enumerate}
+Weather is an input rather than part of the state, which shrinks the state space. The bound holds per window, so over $N$ windows the loss probability is at most $N\delta$ by a union bound, unless the remaining budget is carried over.
+
+\subsection{Abstraction (open design choices)}
+Transition probabilities $P_t(s' \mid s,a)$ are estimated by Monte Carlo rollouts of the continuous simulator from each abstract state under the forecast at step $t$. The state contains at least the cell $c$, the damage level $d$, and the time step $t$, with absorbing states \emph{lost} and \emph{done}. We will settle the open choices by comparing model size and build time with how well the abstraction predicts simulator outcomes:
+\begin{itemize}
+\item \emph{Weather:} forecast-driven (leading), the forecast plus noise drawn from observed forecast errors, or regional weather levels as a Markov chain fitted to the 2025 data.
+\item \emph{Window:} the forecast length $x$ (e.g.\ 2--5 days) and a terminal value that scores where the drone ends each window (e.g. distance to the next checkpoint), so the planner does not trade away progress beyond the forecast it can see.
+\item \emph{Actions and resolution:} $K$ headings plus \emph{wait}, or macro-actions to neighboring cells, a time step $\Delta$ of 3--6\,h, grid coarsening, the number of damage levels, and whether returning to base repairs the drone.
+\end{itemize}
+If a step's outcome depends only on the local conditions and the heading, roll-outs can be precomputed once for binned conditions, which makes the daily rebuild cheap.
+
+\subsection{Synthesis within one window}
+\label{sec:synth}
+The DFA for $\varphi_{mis}$ is a progress counter $k \in \{0,\dots,m\}$, so the product multiplies the state count by $m{+}1$. With time in the state, all values follow from backward induction~\cite{puterman1994}.
+\begin{enumerate}
+\item \emph{Safety values:} $V_{safe}(s) = \max_\pi \Pr^\pi_s(\varphi_{safe})$. If $V_{safe}(s_0) < 1-\delta$, the mission is aborted.
+\item \emph{Risk-bounded region:} $R_\delta = \{s : V_{safe}(s) \ge 1-\delta\}$. Every action carries some risk, so $R_\delta$ is not invariant. It serves as a runtime monitor that switches to the safest policy when the state leaves it.
+\item \emph{Constrained policy:} for a Lagrange weight $\mu$, backward induction maximizes $\Pr(\varphi_{mis}) - \mu \Pr(\neg\varphi_{safe})$, and we bisect on $\mu$ until the bound holds~\cite{altman1999}. A linear program over occupation measures is the exact fallback.
+\end{enumerate}
+With $\lambda_0 = 0$, a probability-one safe region follows from a graph fixed point for comparison. We implement everything in NumPy/SciPy with sparse matrices and cross-check small instances with pymdptoolbox~\cite{pymdptoolbox}.
+
+\subsection{Weather data and evaluation}
+The planner may only see what was known at decision time, so it plans on archived forecasts while the simulator replays the recorded weather. Open-Meteo archives past forecasts at lead times of 1--7 days from 2024 onward~\cite{openmeteoprev}. Ensembles are not archived, so any weather uncertainty is drawn from observed forecast errors. If wave or current forecasts are missing, we use recorded data with this noise.
+
+We run every experiment in all three areas and evaluate at three levels: (a) in the MDP, which must reproduce the computed probabilities, (b) in the simulator with the forecast as the true weather, which measures the abstraction error, and (c) in the simulator with the recorded weather, which adds the forecast error. Baselines are a straight-line waypoint follower and a rule that avoids cells above a gust limit. Metrics are the mission success rate, the loss rate with confidence intervals (resampling whole weeks, since runs through the same storm are correlated), and mission time.
+
+\section{Expected Outcomes, Challenges, and Mitigation}
+We expect to deliver maps of $V_{safe}$ and $R_\delta$ per area and damage level, a trade-off curve of success and time against $\delta$, and an interpretable policy (e.g.\ waiting out a storm or avoiding wind against current) that respects the bound while the baselines lose drones or are needlessly slow. The main challenges and mitigations are:
+\begin{itemize}
+\item \emph{Daily rebuild time:} precomputed lookup tables, coarser grids, and fewer damage levels.
+\item \emph{Risk across days:} report the union bound, carry the remaining budget, and measure the whole-mission loss rate.
+\item \emph{Myopic windows:} a terminal value and a comparison of window lengths.
+\item \emph{Forecast error:} a safety margin (e.g.\ $\delta = 0.03$ to achieve $0.05$), calibrated noise, and evaluation (c).
+\item \emph{Uncalibrated damage model:} sensitivity analysis over $\lambda_0$, $\alpha_g$, $\alpha_h$ in \eqref{eq:hazard}.
+\end{itemize}
+
+\section{Questions Before Proceeding}
+\begin{enumerate}
+\item Is daily re-planning on a forecast-driven, time-varying MDP appropriate, or would you prefer a single MDP with a Markov-chain weather model?
+\item Is a per-window risk bound with abort acceptable, or should the guarantee cover the whole mission?
+\item Should efficiency be progress within the window, an expected-time cost, or a second objective with a Pareto front?
+\item Our guarantees hold for an abstraction built from simulation and forecasts. Is validation against recorded weather in the continuous simulator sufficient?
+\end{enumerate}
+
+
+\begin{thebibliography}{00}
+
+\bibitem{noaa2021} NOAA Atlantic Oceanographic and Meteorological Laboratory, ``Ocean drone sails into Category 4 Hurricane Sam,'' 2021. [Online]. Available: \url{https://www.aoml.noaa.gov/ocean-drone-sails-into-category-4-hurricane-sam/}
+
+\bibitem{satnews2024} ``Saildrone fleet goes on-mission in an already busy hurricane season,'' \textit{SatNews}, Aug. 2024. [Online]. Available: \url{https://news.satnews.com/2024/08/21/saildrone-fleet-goes-on-mission-in-an-already-busy-hurricane-season}
+
+\bibitem{gcaptain2018} F. Pickhardt, ``High wind and wave events crossing the Gulf Stream, explained,'' \textit{gCaptain}, Mar. 2018. [Online]. Available: \url{https://gcaptain.com/high-wind-wave-events-crossing-gulf-stream-explained/}
+
+\bibitem{baier2008} C. Baier and J.-P. Katoen, \textit{Principles of Model Checking}. Cambridge, MA: MIT Press, 2008.
+
+\bibitem{ding2014} X. Ding, S. L. Smith, C. Belta, and D. Rus, ``Optimal control of Markov decision processes with linear temporal logic constraints,'' \textit{IEEE Trans. Autom. Control}, vol. 59, no. 5, pp. 1244--1257, 2014.
+
+\bibitem{degiacomo2013} G. De Giacomo and M. Y. Vardi, ``Linear temporal logic and linear dynamic logic on finite traces,'' in \textit{Proc. 23rd Int. Joint Conf. Artificial Intelligence (IJCAI)}, 2013, pp. 854--860.
+
+\bibitem{altman1999} E. Altman, \textit{Constrained Markov Decision Processes}. Boca Raton, FL: Chapman \& Hall/CRC, 1999.
+
+\bibitem{alshiekh2018} M. Alshiekh, R. Bloem, R. Ehlers, B. K\"{o}nighofer, S. Niekum, and U. Topcu, ``Safe reinforcement learning via shielding,'' in \textit{Proc. AAAI Conf. Artificial Intelligence}, 2018, pp. 2669--2678.
+
+\bibitem{wongpiromsarn2012} T. Wongpiromsarn, U. Topcu, and R. M. Murray, ``Receding horizon temporal logic planning,'' \textit{IEEE Trans. Autom. Control}, vol. 57, no. 11, pp. 2817--2830, 2012.
+
+\bibitem{dickson2018} T. Dickson, J. Blake, and D. Sear, ``Reliability informed routing for autonomous sailing craft,'' EasyChair Preprint no. 326, 2018.
+
+\bibitem{paravisi2019} M. Paravisi, D. H. Santos, V. Jorge, G. Heck, L. M. Gon\c{c}alves, and A. Amory, ``Unmanned surface vehicle simulator with realistic environmental disturbances,'' \textit{Sensors}, vol. 19, no. 5, p. 1068, 2019.
+
+\bibitem{formalsailor} S. Sundal, K. Agarwal, and C. Keller, ``formal-sailor: Sailing-drone simulator,'' GitHub repository, 2026. [Online]. Available: \url{https://github.com/Spaishunter/formal-sailor}
+
+\bibitem{openmeteo} P. Zippenfenig, ``Open-Meteo.com weather API,'' Zenodo, 2023, doi: 10.5281/ZENODO.7970649. Data licensed under CC BY 4.0.
+
+\bibitem{nakagawa2007} T. Nakagawa, \textit{Shock and Damage Models in Reliability Theory}. London: Springer, 2007.
+
+\bibitem{imo2007} International Maritime Organization, ``Revised guidance to the master for avoiding dangerous situations in adverse weather and sea conditions,'' MSC.1/Circ.1228, Jan. 2007.
+
+\bibitem{brito2014} M. Brito, D. Smeed, and G. Griffiths, ``Underwater glider reliability and implications for survey design,'' \textit{J. Atmos. Ocean. Technol.}, vol. 31, no. 12, pp. 2858--2870, 2014.
+
+\bibitem{puterman1994} M. L. Puterman, \textit{Markov Decision Processes: Discrete Stochastic Dynamic Programming}. New York: Wiley, 1994.
+
+\bibitem{pymdptoolbox} S. Cordwell, ``pymdptoolbox: Markov decision process toolbox for Python,'' GitHub repository. [Online]. Available: \url{https://github.com/sawcordwell/pymdptoolbox}
+
+\bibitem{openmeteoprev} Open-Meteo, ``Previous Model Runs API'' and ``Single Runs API,'' documentation, 2026. [Online]. Available: \url{https://open-meteo.com/en/docs/previous-runs-api}, \url{https://open-meteo.com/en/docs/single-runs-api}
+
+\end{thebibliography}
+\end{document}

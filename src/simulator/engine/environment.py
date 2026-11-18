@@ -13,7 +13,7 @@ from dataclasses import dataclass
 import numpy as np
 import xarray as xr
 
-from ..utils.angles import bearing_deg
+from ..utils.angles import bearing_deg, to_components
 
 ATTRIBUTION = "Weather data by Open-Meteo.com (CC BY 4.0)"
 
@@ -46,14 +46,12 @@ class EnvSample:
     @property
     def current_to_deg(self) -> float:
         """Where the current flows TO, clockwise from north."""
-        return float(np.degrees(np.arctan2(self.current_u, self.current_v)) % 360.0)
+        return float(bearing_deg(self.current_u, self.current_v))
 
     @property
     def has_marine_data(self) -> bool:
         return bool(np.isfinite([self.wave_height, self.swell_height,
                                  self.current_u, self.current_v]).all())
-
-
 
 
 class Environment:
@@ -93,8 +91,7 @@ class Environment:
 
     @staticmethod
     def _weighted(height: np.ndarray, from_deg: np.ndarray) -> tuple[np.ndarray, np.ndarray]:
-        rad = np.radians(from_deg)
-        return height * np.sin(rad), height * np.cos(rad)
+        return to_components(from_deg, height)
 
     # --- geometry ---------------------------------------------------------
     @property
@@ -273,7 +270,7 @@ def synthetic_season(size: int = 20, cell_km: float = 5.0, days: int = 60, seed:
         n += w * (rx / r * 0.94 - ry / r * 0.34)
         t += rng.exponential(storm_every_days * 24.0) + 24.0
     speed = np.hypot(e, n)
-    wind_from = np.degrees(np.arctan2(-e, -n)) % 360.0
+    wind_from = bearing_deg(-e, -n)
     gusts = speed * (1.3 + 0.1 * rng.random(shape))
 
     core = (-half + jet_at * 2 * half) + 6.0 * np.sin(tt / (24 * 5.0))[:, None, None]

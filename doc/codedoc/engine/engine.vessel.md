@@ -63,7 +63,7 @@ Abstract base. `Vessel(heading_deg=0.0)` starts at speed 0 and damage 0.
 | `HeadingControl` | `heading` (0–360°, wraps, ±5° per key, left/right) | turns the shortest way to the target at up to `max_turn_rate_dps` |
 | `RudderControl` | `rudder` (±`max_rudder_deg`, ±5° per key, `down` centres) | turn rate `max_turn_rate_dps · rudder/max_rudder · steerage`, with steerage = `speed/steerage_speed_mps`, between `min_steerage` and 1 |
 
-`wrap180(deg)` normalises an angle difference to [−180, 180).
+`wrap180(deg)` normalises an angle difference to [−180, 180). It is [utils.angles](../utils/utils.angles.md)' `wrap180`, re-exported here.
 
 ## Gotchas
 

@@ -19,6 +19,7 @@ import numpy as np
 import xarray as xr
 
 from simulator.engine.environment import Environment
+from simulator.utils.angles import bearing_deg
 from .scenario import WeatherThresholds
 
 LEVELS = ("calm", "building", "storm")
@@ -62,7 +63,7 @@ def regional_sectors(env: Environment, water: np.ndarray, sectors: int) -> np.nd
         return np.zeros(env.times.size, dtype=np.int8)
     e = np.nanmean(env.wind_from_e[:, water], axis=1)
     n = np.nanmean(env.wind_from_n[:, water], axis=1)
-    frm = np.degrees(np.arctan2(e, n)) % 360.0
+    frm = bearing_deg(e, n)
     width = 360.0 / sectors
     return (((frm + width / 2) % 360.0) // width).astype(np.int8)
 

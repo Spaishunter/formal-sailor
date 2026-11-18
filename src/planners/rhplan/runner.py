@@ -32,7 +32,7 @@ import numpy as np
 from simulator.engine import VESSELS
 from simulator.engine.environment import Environment
 from simulator.engine.simulation import Simulation, Status
-from simulator.utils.angles import angle_diff
+from simulator.utils.angles import angle_diff, bearing_deg, to_components
 from simulator.utils.navigation import best_vmg_heading, hold_into_wind
 from ..planner.scenario import ResolvedScenario
 from .abstraction import WindowModel, build_window, n_damage_levels
@@ -64,6 +64,13 @@ class ModelStore:
                                .encode()).hexdigest()[:10]
             self.dir = Path(cache_dir) / f"{forecaster.kind}_{tag}"
             self.dir.mkdir(parents=True, exist_ok=True)
+
+    def __getstate__(self) -> dict:
+        # pickled for spawned workers: they reload models from the disk cache, so
+        # the memory LRU (hundreds of MB) is not sent along
+        state = self.__dict__.copy()
+        state["mem"] = OrderedDict()
+        return state
 
     def settings(self) -> dict:
         sc = self.sc
@@ -98,7 +105,7 @@ class ModelStore:
         if path is not None and path.exists():
             m = WindowModel.load(path)
         else:
-            # a forked worker cannot use the parent's GPU context (Metal, CUDA): numpy there
+            # a worker process cannot use the parent's GPU context (Metal, CUDA): numpy there
             dev = self.device if os.getpid() == self._pid else "numpy"
             m = build_window(self.forecast(when), self.rs, self.sc, with_zero=self.with_zero,
                              log=self.log, device=dev, origin=origin)
@@ -292,8 +299,8 @@ class ThresholdController(WaypointController):
         look = self.look or sim.env.cell_km
 
         def ok(h: float) -> bool:
-            r = np.radians(h)
-            smp = fc.sample(float(t), sim.x_km + look * np.sin(r), sim.y_km + look * np.cos(r))
+            dx, dy = to_components(h, look)
+            smp = fc.sample(float(t), sim.x_km + dx, sim.y_km + dy)
             wave = smp.wave_height if np.isfinite(smp.wave_height) else 0.0
             return bool(smp.wind_gusts <= self.gust and wave <= self.wave)
         return ok
@@ -303,7 +310,6 @@ class ThresholdController(WaypointController):
             hold_into_wind(sim)                       # being repaired
             return
         super().act(ctx, sim, s)
-
 
 
 class NaiveController(Controller):
@@ -331,8 +337,7 @@ class NaiveController(Controller):
         each side of heading ``h`` (a single line would let it graze a coast)."""
         env = sim.env
         half, c = env.half_extent_km, env.cell_km
-        r = np.radians(h)
-        fx, fy = np.sin(r), np.cos(r)            # forward
+        fx, fy = to_components(h)                # forward
         dist = np.arange(c / 4, look + 1e-9, c / 4)
         side = np.array([-c / 2, -c / 4, 0.0, c / 4, c / 2])
         x = sim.x_km + dist[:, None] * fx + side[None, :] * fy
@@ -349,7 +354,7 @@ class NaiveController(Controller):
             self.action = "done"
             return
         tx, ty = ctx.sc.checkpoints[s.k]
-        bearing = float(np.degrees(np.arctan2(tx - sim.x_km, ty - sim.y_km)) % 360.0)
+        bearing = float(bearing_deg(tx - sim.x_km, ty - sim.y_km))
         wind = sim.sample().wind_from_deg
         close = sim.vessel.pointing_angle_deg + self.margin
         look = self.look or 2 * sim.env.cell_km

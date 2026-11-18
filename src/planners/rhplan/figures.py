@@ -12,18 +12,11 @@ import numpy as np  # noqa: E402
 from simulator.engine.environment import Environment  # noqa: E402
 from simulator.utils.maps import map_extent  # noqa: E402
 from ..planner.scenario import ResolvedScenario  # noqa: E402
-
-
-def _grid(env: Environment, rs: ResolvedScenario, values: np.ndarray) -> np.ndarray:
-    g = np.full(rs.water.shape, np.nan)
-    g[rs.cells[:, 0], rs.cells[:, 1]] = values
-    return g
-
+from simulator.utils.plotting import action_arrows, cell_grid, credit, draw_land  # noqa: E402
 
 
 def _decorate(ax, env: Environment, rs: ResolvedScenario, sc=None):
-    land = np.where(env.land, 1.0, np.nan)
-    ax.imshow(land, origin="lower", extent=map_extent(env.half_extent_km), cmap="Greys", vmin=0, vmax=1.5)
+    draw_land(ax, env, vmax=1.5)
     iy, ix = rs.base_cell
     ax.plot(env.x_km[ix], env.y_km[iy], "s", color="k", ms=6, label="base")
     for i, m in enumerate(rs.checkpoint_cells):
@@ -36,7 +29,7 @@ def _decorate(ax, env: Environment, rs: ResolvedScenario, sc=None):
 
 
 def _save(fig, path, env: Environment):
-    fig.text(0.01, 0.005, env.attribution, fontsize=6, color="0.4")
+    credit(fig, env, left=True)
     fig.tight_layout(rect=(0, 0.02, 1, 1))
     fig.savefig(path, dpi=110)
     plt.close(fig)
@@ -47,7 +40,7 @@ def value_maps(path, env, rs, V0: np.ndarray, delta: float, issue) -> None:
     D = V0.shape[0]
     fig, axes = plt.subplots(1, D, figsize=(3.6 * D, 3.6), squeeze=False)
     for d, ax in enumerate(axes[0]):
-        g = _grid(env, rs, V0[d])
+        g = cell_grid(rs, V0[d])
         im = ax.imshow(g, origin="lower", extent=map_extent(env.half_extent_km), vmin=max(0.0, 1 - 4 * delta),
                        vmax=1.0, cmap="viridis")
         if np.nanmin(g) < 1 - delta < np.nanmax(g):
@@ -57,7 +50,7 @@ def value_maps(path, env, rs, V0: np.ndarray, delta: float, issue) -> None:
         ax.set_title(f"V_safe, damage level {d}", fontsize=9)
     fig.colorbar(im, ax=axes[0].tolist(), shrink=0.8)
     fig.suptitle(f"Safety values at issue {str(issue)[:16]} (white: 1 − δ)", fontsize=10)
-    fig.text(0.01, 0.005, env.attribution, fontsize=6, color="0.4")
+    credit(fig, env, left=True)
     fig.savefig(path, dpi=110)
     plt.close(fig)
 
@@ -70,7 +63,7 @@ def regions(path, env, rs, R0: np.ndarray, AS0: np.ndarray, issue) -> None:
     cmap = matplotlib.colors.ListedColormap(["tab:red", "gold", "tab:green", "tab:blue"])
     for d, ax in enumerate(axes[0]):
         code = np.where(R0[d] & AS0[d], 2, np.where(R0[d], 1, np.where(AS0[d], 3, 0)))
-        ax.imshow(_grid(env, rs, code), origin="lower", extent=map_extent(env.half_extent_km), cmap=cmap,
+        ax.imshow(cell_grid(rs, code), origin="lower", extent=map_extent(env.half_extent_km), cmap=cmap,
                   vmin=-0.5, vmax=3.5)
         _decorate(ax, env, rs)
         ax.set_title(f"damage level {d}", fontsize=9)
@@ -88,7 +81,6 @@ def policy(path, env, rs, sc, plan, prog, issue) -> None:
     monitor (pi_safe) decides."""
     nk = min(prog.n_cp, 3)
     fig, axes = plt.subplots(1, nk, figsize=(4.2 * nk, 4.2), squeeze=False)
-    K = sc.n_headings
     x = env.x_km[rs.cells[:, 1]]
     y = env.y_km[rs.cells[:, 0]]
     for k, ax in enumerate(axes[0]):
@@ -97,10 +89,8 @@ def policy(path, env, rs, sc, plan, prog, issue) -> None:
         else:
             a = plan.policy[0, k, 0]
         forced = plan.V_safe[0, 0] < 1 - plan.delta
-        mv = a < K
-        h = np.radians(sc.headings_deg[np.minimum(a, K - 1)])
         col = np.where(forced, "tab:red", "tab:blue")
-        ax.quiver(x[mv], y[mv], np.sin(h[mv]), np.cos(h[mv]), color=col[mv], scale=25, width=0.004)
+        mv = action_arrows(ax, x, y, a, sc.headings_deg, color=col, scale=25, width=0.004)
         ax.plot(x[~mv], y[~mv], ".", color="0.3", ms=3)
         _decorate(ax, env, rs)
         ax.set_title(f"next checkpoint {k + 1}", fontsize=9)

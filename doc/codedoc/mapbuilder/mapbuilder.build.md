@@ -93,7 +93,7 @@ Frozen dataclass of the inputs. `as_dict()` gives the content of the `build_para
 
 `_assemble` builds the `xr.Dataset`:
 - Each variable gets `units`, `long_name`, `source_model`, `api_variable`, `interpolation`, `filled_cells` and `filled_cell_steps` attributes. Directions also get `direction_convention`, and marine variables `over_land = "NaN (undefined)"`.
-- `wind_u/v` and `current_u/v` are derived from speed and direction with `direction_to_uv` ([mapbuilder.interp › Functions](mapbuilder.interp.md#functions)).
+- `wind_u/v` and `current_u/v` are derived from speed and direction with `direction_to_uv` ([utils.angles](../utils/utils.angles.md)).
 - It adds the `<key>_filled` masks, the coordinates, and the global attributes.
 
 The complete list is in [dataset-format](../reference/dataset-format.md).
