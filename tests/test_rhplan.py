@@ -1,4 +1,4 @@
-"""Tests of the receding-horizon planner (simulator.rhplan). No network: maps
+"""Tests of the receding-horizon planner (planners.rhplan). No network: maps
 are synthetic, models hand-built or estimated on ~8 x 8 cells."""
 
 from __future__ import annotations
@@ -9,16 +9,16 @@ import scipy.sparse as sp
 
 from simulator.engine import VESSELS
 from simulator.engine.environment import Environment, synthetic_season
-from simulator.planner.batch import BatchSim
-from simulator.rhplan.abstraction import WindowModel, build_window, checkpoint_bits
-from simulator.rhplan.config import ForecastSpec, RHScenario
-from simulator.rhplan.forecast import (PerfectForecast, SyntheticForecast, forecast_truth,
-                                       make_forecaster)
-from simulator.rhplan.runner import (ModelStore, RHPlanner, RHPolicyController,
-                                     ThresholdController, WaypointController, run_mission,
-                                     run_mission_mdp)
-from simulator.rhplan.synth import (INF, Progress, almost_sure_safe, forward_eval, solve_lagrange,
-                                    solve_lp, solve_safety, synthesize)
+from simulator.engine.batch import BatchSim
+from planners.rhplan.abstraction import WindowModel, build_window, checkpoint_bits
+from planners.rhplan.config import ForecastSpec, RHScenario
+from planners.rhplan.forecast import (PerfectForecast, SyntheticForecast, forecast_truth,
+                                      make_forecaster)
+from planners.rhplan.runner import (ModelStore, RHPlanner, RHPolicyController,
+                                    ThresholdController, WaypointController, run_mission,
+                                    run_mission_mdp)
+from planners.rhplan.synth import (INF, Progress, almost_sure_safe, forward_eval, solve_lagrange,
+                                   solve_lp, solve_safety, synthesize)
 
 
 # --- batch simulator: hazard integration and visited cells -----------------------------------
@@ -326,7 +326,7 @@ def test_scenario_round_trip(tmp_path):
 
 def test_cli_plan(season, tmp_path, capsys):
     import json
-    from simulator.rhplan.cli import main
+    from planners.rhplan.cli import main
     season.to_netcdf(tmp_path / "m.nc", engine="h5netcdf")
     sc = RHScenario(base_xy_km=(-9.0, -3.0), checkpoints=((0.0, 15.0),), window_days=1,
                     replan_hours=12)
@@ -352,7 +352,7 @@ def test_torch_batch_matches_numpy(season, device):
     torch = pytest.importorskip("torch")
     if device == "mps" and not torch.backends.mps.is_available():
         pytest.skip("no Apple GPU")
-    from simulator.planner.batch_torch import TorchBatchSim
+    from simulator.engine.batch_torch import TorchBatchSim
     env = Environment(season)
     water = ~env.land & np.isfinite(env.wave_height).all(0)
     v = VESSELS["saildrone"]
@@ -389,7 +389,7 @@ def test_edge_margin_counts_paths_near_the_edge_as_lost(season):
 
 
 def test_land_margin_counts_paths_near_the_coast_as_grounded(season):
-    from simulator.planner.batch import GROUNDED
+    from simulator.engine.batch import GROUNDED
     env = Environment(season)
     water = ~env.land & np.isfinite(env.wave_height).all(0)
     # a water cell with land to its west and water to its north
@@ -421,7 +421,7 @@ def test_land_margin_keeps_the_planner_off_the_coast(small):
 def test_viewer_sails_a_receding_horizon_mission(small):
     import matplotlib
     matplotlib.use("Agg")
-    from simulator.rhplan.runner import RHMissionRunner
+    from planners.rhplan.runner import RHMissionRunner
     from simulator.viewer.app import RETURN_RISK, Viewer
     env, rs, sc, store, pl = (small[k] for k in ("env", "rs", "sc", "store", "planner"))
     r = RHMissionRunner(env, rs, sc, RHPolicyController(), store, pl, env.times[72], seed=1)
@@ -440,7 +440,7 @@ def test_viewer_sails_a_receding_horizon_mission(small):
 def test_multi_viewer_sails_the_planner_and_baselines_side_by_side(small):
     import matplotlib
     matplotlib.use("Agg")
-    from simulator.rhplan.runner import RHMissionRunner, ThresholdController, WaypointController
+    from planners.rhplan.runner import RHMissionRunner, ThresholdController, WaypointController
     from simulator.viewer.multi import MultiViewer
     env, rs, sc, store, pl = (small[k] for k in ("env", "rs", "sc", "store", "planner"))
 
@@ -457,8 +457,8 @@ def test_multi_viewer_sails_the_planner_and_baselines_side_by_side(small):
 
 # --- reachable states only ----------------------------------------------------------------
 def test_reachable_only_model_gives_the_same_plan(small, season):
-    from simulator.rhplan.abstraction import reachable_cells
-    from simulator.rhplan.synth import synthesize
+    from planners.rhplan.abstraction import reachable_cells
+    from planners.rhplan.synth import synthesize
     env, rs = small["env"], small["rs"]
     sc = small["sc"].replace(step_hours=1, window_days=0.5, replan_hours=6)
     fc = make_forecaster(season, sc.forecast).issue(env.times[48], (sc.window_steps + 1))
@@ -499,7 +499,7 @@ def test_store_keys_reachable_models_by_cell(small, season):
 
 # --- the naive tacking sailor -------------------------------------------------------------
 def _naive_runner(ds, base, cps, **kw):
-    from simulator.rhplan.runner import NaiveController, RHMissionRunner
+    from planners.rhplan.runner import NaiveController, RHMissionRunner
     env = Environment(ds)
     sc = RHScenario(base_xy_km=base, checkpoints=cps, window_days=1, max_days=2, n_headings=8,
                     forecast=ForecastSpec(kind="perfect"))
@@ -543,7 +543,7 @@ def test_naive_sails_around_an_island():
 
 # --- published comparison policies: isochrone routing, Jaulin-Le Bars line following ----
 def _ctl_runner(ds, base, cps, ctl):
-    from simulator.rhplan.runner import RHMissionRunner
+    from planners.rhplan.runner import RHMissionRunner
     env = Environment(ds)
     sc = RHScenario(base_xy_km=base, checkpoints=cps, window_days=1, max_days=2, n_headings=8,
                     forecast=ForecastSpec(kind="perfect"))
@@ -554,7 +554,7 @@ def _ctl_runner(ds, base, cps, ctl):
 
 
 def test_line_following_law_matches_the_paper():
-    from simulator.rhplan.routing import line_following_heading as lf
+    from planners.rhplan.routing import line_following_heading as lf
     a, b = (0.0, 0.0), (0.0, 100.0)                  # line to the north
     # wind from the north: close-hauled, q decides the tack
     h, q = lf((0.0, 10.0), a, b, 0.0, r=5.0, zeta_deg=50.0, q=1)
@@ -573,7 +573,7 @@ def test_line_following_law_matches_the_paper():
 def test_isochrone_route_stays_on_water_and_is_fastest_on_the_forecast():
     from simulator.engine import VESSELS
     from simulator.engine.environment import synthetic_map
-    from simulator.rhplan.routing import Grid, isochrone_route, speed_table
+    from planners.rhplan.routing import Grid, isochrone_route, speed_table
     ds = synthetic_map(size=30, hours=48, wind_from_deg=0.0)
     env = Environment(ds)
     sc = RHScenario(base_xy_km=(-37.5, -42.5), checkpoints=((-37.5, 42.5),), forecast=ForecastSpec(kind="perfect"))
@@ -592,7 +592,7 @@ def test_isochrone_route_stays_on_water_and_is_fastest_on_the_forecast():
 
 def test_isochrone_and_line_following_sail_around_an_island_upwind():
     from simulator.engine.environment import synthetic_map
-    from simulator.rhplan.routing import IsochroneController, LineFollowingController
+    from planners.rhplan.routing import IsochroneController, LineFollowingController
     ds = synthetic_map(size=30, hours=72, wind_from_deg=0.0)
     for ctl in (IsochroneController(), LineFollowingController()):
         # island at x in (-47.5, -27.5), |y| < 10, straight across it and against the wind

@@ -1,0 +1,35 @@
+---
+tags: [codedoc, rhplan]
+source: src/planners/rhplan/view.py
+---
+
+# rhplan.view
+
+Part of [rhplan](rhplan.md).
+
+## Purpose
+
+Makes `sailor-rhplan run` output folders viewable: the receding-horizon planner replans live every day in `sailor-sim view`, and its comparison policies can sail beside it (`--baselines`). It is the `rhplan` entry of the `sailor_sim.policies` group ([viewer.policies](../viewer/viewer.policies.md)).
+
+## Public API
+
+`SOURCE = RHPolicies()`, a `PolicySource`:
+
+| Member | Value |
+|---|---|
+| `name` | `"sailor-rhplan"` |
+| `comparisons` | `waypoint`, `threshold`, `naive` ([rhplan.runner › Baselines](rhplan.runner.md#baselines)), `isochrone`, `line-following` ([rhplan.routing](rhplan.routing.md)) |
+| `matches(folder)` | `summary.json` whose scenario has `window_days` |
+| `runner_factory(folder, env, opts, controller=None)` | a factory of `RHMissionRunner`s sailing `RHPolicyController` or, with `controller`, that comparison policy; no state names |
+
+## How it works
+
+The scenario comes from `opts.scenario` or from `summary.json`. A `ModelStore` reuses the window MDPs cached in `<folder>/models` and builds missing ones, on the GPU when one is present (`utils.device.default_device`). The departure is `opts.start`, else the first mission start in `summary.json`, else the start of the test period.
+
+## Tests
+
+`tests/test_layout.py::test_find_source_by_folder`. `tests/test_rhplan.py` drives `RHMissionRunner` in the viewer directly; the `--policy`/`--baselines` command line itself has no automated test.
+
+## Related
+
+[viewer.cli](../viewer/viewer.cli.md), [rhplan.runner](rhplan.runner.md), [planner.view](../planner/planner.view.md).

@@ -6,7 +6,7 @@ API, and writes a dataset with dims ``(lead_day, time, y, x)`` next to the map.
 ``rhplan.forecast.ArchivedForecast`` reads it: the receding-horizon planner then
 plans on the real forecast and sails through the recorded weather.
 
-Facts verified against the live API on 2026-11-16 (see doc/codedoc/open-meteo.md):
+Facts verified against the live API on 2026-11-16 (see doc/codedoc/reference/open-meteo.md):
 
 * ``<var>_previous_dayN`` at valid time t is the value forecast by the run
   started about N x 24 h before t.

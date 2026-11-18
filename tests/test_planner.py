@@ -12,15 +12,16 @@ import scipy.sparse as sp
 
 from simulator.engine import Environment, Saildrone, Simulation, Status, synthetic_map, synthetic_season
 from simulator.engine.environment import EnvSample
-from simulator.planner.batch import ALIVE, BatchSim
-from simulator.planner.estimate import N_DAMAGE, TransitionModel, estimate
-from simulator.planner.execute import (MissionRunner, PolicyController, ThresholdController,
-                                       WaypointController, load_policy, run_mission)
-from simulator.planner.scenario import Checkpoint, Scenario
-from simulator.planner.solve import (Mission, almost_sure_region, forward_eval, simulate_mdp, solve,
-                                     solve_return, synthesize, synthesize_all, tradeoff)
-from simulator.planner.weather import (WeatherSpace, block_starts, chain_weather, fit_chain,
-                                       period_mask, regional_sectors, weather_states)
+from simulator.engine.batch import ALIVE, BatchSim
+from planners.planner.estimate import N_DAMAGE, TransitionModel, estimate
+from planners.planner.execute import (MissionRunner, PolicyController, ThresholdController,
+                                      WaypointController, load_policy, run_mission)
+from planners.planner.scenario import Checkpoint, Scenario
+from planners.planner.solve import (Mission, almost_sure_region, forward_eval, simulate_mdp, solve,
+                                    solve_return, synthesize, synthesize_all, tradeoff)
+from planners.planner.weather import (WeatherSpace, block_starts, chain_weather, fit_chain,
+                                      regional_sectors, weather_states)
+from simulator.utils.timeutil import period_mask
 
 
 def calm(ds, wind=0.0, current=(0.0, 0.0), waves=0.0, wind_from=0.0, gusts=None):
@@ -374,7 +375,7 @@ def small():
                   train=("2025-06-01", "2025-06-16"), test=("2025-06-17", "2025-06-25"))
     rs = sc.resolve(env)
     st = weather_states(env, rs.water, sc.weather, WeatherSpace())
-    train = period_mask(env, sc.train)
+    train = period_mask(env.times, sc.train)
     ch = fit_chain(st, train, sc.step_hours)
     model = estimate(env, rs, st, train, ch, n_samples=8, seed=1, log=lambda s: None)
     mission = Mission.from_scenario(rs)
@@ -405,7 +406,7 @@ def test_synthesis_meets_the_constraint_exactly(small, tmp_path):
 
 
 def test_near_tie_breaking_keeps_the_guarantee(small):
-    from simulator.planner.solve import goal_cost
+    from planners.planner.solve import goal_cost
     model, mission, ret, rs = small["model"], small["mission"], small["ret"], small["rs"]
     g = goal_cost(rs, mission)
     assert g.shape == (mission.n_k, rs.n_cells) and (g >= 0).all()
@@ -538,14 +539,14 @@ def test_multi_viewer_sails_policies_in_lockstep(small, tmp_path):
 
 
 def test_cli_synth_season(tmp_path):
-    from simulator.planner.cli import main
+    from planners.planner.cli import main
     out = tmp_path / "s.nc"
     assert main(["synth-season", str(out), "--size", "6", "--days", "3"]) == 0
     assert out.exists()
 
 
 def test_concat_rejoins_split_maps():
-    from simulator.planner.cli import concat_maps
+    from simulator.utils.maps import concat_maps
     ds = synthetic_season(size=6, cell_km=5.0, days=4, seed=0)
     a, b = ds.isel(time=slice(0, 50)), ds.isel(time=slice(49, None))
     out = concat_maps([a, b])

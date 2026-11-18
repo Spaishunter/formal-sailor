@@ -13,6 +13,8 @@ from dataclasses import dataclass
 import numpy as np
 import xarray as xr
 
+from ..utils.angles import bearing_deg
+
 ATTRIBUTION = "Weather data by Open-Meteo.com (CC BY 4.0)"
 
 
@@ -52,9 +54,6 @@ class EnvSample:
                                  self.current_u, self.current_v]).all())
 
 
-def _from_deg(east: np.ndarray, north: np.ndarray) -> np.ndarray:
-    """Compass bearing (deg, clockwise from north) of a vector given as east/north."""
-    return np.degrees(np.arctan2(east, north)) % 360.0
 
 
 class Environment:
@@ -150,13 +149,13 @@ class Environment:
             time=self.time_at(t_s), iy=iy, ix=ix, in_bounds=inside,
             is_land=bool(self.land[iy, ix]),
             wind_speed=at(self.wind_speed),
-            wind_from_deg=float(_from_deg(at(self.wind_from_e), at(self.wind_from_n))),
+            wind_from_deg=float(bearing_deg(at(self.wind_from_e), at(self.wind_from_n))),
             wind_gusts=at(self.wind_gusts),
             wave_height=at(self.wave_height),
-            wave_from_deg=float(_from_deg(at(self.wave_e), at(self.wave_n))),
+            wave_from_deg=float(bearing_deg(at(self.wave_e), at(self.wave_n))),
             wave_period=at(self.wave_period),
             swell_height=at(self.swell_height),
-            swell_from_deg=float(_from_deg(at(self.swell_e), at(self.swell_n))),
+            swell_from_deg=float(bearing_deg(at(self.swell_e), at(self.swell_n))),
             swell_period=at(self.swell_period),
             current_u=at(self.current_u),
             current_v=at(self.current_v),

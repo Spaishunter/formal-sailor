@@ -7,6 +7,7 @@ import sys
 from pathlib import Path
 
 from ..engine import VESSELS, Environment, Simulation, synthetic_map
+from .policies import RunOptions, find_source, sources
 
 
 def _add_common(p: argparse.ArgumentParser) -> None:
@@ -36,78 +37,14 @@ def _make_sim(args) -> Simulation:
 
 
 def _load_policy_env(args) -> Environment:
-    from ..planner.cli import _load
+    from ..utils.maps import load_map
     if not args.map:
         raise ValueError("--policy needs the map the policy was synthesised on")
-    return Environment(_load(args.map))
+    return Environment(load_map(args.map))
 
 
-def _is_rh_folder(policy: Path) -> bool:
-    import json
-    f = policy / "summary.json"
-    return f.exists() and "window_days" in json.loads(f.read_text()).get("scenario", {})
-
-
-#: comparison policies sailed beside the planner by ``--baselines``
-BASELINES = ("waypoint", "threshold", "naive", "isochrone", "line-following")
-
-
-def _make_rh_runner(args, policy: Path, env: Environment, controller: str = "rh-policy"):
-    """(factory of fresh RHMissionRunners, None) for a ``sailor-rhplan run``
-    folder: the receding-horizon planner replans live every day, reusing the
-    window MDPs cached in ``policy/models`` (or building missing ones).
-    ``controller`` = one of ``BASELINES`` sails that comparison policy on the
-    same mission instead."""
-    import json
-    import numpy as np
-    from ..rhplan.config import RHScenario
-    from ..rhplan.forecast import make_forecaster
-    from ..rhplan.runner import (ModelStore, RHMissionRunner, RHPlanner, RHPolicyController,
-                                 NaiveController, ThresholdController, WaypointController)
-    from ..rhplan.routing import IsochroneController, LineFollowingController
-
-    summary = json.loads((policy / "summary.json").read_text())
-    sc = (RHScenario.load(args.scenario) if args.scenario
-          else RHScenario.from_dict(summary["scenario"]))
-    rs = sc.resolve(env)
-    from ..planner.batch_torch import default_device
-    store = ModelStore(make_forecaster(env.ds, sc.forecast), rs, sc, cache_dir=policy / "models",
-                       log=lambda m: print(m, flush=True), device=default_device())
-    planner = RHPlanner(store, rs, sc, env.cell_km)
-    start = np.datetime64(args.start or summary.get("starts", [sc.test[0]])[0], "h")
-
-    make = {"rh-policy": lambda: RHPolicyController(seed=args.seed or 0),
-            "waypoint": WaypointController, "threshold": ThresholdController,
-            "naive": NaiveController, "isochrone": IsochroneController,
-            "line-following": LineFollowingController}[controller]
-
-    def new_runner() -> RHMissionRunner:
-        return RHMissionRunner(env, rs, sc, make(), store, planner, start, seed=args.seed or 0)
-    return new_runner, None
-
-
-def _make_runner(args, policy: Path, env: Environment):
-    """(factory of fresh MissionRunners, weather state names) for one policy folder."""
-    import numpy as np
-    if _is_rh_folder(policy):
-        return _make_rh_runner(args, policy, env)
-    from ..planner.execute import MissionRunner, load_policy
-    from ..planner.scenario import Scenario
-    from ..planner.solve import Mission
-
-    pol = load_policy(policy, Scenario.load(args.scenario) if args.scenario else None)
-    if pol.levels.size != env.times.size:
-        raise ValueError(f"the policy's weather labels cover {pol.levels.size} hours, the map "
-                         f"{env.times.size}: use the map the policy was synthesised on")
-    sc = pol.scenario
-    rs = sc.resolve(env)
-    start = np.datetime64(args.start or sc.test[0], "h")
-    mission = Mission.from_scenario(rs)
-
-    def new_runner() -> MissionRunner:
-        return MissionRunner(env, rs, mission, pol.controller, pol.levels, start,
-                             seed=args.seed or 0)
-    return new_runner, pol.state_names
+def _options(args) -> RunOptions:
+    return RunOptions(scenario=args.scenario, start=args.start, seed=args.seed or 0)
 
 
 def main(argv: list[str] | None = None) -> int:
@@ -125,12 +62,12 @@ def main(argv: list[str] | None = None) -> int:
                    help="save one PNG after --steps steps instead of opening a window")
     v.add_argument("--steps", type=int, default=0, help="steps to run before --snapshot")
     v.add_argument("--policy", type=Path, action="append",
-                   help="sailor-plan run or sailor-rhplan run output folder: the policy sails the drone; "
-                        "repeat it to sail several policies side by side in one window")
+                   help="a planner's output folder (e.g. sailor-plan run, sailor-rhplan run): the "
+                        "policy sails the drone; repeat it to sail several policies side by side")
     v.add_argument("--baselines", action="store_true",
-                   help="with a sailor-rhplan run folder: also sail the comparison policies "
-                        "(waypoint, threshold, naive, isochrone routing, Jaulin-Le Bars line "
-                        "following) on the same mission, side by side")
+                   help="also sail the comparison policies the planner of the first --policy "
+                        "folder offers (sailor-rhplan: waypoint, threshold, naive, isochrone "
+                        "routing, Jaulin-Le Bars line following) on the same mission, side by side")
     v.add_argument("--scenario", type=Path,
                    help="with --policy: scenario JSON (default: the one stored with the policy)")
 
@@ -141,19 +78,25 @@ def main(argv: list[str] | None = None) -> int:
     args = ap.parse_args(argv)
     runner = names = None
     policies = getattr(args, "policy", None) or []
-    rh = [p for p in policies if _is_rh_folder(p)]
     baselines = getattr(args, "baselines", False)
-    if baselines and not rh:
-        print("error: --baselines needs a sailor-rhplan run folder in --policy", file=sys.stderr)
-        return 2
     try:
+        registered = sources() if policies else []
+        found = [(p, find_source(p, registered)) for p in policies]
+        with_comparisons = [(p, s) for p, s in found if s.comparisons]
+        if baselines and not with_comparisons:
+            print("error: --baselines needs a --policy folder of a planner with comparison "
+                  "policies (sailor-rhplan run)", file=sys.stderr)
+            return 2
         if len(policies) > 1 or baselines:
             env = _load_policy_env(args)
-            multi = [(p.name, *_make_runner(args, p, env)) for p in policies]
+            multi = [(p.name, *s.runner_factory(p, env, _options(args))) for p, s in found]
             if baselines:
-                multi += [(c, *_make_rh_runner(args, rh[0], env, c)) for c in BASELINES]
+                p, s = with_comparisons[0]
+                multi += [(c, *s.runner_factory(p, env, _options(args), c))
+                          for c in s.comparisons]
         elif policies:
-            new_runner, names = _make_runner(args, policies[0], _load_policy_env(args))
+            p, s = found[0]
+            new_runner, names = s.runner_factory(p, _load_policy_env(args), _options(args))
             runner = new_runner()
             sim = runner.sim
         else:

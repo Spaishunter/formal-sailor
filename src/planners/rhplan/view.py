@@ -1,0 +1,57 @@
+"""``sailor-sim view --policy`` support for ``sailor-rhplan run`` folders.
+
+The receding-horizon planner replans live every day, reusing the window MDPs
+cached in ``<folder>/models`` (or building missing ones). Its comparison
+policies can sail beside it (``--baselines``). Registered as the ``rhplan``
+entry of ``sailor_sim.policies`` (see ``simulator.viewer.policies``).
+"""
+
+from __future__ import annotations
+
+import json
+from pathlib import Path
+
+import numpy as np
+
+from simulator.engine.environment import Environment
+from simulator.utils.device import default_device
+from simulator.viewer.policies import RunOptions
+
+
+class RHPolicies:
+    name = "sailor-rhplan"
+    comparisons = ("waypoint", "threshold", "naive", "isochrone", "line-following")
+
+    def matches(self, folder: Path) -> bool:
+        f = folder / "summary.json"
+        return f.exists() and "window_days" in json.loads(f.read_text()).get("scenario", {})
+
+    def runner_factory(self, folder: Path, env: Environment, opts: RunOptions,
+                       controller: str | None = None):
+        from .config import RHScenario
+        from .forecast import make_forecaster
+        from .routing import IsochroneController, LineFollowingController
+        from .runner import (ModelStore, NaiveController, RHMissionRunner, RHPlanner,
+                             RHPolicyController, ThresholdController, WaypointController)
+
+        summary = json.loads((folder / "summary.json").read_text())
+        sc = (RHScenario.load(opts.scenario) if opts.scenario
+              else RHScenario.from_dict(summary["scenario"]))
+        rs = sc.resolve(env)
+        store = ModelStore(make_forecaster(env.ds, sc.forecast), rs, sc,
+                           cache_dir=folder / "models", log=lambda m: print(m, flush=True),
+                           device=default_device())
+        planner = RHPlanner(store, rs, sc, env.cell_km)
+        start = np.datetime64(opts.start or summary.get("starts", [sc.test[0]])[0], "h")
+
+        make = {None: lambda: RHPolicyController(seed=opts.seed),
+                "waypoint": WaypointController, "threshold": ThresholdController,
+                "naive": NaiveController, "isochrone": IsochroneController,
+                "line-following": LineFollowingController}[controller]
+
+        def new_runner() -> RHMissionRunner:
+            return RHMissionRunner(env, rs, sc, make(), store, planner, start, seed=opts.seed)
+        return new_runner, None
+
+
+SOURCE = RHPolicies()

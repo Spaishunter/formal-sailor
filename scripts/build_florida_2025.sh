@@ -24,4 +24,4 @@ for m in 01 02 03 04 05 06 07 08 09 10 11 12; do
   fi
 done
 "$BIN/sailor-plan" concat data/maps/florida_2025.nc "$OUT"/2025-*.nc
-echo "next: $BIN/sailor-plan run data/maps/florida_2025.nc --scenario scenarios/florida.json --out results/florida --workers 6"
+echo "next: $BIN/sailor-plan run data/maps/florida_2025.nc --scenario data/scenarios/florida.json --out data/results/florida --workers 6"

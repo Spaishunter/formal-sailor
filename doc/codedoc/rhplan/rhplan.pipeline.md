@@ -1,0 +1,53 @@
+---
+tags: [codedoc, rhplan]
+source: src/planners/rhplan/pipeline.py
+---
+
+# rhplan.pipeline
+
+Part of [rhplan](rhplan.md). Figures: `src/planners/rhplan/figures.py`.
+
+## Purpose
+
+The updated proposal end to end: forecasts → one window MDP per issue time → missions at evaluation levels a, b, c for the policy and both baselines → metrics, trade-off over δ, figures and a report.
+
+## Public API
+
+`run_rh_pipeline(ds, sc, out_dir, workers=1, levels="abc", controllers=("rh-policy", "waypoint", "threshold", "naive", "isochrone", "line-following"), deltas=(), mdp_runs=20, max_missions=None, device="numpy", log=print) -> dict`
+
+| File in `out_dir` | Content |
+|---|---|
+| `models/<kind>_<hash>/*.npz` | window MDPs per issue time (gitignored, reused across runs) |
+| `missions.csv` | one row per mission, level and controller |
+| `windows.csv` | one row per planning window of the policy |
+| `summary.json` | every number of the report |
+| `report.md` | the results |
+| `value_maps.png` | V_safe at the first window's start per damage level, contour 1 − δ |
+| `regions.png` | R_δ against the almost-sure region (λ0 = 0) |
+| `policy.png` | first-step actions per cell for the first automaton states (red: shield) |
+| `tracks.png` | level-c tracks of the first mission for every controller |
+| `tradeoff.png` | success, loss and mission time against δ |
+
+Helpers: `mission_starts(env, sc, max_missions)` (every `start_every_h` in the test period, with the mission and its last window inside the map), `issue_times`, `summarise(rows)`.
+
+## How it works
+
+1. Resolve the scenario, make the forecaster and the model store; start and issue times.
+2. Build every window MDP once: in parallel worker processes (fork) with numpy, or one after the other in this process on a GPU (`device`). With `reachable_only` this step is skipped: the models depend on the drone's cell and are built during the missions.
+3. The first window in detail: V_safe, R_δ, almost-sure region, forward check, figures.
+4. Missions: level a (`mdp_runs` per start), b (stitched forecasts as weather), c (recorded weather) in parallel by start time.
+5. Trade-off: the policy at level c (or a) for each δ in `deltas`, reusing the models.
+6. Metrics per level and controller: success, loss, abort and timeout rates; 95 % intervals (Wilson at level a; resampling whole start weeks at b and c, since runs through the same storm are correlated); median and mean mission hours of the successes; predicted loss; monitor steps.
+
+## Gotchas
+
+- `workers > 1` uses fork; models are built in the workers and shared through the disk cache.
+- The level (b) map starts at the first mission and ends after the last one; outside it, it is not defined.
+
+## Tests
+
+Pieces are tested in `tests/test_rhplan.py`; the whole pipeline is run by `sailor-rhplan run` on the demo map. See [testing](../reference/testing.md).
+
+## Related
+
+[rhplan.runner](rhplan.runner.md) · [rhplan.cli](rhplan.cli.md)

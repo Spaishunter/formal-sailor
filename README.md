@@ -11,34 +11,38 @@ a simplified MDP and test a provably safe policy against it.
 
 | Component | Status | Docs |
 |---|---|---|
-| Map builder: grid, land mask, wind, weather, waves, currents from Open-Meteo or Copernicus (ERA5 + Copernicus Marine) | done | [mapbuilder](doc/codedoc/mapbuilder.md) |
-| Forecast layer: archived GFS wind forecasts at lead days 0–3 (`sailor-map forecasts`); waves and currents planned | first version | [mapbuilder.forecasts](doc/codedoc/mapbuilder.forecasts.md) |
-| Storm cells: thresholds on wind, gusts, waves | planned | [roadmap](doc/codedoc/roadmap.md) |
-| Simulator engine and viewer: vessels, damage, manual control | first version | [engine](doc/codedoc/engine.md) |
-| Planner: MDP abstraction, synthesis with a 95% return guarantee, runtime monitor, evaluation (original proposal) | first version | [planner](doc/codedoc/planner.md) |
-| Receding-horizon planner: daily forecast MDP, loss bound δ, abort, GPU rollouts (updated proposal) | first version | [rhplan](doc/codedoc/rhplan.md) |
+| Map builder: grid, land mask, wind, weather, waves, currents from Open-Meteo or Copernicus (ERA5 + Copernicus Marine) | done | [mapbuilder](doc/codedoc/mapbuilder/mapbuilder.md) |
+| Forecast layer: archived GFS wind forecasts at lead days 0–3 (`sailor-map forecasts`); waves and currents planned | first version | [mapbuilder.forecasts](doc/codedoc/mapbuilder/mapbuilder.forecasts.md) |
+| Storm cells: thresholds on wind, gusts, waves | planned | [roadmap](doc/codedoc/guides/roadmap.md) |
+| Simulator engine and viewer: vessels, damage, manual control | first version | [engine](doc/codedoc/engine/engine.md) |
+| Planner: MDP abstraction, synthesis with a 95% return guarantee, runtime monitor, evaluation (original proposal) | first version | [planner](doc/codedoc/planner/planner.md) |
+| Receding-horizon planner: daily forecast MDP, loss bound δ, abort, GPU rollouts (updated proposal) | first version | [rhplan](doc/codedoc/rhplan/rhplan.md) |
 
 ## Repository layout
 
 ```
-src/simulator/          Python package (import name `simulator`)
-  mapbuilder/           component 1: builds map datasets
-  engine/               simulator engine: environment, vessels, simulation loop
+src/simulator/          the simulator (import name `simulator`)
+  mapbuilder/           component 1: builds map datasets, `sailor-map` command
+  engine/               environment, vessels, simulation loop, batch/GPU copies of the physics
   viewer/               interactive viewer and `sailor-sim` command
+  utils/                helpers shared by the simulator and the planners
+src/planners/           the planners (import name `planners`); they use the simulator, never the reverse
   planner/              MDP abstraction, synthesis, evaluation, `sailor-plan` command
   rhplan/               receding-horizon planner of the updated proposal, `sailor-rhplan` command
 tests/                  pytest suite (network always mocked)
-doc/codedoc/            code documentation (Markdown, Obsidian vault)
+doc/codedoc/            code documentation (Markdown, one sub folder per package)
 doc/reports/            course reports
-scenarios/              mission scenarios for the planner (JSON)
-results/                gitignored: planner results (reports, figures, models), local only
 scripts/                run_demo.sh, build_florida_2025.sh
-data/                   gitignored: built maps (data/maps/) and the HTTP cache (data/cache/)
+data/                   gitignored except scenarios/
+  scenarios/            mission scenarios for the planners (JSON, tracked)
+  maps/                 built maps
+  cache/                the HTTP cache
+  results/              planner results (reports, figures, models), local only
 pyproject.toml          dependencies, `sailor-map`, `sailor-sim`, `sailor-plan`, `sailor-rhplan` commands, pytest config
 CLAUDE.md               guidance for Claude Code in this repo
 ```
 
-**New here?** The [user guide](doc/user-guide.md) walks from installation to a map, a
+**New here?** The [user guide](doc/codedoc/guides/user-guide.md) walks from installation to a map, a
 mission, a computed policy and watching it sail, step by step.
 
 ## Setup
@@ -87,7 +91,7 @@ ds.wind_speed.isel(time=0)      # xarray DataArray [y, x]
 ```
 
 Every field in the output file is described in
-[dataset-format](doc/codedoc/dataset-format.md).
+[dataset-format](doc/codedoc/reference/dataset-format.md).
 
 ### Large maps: Copernicus bulk download
 
@@ -105,7 +109,7 @@ sailor-map build --start 2025-03-01 --end 2025-03-14 --lat 18.40 --lon -64.57 \
 ```
 
 Copernicus maps have no `weather_code` and carry the Copernicus attribution.
-Details: [mapbuilder.copernicus](doc/codedoc/mapbuilder.copernicus.md).
+Details: [mapbuilder.copernicus](doc/codedoc/mapbuilder/mapbuilder.copernicus.md).
 
 ## Quick start: sail a drone
 
@@ -114,7 +118,7 @@ sailor-sim view data/maps/<map>.nc            # Saildrone with a heading autopil
 sailor-sim view data/maps/<map>.nc --vessel saildrone-rudder --x -20 --y 10
 sailor-sim view --synthetic                   # made-up map, no build needed
 sailor-sim run data/maps/<map>.nc --heading 135 --hours 24   # headless
-sailor-sim view data/maps/synthetic_season.nc --policy results/synthetic --start 2025-10-03   # the MDP policy sails
+sailor-sim view data/maps/synthetic_season.nc --policy data/results/synthetic --start 2025-10-03   # the MDP policy sails
 ```
 
 The viewer has switches for the background field (wind, waves, current, damage
@@ -126,44 +130,44 @@ to the current and back, `h` shows the damage risk (and, with a policy, the retu
 risk), `r` restarts the run, `z` zooms. With `--policy` the synthesised policy of a
 `sailor-plan run` or `sailor-rhplan run` folder sails a full mission instead: base,
 checkpoints, the runtime monitor and the policy's actions are shown live. Vessels,
-controls and the engine are described in [engine](doc/codedoc/engine.md) and the
-viewer in [viewer.app](doc/codedoc/viewer.app.md).
+controls and the engine are described in [engine](doc/codedoc/engine/engine.md) and the
+viewer in [viewer.app](doc/codedoc/viewer/viewer.app.md).
 
 ## Quick start: plan a mission
 
 ```bash
 # synthetic season, no network (about 30 min per run on 6 cores)
 sailor-plan synth-season data/maps/synthetic_season.nc
-sailor-plan run data/maps/synthetic_season.nc --scenario scenarios/synthetic.json --out results/synthetic --workers 6
+sailor-plan run data/maps/synthetic_season.nc --scenario data/scenarios/synthetic.json --out data/results/synthetic --workers 6
 
 # the proposal's area off Florida: build 2025 month by month (one month per day of API quota)
 scripts/build_florida_2025.sh
-sailor-plan run data/maps/florida_2025.nc --scenario scenarios/florida.json --out results/florida --workers 6
+sailor-plan run data/maps/florida_2025.nc --scenario data/scenarios/florida.json --out data/results/florida --workers 6
 ```
 
 `run` estimates the MDP from the map, synthesises the mission policy under the
 return constraint, evaluates it against two baselines and writes
 `report.md`, figures and `summary.json` into the output folder. See
-[planner](doc/codedoc/planner.md).
+[planner](doc/codedoc/planner/planner.md).
 
 ## Documentation
 
-The code documentation lives in [`doc/codedoc/`](doc/codedoc/index.md). It is
-plain Markdown with Obsidian-style `[[links]]`: open `doc/codedoc` as a vault in
-[Obsidian](https://obsidian.md) to follow links and see the graph, or read it
-on GitHub.
+The code documentation lives in [`doc/codedoc/`](doc/codedoc/README.md). It is
+plain Markdown with relative links, one sub folder per package plus `guides/`
+and `reference/`. Read it on GitHub or in any editor, or open `doc/codedoc` as a
+vault in [Obsidian](https://obsidian.md) to see the graph.
 
 | Start with | For |
 |---|---|
-| [index](doc/codedoc/index.md) | map of all notes |
-| [architecture](doc/codedoc/architecture.md) | how the pieces fit, design decisions |
-| [conventions](doc/codedoc/conventions.md) | array order, direction conventions, units, time. Read before working with the data |
-| [dataset-format](doc/codedoc/dataset-format.md) | the map file, the contract between components |
-| [open-meteo](doc/codedoc/open-meteo.md) | data sources, coverage, rate limits, API quirks |
-| [testing](doc/codedoc/testing.md) | running and writing tests |
+| [index](doc/codedoc/README.md) | map of all notes |
+| [architecture](doc/codedoc/guides/architecture.md) | how the pieces fit, the simulator/planners split, design decisions |
+| [conventions](doc/codedoc/reference/conventions.md) | array order, direction conventions, units, time. Read before working with the data |
+| [dataset-format](doc/codedoc/reference/dataset-format.md) | the map file, the contract between components |
+| [open-meteo](doc/codedoc/reference/open-meteo.md) | data sources, coverage, rate limits, API quirks |
+| [testing](doc/codedoc/reference/testing.md) | running and writing tests |
 
 There is one note per Python module (for example
-[mapbuilder.grid](doc/codedoc/mapbuilder.grid.md)). When you change a module,
+[mapbuilder.grid](doc/codedoc/mapbuilder/mapbuilder.grid.md)). When you change a module,
 update its note in the same commit.
 
 ## Tests
@@ -175,7 +179,7 @@ pytest tests/test_build.py -k cache      # a subset
 
 The tests never touch the network: a fake Open-Meteo server
 (`tests/conftest.py`) answers all requests. See
-[testing](doc/codedoc/testing.md).
+[testing](doc/codedoc/reference/testing.md).
 
 ## Data and licence
 
