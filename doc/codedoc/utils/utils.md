@@ -22,7 +22,7 @@ Import from the module, e.g. `from simulator.utils.maps import load_map`. The pa
 | [utils.timeutil](utils.timeutil.md) | `period_mask(times, (start, end))` | both planners |
 | [utils.stats](utils.stats.md) | `wilson(k, n)`, `week_bootstrap(values, weeks)`, `by_level_and_controller`, `start_weeks`, `lost_reasons` | [planner.evaluate](../planner/planner.evaluate.md), [rhplan.pipeline](../rhplan/rhplan.pipeline.md) |
 | [utils.navigation](utils.navigation.md) | `best_vmg_heading(sim, target_xy)`, `hold_into_wind(sim)` | both planners' controllers |
-| [utils.device](utils.device.md) | `available()`, `resolve_device()`, `default_device()` | [engine.batch_torch](../engine/engine.batch_torch.md), `rhplan` |
+| [utils.device](utils.device.md) | `available()`, `resolve_device()`, `supports_float64()`, `default_device()` | [engine.batch_torch](../engine/engine.batch_torch.md), `rhplan` |
 | [utils.parallel](utils.parallel.md) | `shared`, `pool(workers)`, `pmap(fn, items, workers)`: process pools for fork (Linux, macOS) and spawn (Windows) | [planner.evaluate](../planner/planner.evaluate.md), [rhplan.pipeline](../rhplan/rhplan.pipeline.md) |
 | [utils.jsonio](utils.jsonio.md) | `to_json`, the `json.dump` default for numpy values | [planner.pipeline](../planner/planner.pipeline.md), [rhplan.pipeline](../rhplan/rhplan.pipeline.md) |
 | [utils.plotting](utils.plotting.md) | `cell_grid`, `draw_land`, `action_arrows`, `credit`: the map background of the result figures | [planner.figures](../planner/planner.figures.md), `rhplan/figures.py` |

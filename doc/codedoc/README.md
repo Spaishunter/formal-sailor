@@ -63,7 +63,7 @@ Each module of `src/simulator/mapbuilder/` has a note named after its import pat
 - [engine.saildrone](engine/engine.saildrone.md): the Saildrone demo vessels and their control-area buttons
 - [engine.simulation](engine/engine.simulation.md): the time-stepping loop, damage rolls, stop conditions
 - [engine.batch](engine/engine.batch.md): vectorised copy of the engine physics for Monte Carlo rollouts (`BatchSim`)
-- [engine.batch_torch](engine/engine.batch_torch.md): the same physics on the GPU (PyTorch: Apple MPS, CUDA)
+- [engine.batch_torch](engine/engine.batch_torch.md): the same physics on the GPU (PyTorch: CUDA, Intel XPU, Apple MPS)
 - [viewer.app](viewer/viewer.app.md): interactive viewer: overlay switches, the vessel's button/slider control area, keys, or a synthesised policy sailing a mission
 - [viewer.multi](viewer/viewer.multi.md): several policies sailing one mission side by side in one window
 - [viewer.policies](viewer/viewer.policies.md): the registry through which planners make their output folders viewable

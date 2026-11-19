@@ -25,7 +25,7 @@ sailor-rhplan plan data/maps/synthetic_season.nc --scenario data/scenarios/rh_sy
 sailor-rhplan run data/maps/synthetic_season.nc --scenario data/scenarios/rh_synthetic.json --out data/results/rh_synthetic --workers 6 --deltas 0.005,0.02,0.05,0.2
 ```
 
-`--device`: `numpy`, or a PyTorch device `auto`, `mps`, `cuda`, `cpu` for the window-MDP rollouts ([engine.batch_torch](../engine/engine.batch_torch.md)). Default: `auto` if PyTorch and a GPU are present, else `numpy`.
+`--device`: `numpy`, or a PyTorch device `auto`, `cuda`, `xpu`, `mps`, `cpu` for the window-MDP rollouts ([engine.batch_torch](../engine/engine.batch_torch.md)). Default: `auto` if PyTorch and a GPU are present, else `numpy`.
 
 To watch the planner sail: `sailor-sim view MAP --policy <run folder>` ([viewer.cli](../viewer/viewer.cli.md)).
 

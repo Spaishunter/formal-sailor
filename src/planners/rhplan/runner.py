@@ -37,7 +37,7 @@ from simulator.utils.navigation import best_vmg_heading, hold_into_wind
 from ..planner.scenario import ResolvedScenario
 from .abstraction import WindowModel, build_window, n_damage_levels
 from .config import RHScenario
-from .forecast import Forecaster
+from .forecast import SYNTHETIC_DRAWS, Forecaster
 from .synth import Progress, WindowPlan, sample_step, solve_lp, solve_safety, synthesize
 
 LOST_STATUSES = {Status.LOST, Status.OUT_OF_BOUNDS, Status.GROUNDED, Status.NO_DATA}
@@ -89,7 +89,10 @@ class ModelStore:
                     **(dict(coarse=[sc.coarse_after_steps, sc.coarse_growth, sc.coarse_keep_km])
                        if sc.coarsen else {}),
                     **(dict(late=[list(sc.late_step_hours), sc.late_est_dt_s])
-                       if sc.late_step_hours else {}))
+                       if sc.late_step_hours else {}),
+                    # synthetic draws (also the archive's waves and currents): models
+                    # built from older draws are not reused
+                    **({"draws": SYNTHETIC_DRAWS} if self.fc.kind in ("synthetic", "archive") else {}))
 
     def forecast(self, when):
         return self.fc.issue(when, self.sc.window_hours + self.sc.step_hours)
@@ -110,7 +113,7 @@ class ModelStore:
         if path is not None and path.exists():
             m = WindowModel.load(path)
         else:
-            # a worker process cannot use the parent's GPU context (Metal, CUDA): numpy there
+            # a worker process cannot use the parent's GPU context (Metal, CUDA, XPU): numpy there
             dev = self.device if os.getpid() == self._pid else "numpy"
             m = build_window(self.forecast(when), self.rs, self.sc, with_zero=self.with_zero,
                              log=self.log, device=dev, origin=origin)

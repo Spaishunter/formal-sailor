@@ -12,7 +12,7 @@ import time
 
 import numpy as np
 
-DEVICE_HELP = ("rollouts for the window MDPs: numpy (CPU), or a PyTorch device: auto, mps, cuda, "
+DEVICE_HELP = ("rollouts for the window MDPs: numpy (CPU), or a PyTorch device: auto, cuda, xpu, mps, "
                "cpu (default: auto if PyTorch and a GPU are present, else numpy)")
 
 

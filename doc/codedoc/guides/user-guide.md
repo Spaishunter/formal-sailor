@@ -47,10 +47,11 @@ pytest                             # optional check: all tests should pass
 ```
 
 Optional, for planning on the graphics card (much faster on Apple Silicon Macs and on
-NVIDIA cards):
+NVIDIA cards; Intel Arc and Core Ultra graphics work through PyTorch's XPU build):
 
 ```bash
-pip install -e ".[gpu]"            # installs PyTorch
+pip install -e ".[gpu]"            # installs PyTorch (Apple MPS, NVIDIA CUDA)
+pip install torch --index-url https://download.pytorch.org/whl/xpu   # Intel GPUs instead
 ```
 
 Every new terminal needs `source .venv/bin/activate` again before the commands work.

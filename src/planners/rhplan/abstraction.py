@@ -255,7 +255,7 @@ def build_window(forecast: xr.Dataset, rs: ResolvedScenario, sc: RHScenario,
     issue time. ``horizon`` defaults to the scenario's window.
 
     ``device``: ``numpy`` (``BatchSim``, one step of the window at a time) or a
-    PyTorch device (``auto``, ``mps``, ``cuda``, ``cpu``: ``TorchBatchSim``,
+    PyTorch device (``auto``, ``cuda``, ``xpu``, ``mps``, ``cpu``: ``TorchBatchSim``,
     the steps of the window batched together, up to ``gpu_chunk`` rollouts
     per call).
 

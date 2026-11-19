@@ -1,4 +1,4 @@
-"""GPU copy of ``BatchSim`` (PyTorch: Apple MPS, CUDA, or CPU).
+"""GPU copy of ``BatchSim`` (PyTorch: CUDA, Intel XPU, Apple MPS, or CPU).
 
 Building a window MDP (``rhplan.abstraction``) is about a million rollouts of
 one step each, every day of a mission. ``TorchBatchSim.run`` does the same as
@@ -9,21 +9,23 @@ device at once. It is the third copy of the engine physics (``engine``,
 ``test_torch_batch_matches_numpy`` passing.
 
 Differences to ``BatchSim``: stopped particles stay in the arrays (masked)
-instead of being dropped, and on MPS everything is float32 (Metal has no
-float64), so positions and hazards agree with the numpy version to about 1e-5
-relative, not bit for bit. Times are taken relative to the first map step, so
-float32 keeps sub-second resolution for a forecast of a few days.
+instead of being dropped, and on a device without float64 (Apple MPS: Metal
+has none; Intel Arc / Core Ultra integrated graphics: no fp64 hardware)
+everything is float32 (``supports_float64``), so positions and hazards agree
+with the numpy version to about 1e-5 relative, not bit for bit. Times are taken
+relative to the first map step, so float32 keeps sub-second resolution for a
+forecast of a few days.
 
-PyTorch is optional (``pip install -e ".[gpu]"``); ``available()`` tells
-whether it can be imported, ``resolve_device("auto")`` picks CUDA, then MPS,
-then CPU.
+PyTorch is optional (``pip install -e ".[gpu]"``; Intel GPUs need the XPU
+build); ``available()`` tells whether it can be imported,
+``resolve_device("auto")`` picks CUDA, then XPU, then MPS, then CPU.
 """
 
 from __future__ import annotations
 
 import numpy as np
 
-from ..utils.device import available, default_device, resolve_device  # noqa: F401
+from ..utils.device import available, default_device, resolve_device, supports_float64  # noqa: F401
 from .environment import Environment
 from .vessel import Vessel
 from .batch import (ALIVE, DESTROYED, GROUNDED, NEAR_LAND_SUB, OUT_OF_BOUNDS, BatchResult,
@@ -41,7 +43,7 @@ class TorchBatchSim:
         import torch
         self.torch = torch
         self.device = torch.device(resolve_device(device))
-        self.dtype = dtype or (torch.float32 if self.device.type == "mps" else torch.float64)
+        self.dtype = dtype or (torch.float64 if supports_float64(self.device) else torch.float32)
         self.env, self.v, self.dt_s = env, vessel, float(dt_s)
         self.ny, self.nx = np.asarray(water).shape
         self.base_cell = base_cell
