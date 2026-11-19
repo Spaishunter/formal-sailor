@@ -25,6 +25,7 @@ dependencies = [
 dev = ["pytest>=8", "responses>=0.25", "pymdptoolbox>=4.0b3"]
 copernicus = ["copernicusmarine>=2.0", "cdsapi>=0.7.4"]
 gpu = ["torch>=2.2"]   # GPU rollouts for the receding-horizon planner (Apple MPS or CUDA)
+report = ["jupyter>=1.0"]   # Quarto reports with Python cells (doc/reports/improvements)
 
 [project.scripts]
 sailor-map = "simulator.mapbuilder.cli:main"

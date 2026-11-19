@@ -41,11 +41,14 @@ from dataclasses import dataclass, field
 import numpy as np
 import scipy.sparse as sp
 import xarray as xr
+from scipy import ndimage
+from scipy.ndimage import distance_transform_edt
 
 from simulator.engine import VESSELS
 from simulator.engine.environment import Environment
 from simulator.engine.vessel import Vessel
 from simulator.engine.batch import ALIVE, BatchSim
+from simulator.utils.angles import bearing_deg
 from ..planner.scenario import ResolvedScenario
 from .config import RHScenario
 
@@ -144,27 +147,99 @@ class _Slice:
         return v[self._s] if isinstance(v, np.ndarray) else v
 
 
+def step_times(sc: RHScenario, H: int | None = None) -> tuple[np.ndarray, np.ndarray]:
+    """Start hour of every window step plus the window end (int [H + 1]) and the
+    step lengths in hours (int [H]), from ``sc.step_schedule``; a horizon longer
+    than the schedule repeats its last step."""
+    sched = list(sc.step_schedule)
+    H = len(sched) if H is None else H
+    sched = (sched + [sched[-1]] * max(0, H - len(sched)))[:H]
+    durs = np.array(sched, dtype=int)
+    return np.concatenate([[0], np.cumsum(durs)]).astype(int), durs
+
+
 def reachable_cells(forecast: xr.Dataset, sc: RHScenario, vessel, origin: int, H: int,
                     cx: np.ndarray, cy: np.ndarray, cell_km: float) -> tuple[np.ndarray, float]:
     """bool [H, C]: the cells a drone that starts anywhere in cell ``origin`` can
     be in at the start of each window step, and the speed bound v_max (m/s).
 
-    A cell counts at step t if its centre lies within t * step * v_max +
-    sqrt(2) * cell_km of the origin's centre: a straight line, never longer
+    A cell counts at step t if its centre lies within (start hour of step t) *
+    v_max + sqrt(2) * cell_km of the origin's centre: a straight line, never longer
     than a path around land; sqrt(2) * cell_km covers where in the two cells
     the drone is. v_max bounds the speed over ground: the vessel's top speed,
     or its best polar ratio times the strongest forecast wind if lower, plus the
     strongest forecast current."""
-    hours = (H + 1) * sc.step_hours
+    starts, _ = step_times(sc, H)
+    hours = int(starts[H]) + sc.step_hours
     f = forecast.isel(time=slice(0, hours + 1))
     wind = float(np.nanmax(f["wind_speed"].values))
     boat = min(vessel.max_speed_mps, float(np.max(vessel.polar_ratio)) * wind)
     cur = float(np.nanmax(np.hypot(f["current_u"].values, f["current_v"].values)))
     v_max = boat + (cur if np.isfinite(cur) else 0.0)
     dist = np.hypot(cx - cx[origin], cy - cy[origin])
-    step_km = v_max * sc.step_hours * 3.6
-    reach = dist[None, :] <= np.arange(H)[:, None] * step_km + np.sqrt(2) * cell_km + 1e-9
+    reach = dist[None, :] <= starts[:H, None] * v_max * 3.6 + np.sqrt(2) * cell_km + 1e-9
     return reach, v_max
+
+
+def coarse_groups(rs: ResolvedScenario, sc: RHScenario, origin: int, cx: np.ndarray,
+                  cy: np.ndarray, cell_km: float) -> np.ndarray:
+    """int [C]: the group of every MDP cell on the coarse steps of a window.
+
+    Log-polar groups around the centre of cell ``origin``: ring i spans
+    [r_s (1 + g)^i, r_s (1 + g)^(i+1)) with g = ``coarse_growth`` and
+    r_s = 1.5 cell_km / g (where a group would be 1.5 cells wide), split into
+    sectors about as wide as the ring is deep. A group is a connected piece
+    (8-neighbours) of one ring sector, so an island never joins the water on
+    both sides of it. Cells that stay fine keep their own index as their group
+    (labels < C): within r_s of the origin, within ``coarse_keep_km`` of land,
+    a non-MDP cell or the map edge, the base, checkpoint cells and the origin.
+    Coarse groups get labels >= C."""
+    C, g = rs.n_cells, sc.coarse_growth
+    keep_km = 1.5 * cell_km if sc.coarse_keep_km is None else sc.coarse_keep_km
+    iy, ix = rs.cells[:, 0], rs.cells[:, 1]
+    # distance to the nearest cell outside the MDP; the padding is the map edge
+    d_out = distance_transform_edt(np.pad(rs.water, 1))[1:-1, 1:-1][iy, ix] * cell_km
+    keep = d_out <= keep_km + 1e-9
+    keep[[rs.base, origin]] = True
+    for m_ in rs.checkpoint_cells:
+        keep |= m_
+    dx, dy = cx - cx[origin], cy - cy[origin]
+    r = np.hypot(dx, dy)
+    r_s = 1.5 * cell_km / g
+    keep |= r < r_s
+    ring = np.floor(np.log(np.maximum(r, r_s) / r_s) / np.log1p(g) + 1e-9).astype(int)
+    n_sec = max(4, int(round(2 * np.pi * (1 + g / 2) / g)))
+    sec = np.floor(bearing_deg(dx, dy) / 360.0 * n_sec).astype(int) % n_sec
+    key = np.where(keep, -1, ring * n_sec + sec)
+    img = np.full(rs.water.shape, -1)
+    img[iy, ix] = key
+    labels = np.arange(C)
+    nxt = C
+    for k in np.unique(key[key >= 0]):
+        lab, n = ndimage.label(img == k, structure=np.ones((3, 3), dtype=bool))
+        cl = lab[iy, ix]
+        sel = cl > 0
+        labels[sel] = nxt + cl[sel] - 1
+        nxt += n
+    return labels
+
+
+def _step_groups(labels: np.ndarray, reach: np.ndarray | None, S: int):
+    """The groups of one window step: ``gid`` int [C] (-1: unreached), and
+    ``gcell`` int [G, S], the cell of each of the S start points of a group
+    (spread over its cells in index order; a one-cell group uses its cell S
+    times, which is the fine model)."""
+    lab = labels if reach is None else np.where(reach, labels, -1)
+    ok = np.flatnonzero(lab >= 0)
+    _, inv = np.unique(lab[ok], return_inverse=True)
+    gid = np.full(labels.size, -1)
+    gid[ok] = inv
+    G = int(inv.max()) + 1 if inv.size else 0
+    cells = ok[np.argsort(inv, kind="stable")]
+    counts = np.bincount(inv, minlength=G)
+    first = np.concatenate([[0], np.cumsum(counts)[:-1]]).astype(int)
+    gcell = cells[first[:, None] + (np.arange(S)[None, :] * counts[:, None]) // S]
+    return gid, gcell
 
 
 def _poisson(n: int, lam: np.ndarray) -> np.ndarray:
@@ -187,7 +262,19 @@ def build_window(forecast: xr.Dataset, rs: ResolvedScenario, sc: RHScenario,
     ``origin`` (a cell index): build only the states the drone can reach from
     that cell (``reachable_cells``). Rows of the other states go to *lost*;
     they cannot be reached from the origin, so values, policy and
-    probabilities at every reachable state are those of the full model."""
+    probabilities at every reachable state are those of the full model.
+
+    With ``sc.coarsen`` and an ``origin``, the steps from
+    ``sc.coarse_after_steps`` on are coarse: the cells of a group
+    (``coarse_groups``) share one row, estimated from ``samples_side``² start
+    points spread over the whole group. Columns stay fine cells. The rows of
+    a group are identical, so values and policy are constant within it.
+
+    With ``sc.late_step_hours`` the steps after the executed part are longer
+    (``sc.step_schedule``) and their rollouts use ``sc.late_est_dt_s``; the
+    weather is the full hourly forecast along each path, never averaged.
+    ``meta["step_hours_list"]`` records the step lengths (the solver scales
+    the time discount with them)."""
     t_start = time.time()
     vessel = vessel or VESSELS[sc.vessel]
     env = Environment(forecast)
@@ -196,11 +283,18 @@ def build_window(forecast: xr.Dataset, rs: ResolvedScenario, sc: RHScenario,
     A, D, m = K + 1, n_damage_levels(vessel), len(rs.checkpoint_cells)
     base = rs.base if sc.base_repair else -1
     base_cell = rs.base_cell if sc.base_repair else None
-    if device == "numpy":
-        sim = BatchSim(env, vessel, rs.water, base_cell, sc.est_dt_s)
-    else:
-        from simulator.engine.batch_torch import TorchBatchSim
-        sim = TorchBatchSim(env, vessel, rs.water, base_cell, sc.est_dt_s, device=device)
+    starts_h, durs_h = step_times(sc, H)
+    late = bool(sc.late_step_hours) and sc.late_est_dt_s is not None
+    est_dt = np.array([sc.late_est_dt_s if late and t >= sc.replan_steps else sc.est_dt_s
+                       for t in range(H)], dtype=float)
+    sims: dict[float, object] = {}
+    for dt in np.unique(est_dt):
+        if device == "numpy":
+            sims[float(dt)] = BatchSim(env, vessel, rs.water, base_cell, float(dt))
+        else:
+            from simulator.engine.batch_torch import TorchBatchSim
+            sims[float(dt)] = TorchBatchSim(env, vessel, rs.water, base_cell, float(dt), device=device)
+    sim = sims[float(est_dt[0])]
     bits = checkpoint_bits(rs)
     s = sc.samples_side
     margin = env.cell_km / 2 if sc.edge_margin_km is None else sc.edge_margin_km
@@ -214,45 +308,65 @@ def build_window(forecast: xr.Dataset, rs: ResolvedScenario, sc: RHScenario,
     S = ox.size
     cx, cy = env.x_km[rs.cells[:, 1]], env.y_km[rs.cells[:, 0]]
     heading = np.append(sc.headings_deg, np.nan)
-    step_s = sc.step_hours * 3600.0
+    start_s, dur_s = starts_h[:H] * 3600.0, durs_h * 3600.0
     n_rows, n_cols = A * D * C, (1 << m) * D * C + 1
     lost_col = n_cols - 1
-    # particle enumeration for one step: (a, d, c, sample); per step only the
-    # reachable cells when an origin is given
-    idx_all = np.arange(n_rows * S)
     reach, v_max = None, None
     if origin is not None:
         reach, v_max = reachable_cells(forecast, sc, vessel, origin, H, cx, cy, env.cell_km)
-    sels = [idx_all if reach is None else idx_all[reach[t][(idx_all // S) % C]] for t in range(H)]
+    # per step the groups of cells that share a row: one cell each on fine steps;
+    # rollouts are enumerated (a, d, group, sample), rows of the group model are
+    # (a * D + d) * G + group
+    t_c = min(H, sc.coarse_after_steps) if sc.coarsen and origin is not None else H
+    coarse = coarse_groups(rs, sc, origin, cx, cy, env.cell_km) if t_c < H else None
+    steps = [_step_groups(np.arange(C) if t < t_c else coarse, None if reach is None else reach[t], S)
+             for t in range(H)]
+    sizes = [A * D * len(gc) * S for _, gc in steps]
     T, T0 = [], []
     geo_lost = np.zeros(H)
     mean_haz = np.zeros(H)
 
+    def particles(t: int):
+        gcell = steps[t][1]
+        G = len(gcell)
+        p = np.arange(sizes[t])
+        kk, r = p % S, p // S
+        return gcell[r % G, kk], kk, (r // G) % D, r // (G * D), r
+
     def rollouts(t_lo: int, t_hi: int):
-        sel = np.concatenate(sels[t_lo:t_hi])
-        tt = np.concatenate([np.full(sels[t].size, t) for t in range(t_lo, t_hi)])
-        r, jj = sel // S, sel % S
-        cc, dd, aa = r % C, (r // C) % D, r // (C * D)
-        return sim.run(tt * step_s, cx[cc] + ox[jj], cy[cc] + oy[jj], heading[aa],
-                       dd * vessel.damage_per_event, step_s, None, roll_damage=False,
+        parts = [particles(t) for t in range(t_lo, t_hi)]
+        cc, jj, dd, aa = (np.concatenate([q[i] for q in parts]) for i in range(4))
+        tt = np.concatenate([np.full(sizes[t], t) for t in range(t_lo, t_hi)])
+        return sims[float(est_dt[t_lo])].run(
+                       start_s[tt], cx[cc] + ox[jj], cy[cc] + oy[jj], heading[aa],
+                       dd * vessel.damage_per_event, dur_s[t_lo], None, roll_damage=False,
                        cell_bits=bits, edge_margin_km=margin, land_margin_km=land_margin,
                        margin_exempt=exempt)
 
+    fine_rows = np.arange(n_rows)
     batch, b_lo, b_hi = None, 0, 0
     for t in range(H):
         if batch is None or t >= b_hi:       # numpy: one step per call; GPU: up to gpu_chunk
             b_lo, b_hi, n = t, t, 0
-            while b_hi < H and (b_hi == t or (device != "numpy" and n + sels[b_hi].size <= gpu_chunk)):
-                n += sels[b_hi].size
+            # one call per step length and engine step; the GPU batches consecutive steps
+            while b_hi < H and (b_hi == t or (device != "numpy" and n + sizes[b_hi] <= gpu_chunk
+                                              and dur_s[b_hi] == dur_s[t] and est_dt[b_hi] == est_dt[t])):
+                n += sizes[b_hi]
                 b_hi += 1
             batch = rollouts(b_lo, b_hi)
-        start = sum(sels[u].size for u in range(b_lo, t))
-        res = _Slice(batch, slice(start, start + sels[t].size))
-        row = sels[t] // S
-        c0 = row % C
-        d0 = (row // C) % D
-        unreached = (np.zeros(0, int) if reach is None
-                     else np.flatnonzero(~reach[t][np.arange(n_rows) % C]))
+        start = sum(sizes[b_lo:t])
+        res = _Slice(batch, slice(start, start + sizes[t]))
+        gid, gcell = steps[t]
+        G = len(gcell)
+        _, _, d0, _, row = particles(t)
+        # fine row (a * D + d) * C + c reads group row (a * D + d) * G + gid[c]; rows of
+        # cells that cannot be reached from the origin go to lost (they are never visited)
+        g_of = gid[fine_rows % C]
+        reached = g_of >= 0
+        unreached = fine_rows[~reached]
+        pick = sp.csr_matrix((np.ones(reached.sum()),
+                              (fine_rows[reached], (fine_rows[reached] // C) * G + g_of[reached])),
+                             shape=(n_rows, A * D * G))
         c_end = np.where(res.status == ALIVE, rs.index[res.iy, res.ix], -1)
         alive = c_end >= 0
         geo_lost[t] = 1 - alive.mean() if alive.size else 0.0
@@ -262,10 +376,6 @@ def build_window(forecast: xr.Dataset, rs: ResolvedScenario, sc: RHScenario,
             if out is None:
                 continue
             rows, cols, vals = [row[~alive]], [np.full((~alive).sum(), lost_col)], [np.ones((~alive).sum())]
-            # states that cannot be reached from the origin: lost (they are never visited)
-            rows.append(unreached)
-            cols.append(np.full(unreached.size, lost_col))
-            vals.append(np.full(unreached.size, float(S)))
             for n in range(D):
                 ok = alive & (d0 + n < D)
                 p = _poisson(n, lam[ok])
@@ -282,15 +392,25 @@ def build_window(forecast: xr.Dataset, rs: ResolvedScenario, sc: RHScenario,
             rows.append(row[ok][keep])
             cols.append(np.full(keep.sum(), lost_col))
             vals.append(tail[keep])
-            M = sp.coo_matrix((np.concatenate(vals) / S, (np.concatenate(rows), np.concatenate(cols))),
-                              shape=(n_rows, n_cols)).tocsr()
+            Mg = sp.coo_matrix((np.concatenate(vals) / S, (np.concatenate(rows), np.concatenate(cols))),
+                               shape=(A * D * G, n_cols)).tocsr()
+            Mg.sum_duplicates()
+            M = (pick @ Mg + sp.csr_matrix((np.ones(unreached.size),
+                                            (unreached, np.full(unreached.size, lost_col))),
+                                           shape=(n_rows, n_cols))).tocsr()
             M.sum_duplicates()
+            M.sort_indices()
             out.append(M)
     meta = dict(vessel=vessel.__name__, lambda0=vessel.damage_base_per_h, edge_margin_km=margin,
                 land_margin_km=land_margin, device=str(getattr(sim, "device", "numpy")),
                 origin=origin, v_max_mps=None if v_max is None else round(v_max, 3),
-                rollouts=int(sum(x.size for x in sels)), rollouts_full=int(H * idx_all.size),
+                rollouts=int(sum(sizes)), rollouts_full=int(H * n_rows * S),
+                coarse_after_steps=t_c if t_c < H else None,
+                coarse_growth=sc.coarse_growth if t_c < H else None,
+                groups=[len(gc) for _, gc in steps],
                 samples=S, est_dt_s=sc.est_dt_s, window_steps=H,
+                step_hours_list=durs_h.tolist(),
+                late_est_dt_s=sc.late_est_dt_s if late else None,
                 geometric_loss=np.round(geo_lost, 6).tolist(),
                 mean_events=np.round(mean_haz, 8).tolist(),
                 forecast=forecast.attrs.get("forecast_kind", ""),

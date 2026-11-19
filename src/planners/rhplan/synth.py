@@ -16,7 +16,8 @@ backward induction over the window's H steps.
    of the controller that actually runs.
 3. Constrained policy: for a Lagrange weight mu, maximise J - mu Pr(lost),
    where J = E[gamma^tau_done] + gamma^H * terminal value (progress towards the
-   next checkpoint at the end of the window); bisect on mu for the smallest mu
+   next checkpoint at the end of the window; gamma per ``step_hours``, so longer
+   late steps discount more, ``step_discounts``); bisect on mu for the smallest mu
    with Pr(lost) <= delta (``synthesize``). The occupation-measure LP
    (``solve_lp``) is the exact, randomised optimum; use it for small
    instances and as a check.
@@ -146,6 +147,14 @@ class WindowPlan:
 
 
 # --- backward induction ----------------------------------------------------------------
+def step_discounts(model: WindowModel, gamma: float) -> np.ndarray:
+    """float [H]: the time discount of each window step, gamma per
+    ``model.step_hours``, so a step twice as long discounts gamma**2
+    (``meta["step_hours_list"]``; models without it have equal steps)."""
+    hrs = np.asarray(model.meta.get("step_hours_list") or [model.step_hours] * model.horizon, float)
+    return gamma ** (hrs[:model.horizon] / model.step_hours)
+
+
 def _order(model: WindowModel) -> np.ndarray:
     """Tie-break order: wait first, then the headings."""
     return np.array([model.wait] + list(range(model.wait)))
@@ -198,12 +207,13 @@ def solve_lagrange(model: WindowModel, prog: Progress, mu: float, gamma: float =
     pol = np.zeros((H, nk, D, C), dtype=np.int8)
     pol[:, m] = model.wait
     order = _order(model)
+    g = step_discounts(model, gamma)
     lost_row = np.concatenate([np.zeros(nk), np.zeros(nk), np.ones(nk)])[None]
     for t in range(H - 1, -1, -1):
         U = np.vstack([np.hstack([_gather(J, prog.kp), _gather(M, prog.kp), _gather(L, prog.kp)]),
                        lost_row])
         Q = np.asarray(model.T[t] @ U).reshape(A, D, C, 3, nk)
-        Qj = gamma * np.moveaxis(Q[:, :, :, 0, :m], -1, 1)        # [A, m, D, C]
+        Qj = g[t] * np.moveaxis(Q[:, :, :, 0, :m], -1, 1)         # [A, m, D, C]
         Qm = np.moveaxis(Q[:, :, :, 1, :m], -1, 1)
         Ql = np.moveaxis(Q[:, :, :, 2, :m], -1, 1)
         if mu == INF:
@@ -336,6 +346,7 @@ def solve_lp(model: WindowModel, prog: Progress, s0: tuple[int, int, int], delta
         blocks.append(dict(keys=keys, allowed=allowed.ravel(), src=src, p=sub.data, is_lost=is_lost,
                            done=done, nxt=nxt, inv=inv, nkeys=nkeys, kn=kn, dn=dn, cn=cn))
         states.append(uniq if t < H - 1 else uniq)
+    disc = np.cumprod(step_discounts(model, gamma))          # discount at the end of step t
     n_t = [b["keys"].size * A for b in blocks]
     off = np.concatenate([[0], np.cumsum(n_t)])
     n_var = int(off[-1])
@@ -355,10 +366,10 @@ def solve_lp(model: WindowModel, prog: Progress, s0: tuple[int, int, int], delta
         o = off[t]
         np.add.at(lossc, o + b["src"][b["is_lost"]], b["p"][b["is_lost"]])
         np.add.at(misc, o + b["src"][b["done"]], b["p"][b["done"]])
-        np.add.at(obj, o + b["src"][b["done"]], gamma ** (t + 1) * b["p"][b["done"]])
+        np.add.at(obj, o + b["src"][b["done"]], disc[t] * b["p"][b["done"]])
         if t == H - 1:
             tv = prog.terminal[b["kn"][b["nxt"]], b["cn"][b["nxt"]]]
-            np.add.at(obj, o + b["src"][b["nxt"]], gamma ** H * b["p"][b["nxt"]] * tv)
+            np.add.at(obj, o + b["src"][b["nxt"]], disc[H - 1] * b["p"][b["nxt"]] * tv)
             continue
         # flow into the states of t + 1 (their order is states[t + 1] = uniq)
         nb = blocks[t + 1]

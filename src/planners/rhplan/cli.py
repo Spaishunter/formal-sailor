@@ -27,6 +27,8 @@ def main(argv: list[str] | None = None) -> int:
     p.add_argument("--delta", type=float, default=None)
     p.add_argument("--lp", action="store_true", help="also solve the exact LP")
     p.add_argument("--device", default=None, help=DEVICE_HELP)
+    p.add_argument("--coarsen", action="store_true",
+                   help="coarse states after the executed part (scenario key coarsen)")
 
     r = sub.add_parser("run", help="missions at levels a, b, c; metrics, figures, report")
     r.add_argument("map")
@@ -39,6 +41,8 @@ def main(argv: list[str] | None = None) -> int:
     r.add_argument("--mdp-runs", type=int, default=20, help="level a runs per start time")
     r.add_argument("--max-missions", type=int, default=None, help="evenly thin the start times")
     r.add_argument("--device", default=None, help=DEVICE_HELP)
+    r.add_argument("--coarsen", action="store_true",
+                   help="coarse states after the executed part (scenario key coarsen)")
     a = ap.parse_args(argv)
     from simulator.utils.device import default_device
     device = a.device or default_device()
@@ -48,6 +52,8 @@ def main(argv: list[str] | None = None) -> int:
     from .config import RHScenario
     ds = load_map(a.map)
     sc = RHScenario.load(a.scenario)
+    if a.coarsen:
+        sc = sc.replace(coarsen=True)
 
     if a.cmd == "plan":
         from simulator.engine.environment import Environment
@@ -62,8 +68,13 @@ def main(argv: list[str] | None = None) -> int:
         pl = RHPlanner(store, rs, sc, env.cell_km)
         when = np.datetime64(a.issue, "ns")
         t = time.time()
-        model = store.get(when)
-        print(f"window MDP: {model.horizon} steps, {rs.n_cells} cells, built in {time.time() - t:.1f} s")
+        model = store.get(when, rs.base)
+        mt = model.meta
+        print(f"window MDP: {model.horizon} steps, {rs.n_cells} cells, {mt['rollouts']:,} rollouts "
+              f"({mt['rollouts'] / mt['rollouts_full']:.0%} of the full model), "
+              f"built in {time.time() - t:.1f} s")
+        if mt.get("coarse_after_steps") is not None:
+            print(f"coarse from step {mt['coarse_after_steps']}: states per step {mt['groups']}")
         delta = a.delta or sc.plan_delta
         s0 = (pl.prog.start_k, 0, rs.base)
         t = time.time()

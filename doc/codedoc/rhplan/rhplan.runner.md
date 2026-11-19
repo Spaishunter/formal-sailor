@@ -15,7 +15,7 @@ The receding-horizon loop: get the window MDP for the day's forecast, synthesise
 
 ### ModelStore
 
-`ModelStore(forecaster, rs, sc, cache_dir=None, with_zero=False, keep=4, log=None, device="numpy")`: `get(when, origin=None)` returns the window MDP for the forecast issued at `when` ([rhplan.abstraction](rhplan.abstraction.md)), from memory (LRU of `keep`), from `cache_dir/<kind>_<hash>/<YYYYMMDDTHH>.npz`, or built. The hash covers every setting the model depends on (`settings()`), not δ, the budget, γ or θ. `forecast(when)` returns the forecast dataset (window + one step). `device` is passed to `build_window` ([engine.batch_torch](../engine/engine.batch_torch.md)); in a worker process (fork or spawn) the store builds with numpy, because a GPU context does not survive fork. Pickled for spawned workers, the store leaves its memory LRU behind (`__getstate__`); the worker reloads models from the disk cache. With `reachable_only` ([rhplan.config](rhplan.config.md)) and an `origin` cell, only the states reachable from that cell are built ([rhplan.abstraction › Reachable states only](rhplan.abstraction.md#reachable-states-only)) and the key is `<YYYYMMDDTHH>_c<cell>`; `RHPlanner` and level (a) pass the drone's cell.
+`ModelStore(forecaster, rs, sc, cache_dir=None, with_zero=False, keep=4, log=None, device="numpy")`: `get(when, origin=None)` returns the window MDP for the forecast issued at `when` ([rhplan.abstraction](rhplan.abstraction.md)), from memory (LRU of `keep`), from `cache_dir/<kind>_<hash>/<YYYYMMDDTHH>.npz`, or built. The hash covers every setting the model depends on (`settings()`, including `late_step_hours` and `late_est_dt_s` when set), not δ, the budget, γ or θ. `forecast(when)` returns the forecast dataset (window + one step). `device` is passed to `build_window` ([engine.batch_torch](../engine/engine.batch_torch.md)); in a worker process (fork or spawn) the store builds with numpy, because a GPU context does not survive fork. Pickled for spawned workers, the store leaves its memory LRU behind (`__getstate__`); the worker reloads models from the disk cache. With `reachable_only` or `coarsen` ([rhplan.config](rhplan.config.md), `per_cell_models`) and an `origin` cell, only the states reachable from that cell are built (coarse after the executed part with `coarsen`, [rhplan.abstraction › Coarse states after the executed part](rhplan.abstraction.md#coarse-states-after-the-executed-part)) ([rhplan.abstraction › Reachable states only](rhplan.abstraction.md#reachable-states-only)) and the key is `<YYYYMMDDTHH>_c<cell>`; `RHPlanner` and level (a) pass the drone's cell.
 
 ### RHPlanner
 
@@ -57,7 +57,7 @@ The drone departs moored in the base cell (with `base_repair`) at `start_time`. 
 
 ## Tests
 
-`test_controllers_and_levels_run`, `test_carry_budget_shrinks_the_window_bound`, `test_store_keys_reachable_models_by_cell`, `test_naive_tacks_upwind_on_a_timer`, `test_naive_sails_around_an_island`. See [testing](../reference/testing.md).
+`test_controllers_and_levels_run`, `test_carry_budget_shrinks_the_window_bound`, `test_store_keys_reachable_models_by_cell`, `test_coarse_settings_are_checked_and_key_the_store`, `test_naive_tacks_upwind_on_a_timer`, `test_naive_sails_around_an_island`. See [testing](../reference/testing.md).
 
 ## Related
 

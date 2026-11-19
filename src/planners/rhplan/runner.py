@@ -85,17 +85,22 @@ class ModelStore:
                     t0=str(t["time"].values[0]), zero=self.with_zero,
                     title=t.attrs.get("title", ""),
                     # only when on, so caches of full models keep their hash
-                    **({"reachable": True} if sc.reachable_only else {}))
+                    **({"reachable": True} if sc.reachable_only else {}),
+                    **(dict(coarse=[sc.coarse_after_steps, sc.coarse_growth, sc.coarse_keep_km])
+                       if sc.coarsen else {}),
+                    **(dict(late=[list(sc.late_step_hours), sc.late_est_dt_s])
+                       if sc.late_step_hours else {}))
 
     def forecast(self, when):
-        return self.fc.issue(when, (self.sc.window_steps + 1) * self.sc.step_hours)
+        return self.fc.issue(when, self.sc.window_hours + self.sc.step_hours)
 
     def get(self, when, origin: int | None = None) -> WindowModel:
         """The window MDP for the forecast issued at ``when``. With
-        ``reachable_only`` and an ``origin`` cell, only the states reachable from
-        that cell are built (``build_window(origin=...)``), and the model is
-        cached per (issue time, cell)."""
-        if not self.sc.reachable_only:
+        ``reachable_only`` or ``coarsen`` and an ``origin`` cell, only the states
+        reachable from that cell are built (``build_window(origin=...)``),
+        coarse after the executed part with ``coarsen``, and the model is cached
+        per (issue time, cell)."""
+        if not self.sc.per_cell_models:
             origin = None
         key = _key(when) + ("" if origin is None else f"_c{int(origin)}")
         if key in self.mem:

@@ -76,13 +76,30 @@ class RHScenario:
     #: cell (speed bound from the forecast); same solution, fewer rollouts; the
     #: model is then per (issue time, cell) instead of shared by all missions
     reachable_only: bool = False
+    #: coarse states after the executed part: from ``coarse_after_hours`` on,
+    #: open-water cells are grouped in log-polar groups around the drone's cell
+    #: (size about ``coarse_growth`` x distance) that share one transition row;
+    #: implies the reachable-only restriction, so models are per (issue, cell)
+    coarsen: bool = False
+    coarse_after_hours: int | None = None   # None = replan_hours
+    coarse_growth: float = 0.5
+    #: cells this close to land, a non-MDP cell or the map edge stay fine (and the
+    #: base, checkpoints and the drone's cell); None = 1.5 cells
+    coarse_keep_km: float | None = None
+    #: longer window steps after the executed part: one length (hours, a multiple
+    #: of step_hours that divides 24) per following day, the last one repeats;
+    #: e.g. (6, 12) = day 2 in 6 h steps, day 3 on in 12 h steps; () = off
+    late_step_hours: tuple[int, ...] = ()
+    #: rollout engine step on those late steps; None = est_dt_s. The rollouts of a
+    #: window cost the same in total unless this grows with the step length
+    late_est_dt_s: float | None = None
     est_dt_s: float = 300.0             # simulator step of the rollouts
     base_repair: bool = True            # the base cell is a harbour that repairs
     # --- objective and risk -------------------------------------------------------
     delta: float = 0.05                 # loss bound per window (or per mission, "carry")
     synth_delta: float | None = None    # synthesise with this (a safety margin); None = delta
     budget: str = "per_window"          # "per_window" or "carry"
-    time_discount: float = 0.995        # per step: prefer reaching checkpoints sooner
+    time_discount: float = 0.995        # per step_hours: prefer reaching checkpoints sooner
     terminal_weight: float = 0.5        # weight of the end-of-window progress value
     method: str = "lagrange"            # "lagrange" (bisection on mu) or "lp" (exact)
     # --- weather and evaluation ---------------------------------------------------
@@ -94,12 +111,50 @@ class RHScenario:
 
     # --- derived ------------------------------------------------------------------
     @property
+    def window_hours(self) -> int:
+        return int(round(self.window_days * 24))
+
+    @property
+    def step_schedule(self) -> tuple[int, ...]:
+        """Length in hours of every window step: ``step_hours`` over the executed
+        part (``replan_hours``), then ``late_step_hours`` per following day."""
+        rest = self.window_hours - self.replan_hours
+        if not self.late_step_hours:
+            return (self.step_hours,) * int(round(self.window_hours / self.step_hours))
+        sched = [self.step_hours] * self.replan_steps
+        day = 0
+        while rest > 0:
+            dur = self.late_step_hours[min(day, len(self.late_step_hours) - 1)]
+            block = min(24, rest)
+            sched += [dur] * (block // dur)
+            rest -= block
+            day += 1
+        return tuple(sched)
+
+    @property
+    def step_starts_hours(self) -> np.ndarray:
+        """Hour of the start of every window step, and the window end (length H + 1)."""
+        return np.concatenate([[0], np.cumsum(self.step_schedule)]).astype(int)
+
+    @property
     def window_steps(self) -> int:
-        return int(round(self.window_days * 24 / self.step_hours))
+        return len(self.step_schedule)
 
     @property
     def replan_steps(self) -> int:
         return int(round(self.replan_hours / self.step_hours))
+
+    @property
+    def coarse_after_steps(self) -> int:
+        """Index of the first coarse window step: the first that starts at or after
+        ``coarse_after_hours`` (default ``replan_hours``)."""
+        h = self.replan_hours if self.coarse_after_hours is None else self.coarse_after_hours
+        return int(np.searchsorted(self.step_starts_hours[:-1], h - 1e-9))
+
+    @property
+    def per_cell_models(self) -> bool:
+        """Window MDPs depend on the drone's cell (built per (issue, cell))."""
+        return self.reachable_only or self.coarsen
 
     @property
     def max_steps(self) -> int:
@@ -114,6 +169,9 @@ class RHScenario:
         return self.delta if self.synth_delta is None else self.synth_delta
 
     def check(self) -> None:
+        for dur in self.late_step_hours:
+            if dur <= 0 or dur % self.step_hours or 24 % dur:
+                raise ValueError("late_step_hours must be multiples of step_hours that divide 24")
         if self.replan_hours % self.step_hours:
             raise ValueError("replan_hours must be a multiple of step_hours")
         if self.replan_steps > self.window_steps:
@@ -124,6 +182,13 @@ class RHScenario:
             raise ValueError("method is 'lagrange' or 'lp'")
         if not 0 < self.delta < 1:
             raise ValueError("delta must be in (0, 1)")
+        if self.coarse_after_hours is not None and (self.coarse_after_hours < 0
+                                                    or self.coarse_after_hours % self.step_hours):
+            raise ValueError("coarse_after_hours must be a non-negative multiple of step_hours")
+        if self.coarse_growth <= 0:
+            raise ValueError("coarse_growth must be positive")
+        if self.late_step_hours and sum(self.step_schedule) != self.window_hours:
+            raise ValueError("the window after the executed part must split into whole late steps")
         if len(self.checkpoints) > 10:
             raise ValueError("at most 10 checkpoints (visits are stored as a bit mask)")
 
@@ -144,6 +209,8 @@ class RHScenario:
             d["forecast"] = ForecastSpec(**f)
         if "test" in d:
             d["test"] = tuple(d["test"])
+        if "late_step_hours" in d:
+            d["late_step_hours"] = tuple(int(h) for h in d["late_step_hours"])
         known = {f.name for f in fields(cls)}
         unknown = set(d) - known
         if unknown:
@@ -154,7 +221,7 @@ class RHScenario:
 
     @classmethod
     def load(cls, path: str | Path) -> RHScenario:
-        return cls.from_dict(json.loads(Path(path).read_text()))
+        return cls.from_dict(json.loads(Path(path).read_text(encoding="utf-8")))
 
     def to_dict(self) -> dict:
         d = asdict(self)

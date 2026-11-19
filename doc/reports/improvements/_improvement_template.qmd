@@ -1,0 +1,89 @@
+<!--
+Section template for improvements.qmd. Copy everything below this comment into
+improvements.qmd before "# Summary", then:
+  1. run the variant:  sailor-rhplan run <map> --scenario <variant.json> --out <RESULTS>/<key> --levels c --controllers rh-policy --max-missions 10
+  2. register it in VARIANTS (setup cell):  "<key>": {"dir": "<key>", "label": "<short label>"}
+  3. replace NEW_KEY, the title, the {#sec-...} id, the #| label ids (must be unique) and the text.
+Files starting with "_" are not rendered on their own by Quarto.
+-->
+
+# Improvement N: TITLE {#sec-new-key}
+
+## Change
+
+*What changes in the model, the synthesis or the controller, and why. Which part of the window it affects (executed part or valued part only). Link the code note, e.g. `doc/codedoc/rhplan/rhplan.abstraction.md`.*
+
+```{python}
+#| label: tbl-new-key-config
+#| tbl-cap: "Settings that differ from the baseline."
+rep.config_diff("NEW_KEY")
+```
+
+## Formula
+
+*How the change alters the states, the transition matrices or the objective. Start from the baseline's formulas in @sec-baseline.*
+
+$$
+|S_\text{win}| = \dots
+$$
+
+## State count
+
+```{python}
+n = rep.counts("NEW_KEY")
+```
+
+*The formula with this scenario's numbers, written inline from `n` (fields: H, N, D, C, A, S, G, rollouts, states_window, engine_steps; `f_*` are formatted):*
+
+$$
+|S_\text{win}| = `{python} n.f_H` \cdot `{python} str(n.N + 1)` \cdot `{python} n.f_D` \cdot `{python} n.f_C` + 2 = `{python} n.f_states_window_full`
+\qquad
+\text{rollouts} = `{python} n.f_rollouts` \quad (\text{baseline } `{python} b.f_rollouts`)
+$$
+
+```{python}
+#| label: tbl-new-key-states
+#| tbl-cap: "State and cost counts against the baseline."
+rep.state_table("NEW_KEY")
+```
+
+## Figures
+
+```{python}
+#| label: fig-new-key-steps
+#| fig-cap: "States and engine steps per hour of the window. Grey: the executed part."
+rep.fig_steps([BASELINE, "NEW_KEY"])
+```
+
+```{python}
+#| label: fig-new-key-missions
+#| fig-cap: "Mission time per start; hatched with × = not a success."
+rep.fig_missions("NEW_KEY")
+```
+
+```{python}
+#| label: fig-new-key-tracks
+#| fig-cap: "Mission tracks."
+rep.images([BASELINE, "NEW_KEY"], "tracks.png")
+```
+
+## Evaluation
+
+```{python}
+#| label: tbl-new-key-eval
+#| tbl-cap: "Model cost, first window and closed loop."
+keys = [BASELINE, "NEW_KEY"]
+rep.cost_table(keys)
+rep.plan_table(keys)
+rep.perf_table(keys)
+```
+
+```{python}
+#| label: tbl-new-key-missions
+#| tbl-cap: "Every mission next to the baseline."
+rep.mission_table("NEW_KEY")
+```
+
+::: {.callout-note title="Verdict"}
+*What it saves, what it costs, and whether it becomes a default.*
+:::

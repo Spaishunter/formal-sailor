@@ -15,8 +15,10 @@ The `sailor-rhplan` command.
 
 | Subcommand | Does |
 |---|---|
-| `plan MAP --scenario S.json --issue ISO [--delta D --lp --device D]` | build and solve one window from that forecast; print V_safe(s0), μ, Pr(mission), Pr(lost), the forward check, R_δ and almost-sure shares; `--lp` also solves the exact LP (small windows only) |
-| `run MAP --scenario S.json --out DIR [--workers 1 --levels abc --controllers rh-policy,waypoint,threshold,naive,isochrone,line-following --deltas 0.01,0.05 --mdp-runs 20 --max-missions N --device D]` | [rhplan.pipeline](rhplan.pipeline.md) |
+| `plan MAP --scenario S.json --issue ISO [--delta D --lp --device D --coarsen]` | build and solve one window from that forecast for a drone at the base; print the rollouts (share of the full model; states per step with coarsening), V_safe(s0), μ, Pr(mission), Pr(lost), the forward check, R_δ and almost-sure shares; `--lp` also solves the exact LP (small windows only). With `reachable_only` or `coarsen` the model is the one for the base cell, so the R_δ shares count the unreachable states as unsafe |
+| `run MAP --scenario S.json --out DIR [--workers 1 --levels abc --controllers rh-policy,waypoint,threshold,naive,isochrone,line-following --deltas 0.01,0.05 --mdp-runs 20 --max-missions N --device D --coarsen]` | [rhplan.pipeline](rhplan.pipeline.md) |
+
+`--coarsen` switches on `coarsen` for this call without editing the scenario ([rhplan.abstraction › Coarse states after the executed part](rhplan.abstraction.md#coarse-states-after-the-executed-part)).
 
 ```bash
 sailor-rhplan plan data/maps/synthetic_season.nc --scenario data/scenarios/rh_synthetic.json --issue 2025-10-03

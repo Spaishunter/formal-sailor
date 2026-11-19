@@ -208,7 +208,7 @@ def run_pipeline(ds: xr.Dataset, sc: Scenario, out_dir: str | Path, samples: int
         rows += evaluate_c(setup, test, every_h, workers, log)
         timings["eval_c"] = time.time() - t0
         summary["evaluation"] = summarise(rows)
-        with open(out / "missions.csv", "w", newline="") as f:
+        with open(out / "missions.csv", "w", newline="", encoding="utf-8") as f:
             if rows:
                 wr = csv.DictWriter(f, fieldnames=list(rows[0].keys()))
                 wr.writeheader()
@@ -222,8 +222,8 @@ def run_pipeline(ds: xr.Dataset, sc: Scenario, out_dir: str | Path, samples: int
 
     timings["total"] = time.time() - t_all
     summary["timings_s"] = {k: round(v, 1) for k, v in timings.items()}
-    (out / "summary.json").write_text(json.dumps(summary, indent=2, default=to_json))
-    (out / "report.md").write_text(report(summary, env))
+    (out / "summary.json").write_text(json.dumps(summary, indent=2, default=to_json), encoding="utf-8")
+    (out / "report.md").write_text(report(summary, env), encoding="utf-8")
     log(f"done in {timings['total']:.0f} s; results in {out}")
     return summary
 

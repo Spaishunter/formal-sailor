@@ -174,7 +174,7 @@ def run_rh_pipeline(ds: xr.Dataset, sc: RHScenario, out_dir: str | Path, workers
     m = len(rs.checkpoint_cells)
     log(f"{rs.water.shape[1]} x {rs.water.shape[0]} cells of {env.cell_km:g} km, {rs.n_cells} "
         f"water cells, {m} checkpoints; {len(starts)} missions, {len(issues)} forecasts "
-        f"({fc.kind}); window {sc.window_steps} steps of {sc.step_hours} h, "
+        f"({fc.kind}); window {sc.window_steps} steps ({_schedule(sc)}), "
         f"replan every {sc.replan_hours} h")
     summary: dict = dict(scenario=sc.to_dict(), notes=list(rs.notes),
                          grid=dict(nx=int(rs.water.shape[1]), ny=int(rs.water.shape[0]),
@@ -187,8 +187,8 @@ def run_rh_pipeline(ds: xr.Dataset, sc: RHScenario, out_dir: str | Path, workers
     t0 = time.time()
     shared.update(store=store)
     # on a GPU the models are built in this process (one device context, no fork)
-    # with reachable_only the models depend on the drone's cell: built during the missions
-    secs = [0.0] if sc.reachable_only else pmap(
+    # with reachable_only or coarsen the models depend on the drone's cell: built during the missions
+    secs = [0.0] if sc.per_cell_models else pmap(
         _build, issues, 1 if device != "numpy" else workers, log, f"window MDPs ({device})")
     timings["models"] = time.time() - t0
     summary["model_build_s"] = dict(mean=float(np.mean(secs)), max=float(np.max(secs)),
@@ -274,19 +274,19 @@ def run_rh_pipeline(ds: xr.Dataset, sc: RHScenario, out_dir: str | Path, workers
     if trade:
         figures.tradeoff(out / "tradeoff.png", trade)
     cols = list(rows[0].keys())
-    with open(out / "missions.csv", "w", newline="") as f:
+    with open(out / "missions.csv", "w", newline="", encoding="utf-8") as f:
         w = csv.DictWriter(f, fieldnames=cols)
         w.writeheader()
         w.writerows(rows)
     if windows:
-        with open(out / "windows.csv", "w", newline="") as f:
+        with open(out / "windows.csv", "w", newline="", encoding="utf-8") as f:
             w = csv.DictWriter(f, fieldnames=list(windows[0].keys()))
             w.writeheader()
             w.writerows(windows)
     timings["total"] = time.time() - t_all
     summary["timings_s"] = {k: round(v, 1) for k, v in timings.items()}
-    (out / "summary.json").write_text(json.dumps(summary, indent=1, default=to_json))
-    (out / "report.md").write_text(_report(summary, sc, ds))
+    (out / "summary.json").write_text(json.dumps(summary, indent=1, default=to_json), encoding="utf-8")
+    (out / "report.md").write_text(_report(summary, sc, ds), encoding="utf-8")
     log(f"done in {timings['total']:.0f} s -> {out}")
     for s in summary["metrics"]:
         log(f"  level {s['level']} {s['controller']:>10}: success {s['success']:.2f}, "
@@ -296,6 +296,16 @@ def run_rh_pipeline(ds: xr.Dataset, sc: RHScenario, out_dir: str | Path, workers
 
 def _num(x, fmt: str) -> str:
     return "–" if x is None else format(x, fmt)
+
+
+def _schedule(sc: RHScenario) -> str:
+    """The window's steps, e.g. '8 x 3 h, 4 x 6 h, 2 x 12 h'."""
+    out, sched = [], list(sc.step_schedule)
+    while sched:
+        n = next((i for i, h in enumerate(sched) if h != sched[0]), len(sched))
+        out.append(f"{n} x {sched[0]} h")
+        sched = sched[n:]
+    return ", ".join(out)
 
 
 def _pct(x) -> str:
@@ -313,7 +323,7 @@ def _report(s: dict, sc: RHScenario, ds: xr.Dataset) -> str:
          f"{s['grid']['cell_km']:g} km, {s['grid']['water_cells']} water cells. "
          f"{len(sc.checkpoints)} checkpoints, δ = {sc.delta} "
          f"(synthesis δ = {sc.plan_delta}, budget {sc.budget}), forecast {sc.forecast.kind}, "
-         f"window {sc.window_days:g} days of {sc.step_hours} h steps, replanning every "
+         f"window {sc.window_days:g} days ({_schedule(sc)}), replanning every "
          f"{sc.replan_hours} h, at most {sc.max_days:g} days, {sc.n_headings} headings + wait, "
          f"{sc.method}.", ""]
     if s["notes"]:
