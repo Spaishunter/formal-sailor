@@ -86,6 +86,25 @@ def test_forecast_truth_stitches_each_days_forecast(season):
     assert "land_mask" in st
 
 
+def test_level_b_weather_is_the_forecast_the_planner_saw(season):
+    """A shorter forecast is the first part of a longer one issued at the same
+    time, for every variable: level (b) cuts each day from a 24 h forecast while
+    the planner plans on the whole window, so they must agree. (Before one random
+    stream per field, wind direction, waves and currents differed.)"""
+    fc = SyntheticForecast(season, ForecastSpec(seed=1))     # storm timing error on
+    when = season.time.values[48]
+    short, full = fc.issue(when, 24), fc.issue(when, 75)
+    for v in short.data_vars:
+        if short[v].dims == ("time", "y", "x"):
+            np.testing.assert_array_equal(short[v].values, full[v].values[:short.sizes["time"]],
+                                          err_msg=v)
+    issues = [season.time.values[24 * d] for d in (2, 3, 4)]
+    st = forecast_truth(fc, issues, 24)
+    planner_day2 = fc.issue(issues[1], 75)
+    for v in ("wind_direction", "wave_height", "current_u", "current_v"):
+        np.testing.assert_array_equal(st[v].values[24:48], planner_day2[v].values[:24], err_msg=v)
+
+
 # --- the window model --------------------------------------------------------------------------
 @pytest.fixture(scope="module")
 def small(season):
