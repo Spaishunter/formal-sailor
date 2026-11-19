@@ -105,7 +105,7 @@ class ModelStore:
         if path is not None and path.exists():
             m = WindowModel.load(path)
         else:
-            # a worker process cannot use the parent's GPU context (Metal, CUDA): numpy there
+            # a worker process cannot use the parent's GPU context (Metal, CUDA, XPU): numpy there
             dev = self.device if os.getpid() == self._pid else "numpy"
             m = build_window(self.forecast(when), self.rs, self.sc, with_zero=self.with_zero,
                              log=self.log, device=dev, origin=origin)

@@ -24,7 +24,7 @@ dependencies = [
 [project.optional-dependencies]
 dev = ["pytest>=8", "responses>=0.25", "pymdptoolbox>=4.0b3"]
 copernicus = ["copernicusmarine>=2.0", "cdsapi>=0.7.4"]
-gpu = ["torch>=2.2"]   # GPU rollouts for the receding-horizon planner (Apple MPS or CUDA)
+gpu = ["torch>=2.2"]   # GPU rollouts for the receding-horizon planner (CUDA, Apple MPS; Intel Arc needs the XPU build, see utils.device docs)
 
 [project.scripts]
 sailor-map = "simulator.mapbuilder.cli:main"
