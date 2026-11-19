@@ -37,7 +37,7 @@ from simulator.utils.navigation import best_vmg_heading, hold_into_wind
 from ..planner.scenario import ResolvedScenario
 from .abstraction import WindowModel, build_window, n_damage_levels
 from .config import RHScenario
-from .forecast import Forecaster
+from .forecast import SYNTHETIC_DRAWS, Forecaster
 from .synth import Progress, WindowPlan, sample_step, solve_lp, solve_safety, synthesize
 
 LOST_STATUSES = {Status.LOST, Status.OUT_OF_BOUNDS, Status.GROUNDED, Status.NO_DATA}
@@ -85,7 +85,10 @@ class ModelStore:
                     t0=str(t["time"].values[0]), zero=self.with_zero,
                     title=t.attrs.get("title", ""),
                     # only when on, so caches of full models keep their hash
-                    **({"reachable": True} if sc.reachable_only else {}))
+                    **({"reachable": True} if sc.reachable_only else {}),
+                    # synthetic draws (also the archive's waves and currents): models
+                    # built from older draws are not reused
+                    **({"draws": SYNTHETIC_DRAWS} if self.fc.kind in ("synthetic", "archive") else {}))
 
     def forecast(self, when):
         return self.fc.issue(when, (self.sc.window_steps + 1) * self.sc.step_hours)

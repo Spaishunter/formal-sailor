@@ -17,7 +17,9 @@ grid with the map's variables, valid from the issue time onward:
 
 The same issue time always gives the same forecast (seeded by issue time), so
 every mission that replans on a day sees the same forecast, and the window MDP
-of that day can be shared.
+of that day can be shared. A shorter forecast is the first part of a longer one
+issued at the same time (one random stream per error field), so the level (b)
+weather of ``forecast_truth`` is exactly what the planner saw.
 
 Directions are never interpolated as angles: wind from (u, v), waves and swell
 from height-weighted components (doc/codedoc/reference/conventions.md).
@@ -32,6 +34,13 @@ from simulator.utils.angles import bearing_deg, to_components
 from .config import ForecastSpec
 
 HOUR = np.timedelta64(1, "h")
+
+#: one random stream per synthetic error field (fixed numbers, never reorder)
+_STREAMS = {"timing": 1, "wind_speed": 2, "wind_dir": 3, "wave": 4, "current_u": 5, "current_v": 6}
+#: version of the synthetic forecasts' random draws; part of the window-model
+#: cache key (``ModelStore.settings``), so models built from older draws are
+#: not reused. 2: one stream per field (forecasts are prefixes of longer ones)
+SYNTHETIC_DRAWS = 2
 
 
 def _time_index(ds: xr.Dataset, when) -> int:
@@ -117,15 +126,22 @@ class SyntheticForecast(Forecaster):
                                             + g * (z[:, 1, None, None] * self._X
                                                    + z[:, 2, None, None] * self._Y))
 
+    def _rng(self, t_issue: int, stream: str) -> np.random.Generator:
+        """The random stream of one error field for one issue time. Every field
+        has its own stream, so its errors do not depend on how many numbers the
+        other fields drew: a forecast is a prefix of any longer forecast issued
+        at the same time (level (b) cuts each day from the planner's forecast)."""
+        return np.random.default_rng([self.spec.seed, t_issue % (2 ** 32), _STREAMS[stream]])
+
     def issue(self, when, hours: int) -> xr.Dataset:
         i0, n = self._slice(when, hours)
         sp = self.spec
         step = _step_h(self.truth)
         t_issue = int(np.datetime64(when, "h").astype(np.int64))
-        rng = np.random.default_rng([sp.seed, t_issue % (2 ** 32)])
         lead_h = np.arange(n) * step
         # storm timing: fractional source index into the truth
-        eps = rng.normal(0.0, sp.timing_sd_h_per_day) if sp.timing_sd_h_per_day > 0 else 0.0
+        eps = (self._rng(t_issue, "timing").normal(0.0, sp.timing_sd_h_per_day)
+               if sp.timing_sd_h_per_day > 0 else 0.0)
         src = np.clip(i0 + (lead_h + eps * lead_h / 24.0) / step, 0, self.truth.sizes["time"] - 1)
         j0 = np.floor(src).astype(int)
         j1 = np.minimum(j0 + 1, self.truth.sizes["time"] - 1)
@@ -138,8 +154,8 @@ class SyntheticForecast(Forecaster):
         out = self.truth.isel(time=slice(i0, i0 + n)).copy()
         new: dict[str, np.ndarray] = {}
         # wind: scale and rotate the vector, scale the gusts
-        s = self._field(rng, lead_h, sp.wind_speed_sd)
-        th = np.radians(self._field(rng, lead_h, sp.wind_dir_sd_deg))
+        s = self._field(self._rng(t_issue, "wind_speed"), lead_h, sp.wind_speed_sd)
+        th = np.radians(self._field(self._rng(t_issue, "wind_dir"), lead_h, sp.wind_dir_sd_deg))
         u, v = at("wind_u"), at("wind_v")
         f = np.exp(s)
         new["wind_u"] = f * (u * np.cos(th) + v * np.sin(th))
@@ -149,7 +165,7 @@ class SyntheticForecast(Forecaster):
         if "wind_direction" in a:
             new["wind_direction"] = bearing_deg(-new["wind_u"], -new["wind_v"])
         # waves and swell: scale heights, directions from interpolated components
-        hs = np.exp(self._field(rng, lead_h, sp.wave_sd))
+        hs = np.exp(self._field(self._rng(t_issue, "wave"), lead_h, sp.wave_sd))
         for name, h, d in (("wave", "wave_height", "wave_direction"),
                            ("swell", "swell_height", "swell_direction")):
             if h in a:
@@ -161,8 +177,8 @@ class SyntheticForecast(Forecaster):
             if p in a:
                 new[p] = at(p)
         # currents: additive
-        cu = at("current_u") + self._field(rng, lead_h, sp.current_sd_mps)
-        cv = at("current_v") + self._field(rng, lead_h, sp.current_sd_mps)
+        cu = at("current_u") + self._field(self._rng(t_issue, "current_u"), lead_h, sp.current_sd_mps)
+        cv = at("current_v") + self._field(self._rng(t_issue, "current_v"), lead_h, sp.current_sd_mps)
         new["current_u"], new["current_v"] = cu, cv
         if "current_speed" in a:
             new["current_speed"] = np.hypot(cu, cv)
