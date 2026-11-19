@@ -17,7 +17,7 @@ The time-varying MDP of one planning window, built from one forecast: P_t(c', d'
 
 `build_window(forecast, rs, sc, vessel=None, with_zero=True, horizon=None, log=None, device="numpy", gpu_chunk=3_000_000, origin=None) -> WindowModel`
 
-`forecast` is a dataset whose first time step is the issue time ([rhplan.forecast](rhplan.forecast.md)); `rs` the resolved scenario; `horizon` defaults to `sc.window_steps`. `device`: `numpy` ([engine.batch](../engine/engine.batch.md), one window step per call) or a PyTorch device (`auto`, `mps`, `cuda`, `cpu`: [engine.batch_torch](../engine/engine.batch_torch.md), all steps of the window batched, up to `gpu_chunk` rollouts per call).
+`forecast` is a dataset whose first time step is the issue time ([rhplan.forecast](rhplan.forecast.md)); `rs` the resolved scenario; `horizon` defaults to `sc.window_steps`. `device`: `numpy` ([engine.batch](../engine/engine.batch.md), one window step per call) or a PyTorch device (`auto`, `cuda`, `xpu`, `mps`, `cpu`: [engine.batch_torch](../engine/engine.batch_torch.md), all steps of the window batched, up to `gpu_chunk` rollouts per call).
 
 ### Reachable states only
 

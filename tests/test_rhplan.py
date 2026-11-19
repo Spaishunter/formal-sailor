@@ -383,11 +383,29 @@ def _batch_inputs(env, water, n=400, seed=0):
     return rng.uniform(0, 3600 * 20, n), x, y, hd, rng.choice([0.0, 0.25, 0.5], n)
 
 
-@pytest.mark.parametrize("device", ["cpu", "mps"])
+def _torch_or_skip():
+    """PyTorch, or skip: also when it is installed but cannot load (e.g. Windows
+    blocks one of its DLLs), which ``importorskip`` does not catch."""
+    from simulator.utils.device import available
+    if not available():
+        pytest.skip("PyTorch is not installed or cannot be loaded")
+    import torch
+    return torch
+
+
+def _skip_without(torch, device: str) -> None:
+    """Skip unless the PyTorch backend for ``device`` is present on this machine."""
+    from simulator.utils.device import _mps_available, _xpu_available
+    present = {"cpu": lambda: True, "cuda": torch.cuda.is_available,
+               "xpu": lambda: _xpu_available(torch), "mps": lambda: _mps_available(torch)}[device]()
+    if not present:
+        pytest.skip(f"no {device} device")
+
+
+@pytest.mark.parametrize("device", ["cpu", "cuda", "xpu", "mps"])
 def test_torch_batch_matches_numpy(season, device):
-    torch = pytest.importorskip("torch")
-    if device == "mps" and not torch.backends.mps.is_available():
-        pytest.skip("no Apple GPU")
+    torch = _torch_or_skip()
+    _skip_without(torch, device)
     from simulator.engine.batch_torch import TorchBatchSim
     env = Environment(season)
     water = ~env.land & np.isfinite(env.wave_height).all(0)
@@ -406,10 +424,28 @@ def test_torch_batch_matches_numpy(season, device):
         np.testing.assert_allclose(b.x_km, a.x_km, atol=1e-9)
         np.testing.assert_allclose(b.hazard_int, a.hazard_int, rtol=1e-9, atol=1e-15)
         np.testing.assert_array_equal(b.bits, a.bits)
-    else:                                                   # float32 on Metal
+    else:                                                   # GPU (float32 on MPS and Arc iGPUs)
         assert same.mean() > 0.97
         np.testing.assert_allclose(b.x_km[same], a.x_km[same], atol=0.05)
         np.testing.assert_allclose(b.hazard_int[same], a.hazard_int[same], rtol=1e-3, atol=1e-8)
+
+
+def test_device_selection_and_precision():
+    torch = _torch_or_skip()
+    from simulator.utils.device import resolve_device, supports_float64
+    assert resolve_device("cpu") == "cpu"                   # explicit values pass through
+    assert resolve_device("auto") in {"cuda", "xpu", "mps", "cpu"}
+    assert supports_float64("cpu")
+    assert not supports_float64("mps")                      # Metal has no float64; no GPU needed
+    from simulator.engine.batch_torch import TorchBatchSim
+    env = Environment(synthetic_season(size=6, cell_km=5.0, days=1, seed=0))
+    water = ~env.land & np.isfinite(env.wave_height).all(0)
+    sim = TorchBatchSim(env, VESSELS["saildrone"], water, device="cpu")
+    assert sim.dtype == torch.float64
+    dev = resolve_device("auto")
+    if dev != "cpu":                                        # this machine's GPU, if any
+        gpu = TorchBatchSim(env, VESSELS["saildrone"], water, device=dev)
+        assert gpu.dtype == (torch.float64 if supports_float64(dev) else torch.float32)
 
 
 def test_edge_margin_counts_paths_near_the_edge_as_lost(season):

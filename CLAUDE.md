@@ -46,7 +46,7 @@ sailor-plan synth-season data/maps/synthetic_season.nc             # planner dem
 sailor-plan run data/maps/synthetic_season.nc --scenario data/scenarios/synthetic.json --out data/results/synthetic --workers 6
 sailor-rhplan run data/maps/synthetic_season.nc --scenario data/scenarios/rh_synthetic.json --out data/results/rh_synthetic --workers 6   # updated proposal (proposal2.tex)
 sailor-sim view data/maps/synthetic_season.nc --policy data/results/rh_synthetic --start 2025-10-21   # watch the receding-horizon planner
-uv pip install --python .venv -e ".[gpu]"   # optional: PyTorch, GPU rollouts (Apple MPS / CUDA)
+uv pip install --python .venv -e ".[gpu]"   # optional: PyTorch, GPU rollouts (CUDA / Apple MPS); Intel Arc/XPU: pip install torch --index-url https://download.pytorch.org/whl/xpu
 ```
 
 `data/` is gitignored except `data/scenarios/` (the tracked mission scenarios). It holds the built maps (`data/maps/`), the permanent HTTP cache (`data/cache/open_meteo.sqlite`) and the planner results (`data/results/`, local only). A real build makes real API calls against rate-limited free quotas. Use `--dry-run` first, and prefer small maps when you only need to verify something.
