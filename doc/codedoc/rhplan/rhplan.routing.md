@@ -67,5 +67,6 @@ Neither controller handles damage or returns to the base.
 ## Related
 
 - [rhplan.runner](rhplan.runner.md): `Controller`, `Context`, the other baselines
+- [rhplan.external](rhplan.external.md), [rhplan.opencpn](rhplan.opencpn.md): third-party routers (GWeatherRouting, OpenCPN) whose routes are sailed with `IsochroneController`'s route following
 - [engine.batch](../engine/engine.batch.md): the vectorised polar the speed table reads
 - [rhplan](rhplan.md): the component note

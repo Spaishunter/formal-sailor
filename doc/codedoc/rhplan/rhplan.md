@@ -53,7 +53,7 @@ flowchart LR
 | per-window bound, union bound over N windows, or carried budget | `budget` = `per_window` or `carry` ([rhplan.runner › RHPolicyController](rhplan.runner.md#rhpolicycontroller)) |
 | safety margin (δ = 0.03 to achieve 0.05) | `synth_delta` |
 | evaluation levels a, b, c | `run_mission_mdp`; `run_mission` on stitched forecasts (b) or recorded weather (c) ([rhplan.runner](rhplan.runner.md)) |
-| baselines: waypoint follower, gust-limit rule | `WaypointController`, `ThresholdController`; plus `NaiveController` (timed tacks, land avoidance) and the published methods `IsochroneController` (weather routing on the same forecasts) and `LineFollowingController` (Jaulin & Le Bars) ([rhplan.routing](rhplan.routing.md)) |
+| baselines: waypoint follower, gust-limit rule | `WaypointController`, `ThresholdController`; plus `NaiveController` (timed tacks, land avoidance) and the published methods `IsochroneController` (weather routing on the same forecasts) and `LineFollowingController` (Jaulin & Le Bars) ([rhplan.routing](rhplan.routing.md)); opt-in, third-party routers on the same forecasts: GWeatherRouting's router ([rhplan.external](rhplan.external.md)) and OpenCPN's Weather Routing plugin ([rhplan.opencpn](rhplan.opencpn.md)) |
 | success, loss rate with week-resampled CIs, mission time; trade-off over δ | [rhplan.pipeline](rhplan.pipeline.md) |
 | three areas | `data/scenarios/rh_coastal.json`, `rh_offshore.json`, `rh_island.json` (maps to be built), `rh_synthetic.json` |
 
@@ -83,6 +83,8 @@ flowchart LR
 - [rhplan.synth](rhplan.synth.md): `Progress`, `solve_safety`, `solve_lagrange`, `synthesize`, `solve_lp`, `forward_eval`, `almost_sure_safe`
 - [rhplan.runner](rhplan.runner.md): `ModelStore`, `RHPlanner`, controllers, `run_mission`, `run_mission_mdp`
 - [rhplan.routing](rhplan.routing.md): isochrone weather routing and Jaulin & Le Bars line following, the published comparison policies
+- [rhplan.external](rhplan.external.md): third-party routers: `gweatherrouting` (GWeatherRouting's `weatherrouting` library, optional extra `[routing]`), `ExternalRouteController`
+- [rhplan.opencpn](rhplan.opencpn.md): `opencpn`, OpenCPN's Weather Routing plugin in headless mode (needs OpenCPN; untested here)
 - [rhplan.pipeline](rhplan.pipeline.md): `run_rh_pipeline`, metrics, report, figures
 - [rhplan.cli](rhplan.cli.md): `sailor-rhplan`
 

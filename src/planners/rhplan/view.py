@@ -2,7 +2,9 @@
 
 The receding-horizon planner replans live every day, reusing the window MDPs
 cached in ``<folder>/models`` (or building missing ones). Its comparison
-policies can sail beside it (``--baselines``). Registered as the ``rhplan``
+policies can sail beside it (``--baselines``), GWeatherRouting's router among
+them when its optional package is installed and OpenCPN's when ``OPENCPN_HOME``
+and ``OPENCPN_PROFILE`` are set up (``opencpn.available()``). Registered as the ``rhplan``
 entry of ``sailor_sim.policies`` (see ``simulator.viewer.policies``).
 """
 
@@ -20,7 +22,13 @@ from simulator.viewer.policies import RunOptions
 
 class RHPolicies:
     name = "sailor-rhplan"
-    comparisons = ("waypoint", "threshold", "naive", "isochrone", "line-following")
+
+    @property
+    def comparisons(self) -> tuple[str, ...]:
+        from . import external, opencpn
+        return (("waypoint", "threshold", "naive", "isochrone", "line-following")
+                + (("gweatherrouting",) if external.available() else ())
+                + (("opencpn",) if opencpn.available() else ()))
 
     def matches(self, folder: Path) -> bool:
         f = folder / "summary.json"
@@ -29,7 +37,9 @@ class RHPolicies:
     def runner_factory(self, folder: Path, env: Environment, opts: RunOptions,
                        controller: str | None = None):
         from .config import RHScenario
+        from .external import GWeatherRoutingController
         from .forecast import make_forecaster
+        from .opencpn import OpenCPNController
         from .routing import IsochroneController, LineFollowingController
         from .runner import (ModelStore, NaiveController, RHMissionRunner, RHPlanner,
                              RHPolicyController, ThresholdController, WaypointController)
@@ -47,7 +57,8 @@ class RHPolicies:
         make = {None: lambda: RHPolicyController(seed=opts.seed),
                 "waypoint": WaypointController, "threshold": ThresholdController,
                 "naive": NaiveController, "isochrone": IsochroneController,
-                "line-following": LineFollowingController}[controller]
+                "line-following": LineFollowingController,
+                "gweatherrouting": GWeatherRoutingController, "opencpn": OpenCPNController}[controller]
 
         def new_runner() -> RHMissionRunner:
             return RHMissionRunner(env, rs, sc, make(), store, planner, start, seed=opts.seed)

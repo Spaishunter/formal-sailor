@@ -18,7 +18,7 @@ Makes `sailor-rhplan run` output folders viewable: the receding-horizon planner 
 | Member | Value |
 |---|---|
 | `name` | `"sailor-rhplan"` |
-| `comparisons` | `waypoint`, `threshold`, `naive` ([rhplan.runner › Baselines](rhplan.runner.md#baselines)), `isochrone`, `line-following` ([rhplan.routing](rhplan.routing.md)) |
+| `comparisons` | `waypoint`, `threshold`, `naive` ([rhplan.runner › Baselines](rhplan.runner.md#baselines)), `isochrone`, `line-following` ([rhplan.routing](rhplan.routing.md)); plus `gweatherrouting` when `weatherrouting` is installed ([rhplan.external](rhplan.external.md)) and `opencpn` when OpenCPN and its profile are set up ([rhplan.opencpn](rhplan.opencpn.md)). A property, checked each time it is read |
 | `matches(folder)` | `summary.json` whose scenario has `window_days` |
 | `runner_factory(folder, env, opts, controller=None)` | a factory of `RHMissionRunner`s sailing `RHPolicyController` or, with `controller`, that comparison policy; no state names |
 

@@ -35,12 +35,37 @@ from .config import RHScenario
 from .forecast import forecast_truth, make_forecaster
 from .runner import (ModelStore, NaiveController, RHPlanner, RHPolicyController,
                      ThresholdController, WaypointController, run_mission, run_mission_mdp)
+from .external import GWeatherRoutingController
+from .opencpn import OpenCPNController
 from .routing import IsochroneController, LineFollowingController
 from .synth import almost_sure_safe, forward_eval
 
 CONTROLLERS = {"rh-policy": RHPolicyController, "waypoint": WaypointController,
                "threshold": ThresholdController, "naive": NaiveController,
-               "isochrone": IsochroneController, "line-following": LineFollowingController}
+               "isochrone": IsochroneController, "line-following": LineFollowingController,
+               "gweatherrouting": GWeatherRoutingController, "opencpn": OpenCPNController}
+#: the controllers ``run_rh_pipeline`` and ``sailor-rhplan run`` use by default. The
+#: third-party routers are opt-in: ``gweatherrouting`` needs an optional package and is
+#: ~30x slower per route than ``isochrone``; ``opencpn`` needs an OpenCPN install
+#: and launches it once per route
+DEFAULT_CONTROLLERS = ("rh-policy", "waypoint", "threshold", "naive", "isochrone", "line-following")
+
+
+def check_controllers(controllers) -> None:
+    """Fail before any work on an unknown controller name, or on a third-party
+    router whose package or program is missing (with the setup hint)."""
+    unknown = [c for c in controllers if c not in CONTROLLERS]
+    if unknown:
+        raise ValueError(f"unknown controller(s) {unknown}; known: {', '.join(CONTROLLERS)}")
+    if "gweatherrouting" in controllers:
+        from .external import _require
+        _require()
+    if "opencpn" in controllers:
+        from .opencpn import SETUP_HINT, OpenCPN, find_opencpn
+        exe = find_opencpn()
+        if exe is None:
+            raise RuntimeError(SETUP_HINT)
+        OpenCPN(exe)                          # raises if the profile is not set up
 
 
 def store_damage_levels(sc: RHScenario) -> int:
@@ -147,12 +172,12 @@ def summarise(rows: list[dict]) -> list[dict]:
 
 # --- the pipeline ------------------------------------------------------------------------------
 def run_rh_pipeline(ds: xr.Dataset, sc: RHScenario, out_dir: str | Path, workers: int = 1,
-                    levels: str = "abc", controllers=("rh-policy", "waypoint", "threshold", "naive", "isochrone",
-                                 "line-following"),
+                    levels: str = "abc", controllers=DEFAULT_CONTROLLERS,
                     deltas: tuple[float, ...] = (), mdp_runs: int = 20,
                     max_missions: int | None = None, device: str = "numpy",
                     log: Callable[[str], None] = print) -> dict:
     sc.check()
+    check_controllers(controllers)
     out = Path(out_dir)
     out.mkdir(parents=True, exist_ok=True)
     t_all = time.time()
@@ -285,8 +310,8 @@ def run_rh_pipeline(ds: xr.Dataset, sc: RHScenario, out_dir: str | Path, workers
             w.writerows(windows)
     timings["total"] = time.time() - t_all
     summary["timings_s"] = {k: round(v, 1) for k, v in timings.items()}
-    (out / "summary.json").write_text(json.dumps(summary, indent=1, default=to_json))
-    (out / "report.md").write_text(_report(summary, sc, ds))
+    (out / "summary.json").write_text(json.dumps(summary, indent=1, default=to_json), encoding="utf-8")
+    (out / "report.md").write_text(_report(summary, sc, ds), encoding="utf-8")
     log(f"done in {timings['total']:.0f} s -> {out}")
     for s in summary["metrics"]:
         log(f"  level {s['level']} {s['controller']:>10}: success {s['success']:.2f}, "
