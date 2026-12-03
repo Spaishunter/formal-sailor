@@ -31,12 +31,18 @@ Frozen dataclass; `RHScenario.load(path)`, `from_dict` (rejects unknown keys, ig
 | `edge_margin_km` | None | a rollout that comes this close to the map edge is lost (geofence); None = half a cell ([rhplan.abstraction › Gotchas](rhplan.abstraction.md#gotchas)) |
 | `land_margin_km` | None | a rollout that comes this close to land is grounded, except in the base and checkpoint cells; None = `cell_km / (2 * samples_side)`, 0 = off ([rhplan.abstraction › Gotchas](rhplan.abstraction.md#gotchas)) |
 | `reachable_only` | false | build each window MDP only over the states reachable from the drone's cell: same plan, fewer rollouts (4× fewer on the 2000 km map), but one model per (issue, cell) instead of one shared by all missions ([rhplan.abstraction › Reachable states only](rhplan.abstraction.md#reachable-states-only)) |
+| `coarsen` | false | coarse states after the executed part: from `coarse_after_hours` on, open-water cells share one row per log-polar group around the drone's cell; implies the reachable-only restriction, so models are per (issue, cell) ([rhplan.abstraction › Coarse states after the executed part](rhplan.abstraction.md#coarse-states-after-the-executed-part)) |
+| `coarse_after_hours` | None | first coarse hour of the window, a multiple of Δ; None = `replan_hours` (`coarse_after_steps`) |
+| `coarse_growth` | 0.5 | group size ÷ distance from the drone's cell; smaller = finer and closer to the full model |
+| `coarse_keep_km` | None | cells this close to land, a non-MDP cell or the map edge stay fine; None = 1.5 cells |
+| `late_step_hours` | () | longer window steps after the executed part: one length in hours per following day (multiples of `step_hours` that divide 24), the last repeats; `(6, 12)` = day 2 in 6 h steps, day 3 on in 12 h steps ([rhplan.abstraction › Longer steps after the executed part](rhplan.abstraction.md#longer-steps-after-the-executed-part)) |
+| `late_est_dt_s` | None | rollout engine step on the late steps; None = `est_dt_s`. Only this makes the build cheaper: longer steps alone cost the same engine steps in total |
 | `est_dt_s` | 300 | simulator step of the rollouts (the evaluation uses `dt_s`) |
 | `base_repair` | true | the base cell is a harbour that moors and repairs |
 | `delta` | 0.05 | loss bound |
 | `synth_delta` | None | bound used for synthesis (safety margin); None = `delta`; `plan_delta` |
 | `budget` | `per_window` | `per_window`: δ per window (union bound N δ); `carry`: one budget for the mission, each window gets what is left |
-| `time_discount` | 0.995 | γ per step in the objective J |
+| `time_discount` | 0.995 | γ per `step_hours` in the objective J (a late step twice as long discounts γ²) |
 | `terminal_weight` | 0.5 | weight θ of the end-of-window progress value (< 1, the value of *done*) |
 | `time_weight` | 0.0 | step-time penalty weight w_t in J − (w_t / H)·E[T] − μ·Pr(lost) |
 | `progress_mode` | `clip` | end-of-window progress shaping: `clip`, `potential` (`1 / (1 + dist / leg)`), `milestones` (4 bands), or `none` |
@@ -45,6 +51,8 @@ Frozen dataclass; `RHScenario.load(path)`, `from_dict` (rejects unknown keys, ig
 | `test` | ("", "") | mission start dates (inclusive); "" = open end |
 | `start_every_h` | 24 | spacing of mission starts; a multiple of `replan_hours` |
 | `vessel`, `dt_s` | `saildrone`, 60 | vessel and evaluation step |
+
+Derived: `window_hours`, `step_schedule` (the length of every window step in hours), `step_starts_hours` (their start hours and the window end), `window_steps` (= `len(step_schedule)`), `replan_steps`, `coarse_after_steps` (the first step that starts at or after `coarse_after_hours`), `max_steps`, `headings_deg`, `plan_delta`, `per_cell_models` (`reachable_only` or `coarsen`: the window MDP depends on the drone's cell).
 
 `legacy()` gives a [planner.scenario](../planner/planner.scenario.md) `Scenario` with the same cells, so placement on the map (`resolve`) uses the same rules: land and cells without complete marine data are not MDP cells, and a base or checkpoint there moves to the nearest water cell with a note.
 

@@ -1,0 +1,5 @@
+# quarto render output
+improvements.html
+improvements_files/
+*.pdf
+.quarto/

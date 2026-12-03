@@ -363,7 +363,7 @@ def load_policy(out_dir, scenario: Scenario | None = None) -> LoadedPolicy:
     from pathlib import Path
     out = Path(out_dir)
     z = np.load(out / "plan.npz")
-    summary = json.loads((out / "summary.json").read_text())
+    summary = json.loads((out / "summary.json").read_text(encoding="utf-8"))
     sc = scenario or Scenario.from_dict(summary["scenario"])
     names = list(summary["chain"]["states"])
     plans = {}

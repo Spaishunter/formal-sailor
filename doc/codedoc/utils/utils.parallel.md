@@ -9,14 +9,14 @@ Part of [utils](utils.md).
 
 ## Purpose
 
-Run missions or model builds in worker processes on every platform. Both evaluations use it: [planner.evaluate](../planner/planner.evaluate.md) (`sailor-plan run --workers N`) and [rhplan.pipeline](../rhplan/rhplan.pipeline.md) (`sailor-rhplan run --workers N`).
+Run missions or model builds in worker processes on every platform. The planners' evaluations use it, [planner.evaluate](../planner/planner.evaluate.md) (`sailor-plan run --workers N`) and [rhplan.pipeline](../rhplan/rhplan.pipeline.md) (`sailor-rhplan run --workers N`), and so does [evaluation.rollouts](../evaluation/evaluation.rollouts.md) (`eval-policy --workers N`).
 
 ## Public API
 
 | Name | Meaning |
 |---|---|
 | `shared` | module dict with the setup the workers read (environment, scenario, models, ...) |
-| `pool(workers)` | a `multiprocessing` pool whose workers see `shared` |
+| `pool(workers, method=None)` | a `multiprocessing` pool whose workers see `shared`; `method="spawn"` forces spawn |
 | `pmap(fn, items, workers=1, log=None, what="tasks", every=None)` | `[fn(x) for x in items]`, in `workers` processes if `workers > 1` (completion order then); logs `what: j/n` every `every` results (default ten times in all) |
 
 `fn` must be a module-level function (spawn pickles it by name).
@@ -28,7 +28,7 @@ The setup is not pickled with every task: the caller puts it into `shared` befor
 - **fork** (Linux, macOS): the workers inherit `shared` from the parent.
 - **spawn** (Windows has no fork): `shared` is pickled **once per worker** and installed by the pool initializer `_init_worker`. Each worker then imports the package fresh.
 
-`pool` uses fork when `multiprocessing.get_all_start_methods()` lists it, otherwise spawn.
+`pool` uses fork when `multiprocessing.get_all_start_methods()` lists it, otherwise spawn. `method="spawn"` forces spawn where the parent's threads would not survive fork: `eval-policy` uses it because polars has started its thread pool in the parent, and forked workers deadlock.
 
 ## Gotchas
 

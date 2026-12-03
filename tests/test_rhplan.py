@@ -578,6 +578,174 @@ def test_reachable_only_model_gives_the_same_plan(small, season):
         assert reach[t + 1][cells].all()
 
 
+# --- longer steps after the executed part -------------------------------------------------------
+def test_step_schedule_and_its_checks():
+    sc = RHScenario(base_xy_km=(0.0, 0.0), checkpoints=((5.0, 5.0),), step_hours=3, window_days=3,
+                    replan_hours=24)
+    assert sc.step_schedule == (3,) * 24 and sc.window_steps == 24
+    s2 = sc.replace(late_step_hours=(6, 12))
+    s2.check()
+    assert s2.step_schedule == (3,) * 8 + (6,) * 4 + (12,) * 2 and s2.window_steps == 14
+    np.testing.assert_array_equal(s2.step_starts_hours[[0, 8, 12, 14]], [0, 24, 48, 72])
+    assert s2.replan_steps == 8 and s2.coarse_after_steps == 8
+    assert sc.replace(late_step_hours=(24,)).step_schedule == (3,) * 8 + (24, 24)
+    for bad in ((5,), (9,), (18,), (0,)):
+        with pytest.raises(ValueError, match="late_step_hours"):
+            sc.replace(late_step_hours=bad).check()
+    with pytest.raises(ValueError, match="whole late steps"):
+        sc.replace(window_days=1.5, late_step_hours=(24,)).check()
+    assert RHScenario.from_dict(dict(base_xy_km=[0, 0], checkpoints=[[5, 5]],
+                                     late_step_hours=[6, 12])).late_step_hours == (6, 12)
+
+
+def _stay(m, T) -> float:
+    """Mean probability that sailing north (action 0, undamaged) ends in the start cell."""
+    cols = np.arange(T.shape[1] - 1)
+    p = []
+    for c in range(m.n_cells):
+        r = T[m.row(0, 0, c)].toarray()[0, :-1]
+        p.append(r[cols % m.n_cells == c].sum())
+    return float(np.mean(p))
+
+
+def test_late_steps_keep_the_executed_part_and_cover_the_window(small, season):
+    env, rs, sc = small["env"], small["rs"], small["sc"]          # 1 day, replan after 12 h
+    fc = make_forecaster(season, sc.forecast).issue(env.times[48], sc.window_hours + sc.step_hours)
+    base = build_window(fc, rs, sc, with_zero=True)
+    same = build_window(fc, rs, sc.replace(late_step_hours=(3,)), with_zero=True)
+    for A, B in zip(base.T + base.T0, same.T + same.T0):          # 3 h late steps: the same model
+        assert abs(A - B).max() == 0
+    for dt in (None, 600.0):
+        late = build_window(fc, rs, sc.replace(late_step_hours=(6,), late_est_dt_s=dt), with_zero=True)
+        assert late.horizon == 6 and late.meta["step_hours_list"] == [3, 3, 3, 3, 6, 6]
+        assert late.meta["late_est_dt_s"] == dt
+        for t in range(sc.replan_steps):                           # the executed part is unchanged
+            assert abs(late.T[t] - base.T[t]).max() == 0
+        for T in late.T + late.T0:
+            np.testing.assert_allclose(np.asarray(T.sum(axis=1)).ravel(), 1.0, atol=1e-9)
+        # a 6 h step under way sails further than a 3 h one: fewer runs end in their own cell
+        assert _stay(late, late.T[4]) <= _stay(base, base.T[4]) + 1e-9
+    prog = Progress.build(rs, sc, env.cell_km)
+    plan = synthesize(late, prog, (prog.start_k, 0, rs.base), 0.05, sc.time_discount,
+                      exec_steps=sc.replan_steps)
+    assert plan.policy.shape[0] == 6 and plan.pr_lost <= 0.05 + 1e-9
+
+
+def test_step_discounts_scale_with_the_step_length():
+    from planners.rhplan.synth import step_discounts
+    m, prog = line_window(H=6)
+    np.testing.assert_allclose(step_discounts(m, 0.9), 0.9)
+    m.meta["step_hours_list"] = [m.step_hours] * 3 + [2 * m.step_hours] * 3
+    np.testing.assert_allclose(step_discounts(m, 0.9), [0.9] * 3 + [0.81] * 3)
+    # the deterministic optimum without a bound equals the LP's, with the scaled discount
+    s0 = (0, 0, 0)
+    free = synthesize(m, prog, s0, delta=0.99, gamma=0.9)
+    lp = solve_lp(m, prog, s0, delta=0.99, gamma=0.9, shield=False, p_min=0.0)
+    assert lp.value == pytest.approx(free.value, abs=1e-7)
+    m.meta.pop("step_hours_list")
+    assert synthesize(m, prog, s0, delta=0.99, gamma=0.9).value > free.value
+
+
+# --- coarse states after the executed part --------------------------------------------------------
+@pytest.fixture(scope="module")
+def wide():
+    """16 x 16 cells of 5 km: large enough for coarse groups around the base."""
+    ds = synthetic_season(size=16, cell_km=5.0, days=6, seed=4)
+    env = Environment(ds)
+    sc = RHScenario(base_xy_km=(-20.0, -5.0), checkpoints=((5.0, 10.0), (20.0, -15.0)),
+                    window_days=1, replan_hours=6, n_headings=4, samples_side=2,
+                    forecast=ForecastSpec(kind="synthetic"))
+    rs = sc.resolve(env)
+    fc = make_forecaster(ds, sc.forecast).issue(env.times[60], (sc.window_steps + 1) * sc.step_hours)
+    return dict(env=env, sc=sc, rs=rs, fc=fc)
+
+
+def test_coarse_groups_are_connected_ring_sectors_that_grow(wide):
+    from scipy import ndimage
+    from planners.rhplan.abstraction import coarse_groups
+    env, rs, sc = wide["env"], wide["rs"], wide["sc"].replace(coarsen=True)
+    C = rs.n_cells
+    cx, cy = env.x_km[rs.cells[:, 1]], env.y_km[rs.cells[:, 0]]
+    lab = coarse_groups(rs, sc, rs.base, cx, cy, env.cell_km)
+    fine = lab < C
+    np.testing.assert_array_equal(lab[fine], np.flatnonzero(fine))      # fine cells: their own index
+    assert fine[rs.base] and all(fine[m].all() for m in rs.checkpoint_cells)
+    # every cell next to land, a non-MDP cell or the map edge stays fine
+    pad = np.pad(rs.water, 1)
+    near = ndimage.binary_dilation(~pad, structure=np.ones((3, 3), bool))[1:-1, 1:-1]
+    assert fine[near[rs.cells[:, 0], rs.cells[:, 1]]].all()
+    groups = np.unique(lab[~fine])
+    assert groups.size > 5
+    r = np.hypot(cx - cx[rs.base], cy - cy[rs.base])
+    size, dist = [], []
+    for g in groups:
+        cells = np.flatnonzero(lab == g)
+        img = np.zeros(rs.water.shape, bool)
+        img[rs.cells[cells, 0], rs.cells[cells, 1]] = True
+        assert ndimage.label(img, structure=np.ones((3, 3), bool))[1] == 1   # one connected piece
+        size.append(cells.size)
+        dist.append(r[cells].mean())
+    size, dist = np.array(size), np.array(dist)
+    assert size[dist > np.median(dist)].mean() > size[dist <= np.median(dist)].mean()
+
+
+def test_coarse_window_shares_rows_after_the_switch_and_is_fine_before(wide):
+    from planners.rhplan.abstraction import coarse_groups
+    env, rs, fc = wide["env"], wide["rs"], wide["fc"]
+    sc = wide["sc"]
+    fine = build_window(fc, rs, sc, with_zero=True, origin=rs.base)
+    # switched on but after the window: the reachable-only model, entry for entry
+    late = build_window(fc, rs, sc.replace(coarsen=True, coarse_after_hours=24), with_zero=True,
+                        origin=rs.base)
+    assert late.meta["coarse_after_steps"] is None
+    for A, B in zip(fine.T + fine.T0, late.T + late.T0):
+        assert abs(A - B).max() == 0
+    sc_c = sc.replace(coarsen=True)
+    m = build_window(fc, rs, sc_c, with_zero=True, origin=rs.base)
+    t_c = sc_c.coarse_after_steps
+    assert m.meta["coarse_after_steps"] == t_c == sc.replan_steps
+    assert m.meta["rollouts"] < fine.meta["rollouts"]
+    assert m.meta["groups"][t_c] < m.meta["groups"][t_c - 1] or t_c == 0
+    for t in range(t_c):                              # the executed part is the fine model
+        assert abs(m.T[t] - fine.T[t]).max() == 0
+    cx, cy = env.x_km[rs.cells[:, 1]], env.y_km[rs.cells[:, 0]]
+    lab = coarse_groups(rs, sc_c, rs.base, cx, cy, env.cell_km)
+    big = [g for g in np.unique(lab) if (lab == g).sum() > 1]
+    for t in range(t_c, m.horizon):
+        for T in (m.T[t], m.T0[t]):
+            np.testing.assert_allclose(np.asarray(T.sum(axis=1)).ravel(), 1.0, atol=1e-9)
+            for g in big:                             # one row for the whole group
+                cells = np.flatnonzero(lab == g)
+                rows = T[[m.row(1, 0, c) for c in cells]].toarray()
+                if rows[0, m.lost_col] < 1:          # reached at this step
+                    np.testing.assert_array_equal(rows, np.broadcast_to(rows[0], rows.shape))
+    # so the values are constant within a group, and the plan is a valid plan
+    prog = Progress.build(rs, sc_c, env.cell_km)
+    plan = synthesize(m, prog, (prog.start_k, 0, rs.base), 0.03, sc_c.time_discount,
+                      exec_steps=sc_c.replan_steps)
+    assert plan.pr_lost <= 0.03 + 1e-9
+    for g in big:
+        cells = np.flatnonzero(lab == g)
+        V = plan.V_safe[t_c][:, cells]
+        np.testing.assert_allclose(V, np.broadcast_to(V[:, :1], V.shape), atol=1e-12)
+
+
+def test_coarse_settings_are_checked_and_key_the_store(wide, season):
+    with pytest.raises(ValueError, match="coarse_after_hours"):
+        wide["sc"].replace(coarsen=True, coarse_after_hours=4).check()
+    with pytest.raises(ValueError, match="coarse_growth"):
+        wide["sc"].replace(coarsen=True, coarse_growth=0.0).check()
+    env = Environment(season)
+    sc = RHScenario(base_xy_km=(-9.0, -3.0), checkpoints=((0.0, 15.0),), window_days=1,
+                    replan_hours=12, forecast=ForecastSpec(kind="synthetic"))
+    rs = sc.resolve(env)
+    plain = ModelStore(make_forecaster(season, sc.forecast), rs, sc)
+    coarse = ModelStore(make_forecaster(season, sc.forecast), rs, sc.replace(coarsen=True))
+    assert "coarse" in coarse.settings() and "coarse" not in plain.settings()
+    m = coarse.get(env.times[48], rs.base)
+    assert m.meta["origin"] == rs.base and coarse.get(env.times[48], rs.base) is m
+
+
 def test_store_keys_reachable_models_by_cell(small, season):
     env, rs = small["env"], small["rs"]
     sc = small["sc"].replace(reachable_only=True)

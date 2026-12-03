@@ -17,6 +17,7 @@ a simplified MDP and test a provably safe policy against it.
 | Simulator engine and viewer: vessels, damage, manual control | first version | [engine](doc/codedoc/engine/engine.md) |
 | Planner: MDP abstraction, synthesis with a 95% return guarantee, runtime monitor, evaluation (original proposal) | first version | [planner](doc/codedoc/planner/planner.md) |
 | Receding-horizon planner: daily forecast MDP, loss bound δ, abort, GPU rollouts (updated proposal) | first version | [rhplan](doc/codedoc/rhplan/rhplan.md) |
+| Policy evaluation: policy vs baselines over maps × seeds, metrics registry, PDF report (`eval-policy`) | first version | [evaluation](doc/codedoc/evaluation/evaluation.md) |
 
 ## Repository layout
 
@@ -26,6 +27,7 @@ src/simulator/          the simulator (import name `simulator`)
   engine/               environment, vessels, simulation loop, batch/GPU copies of the physics
   viewer/               interactive viewer and `sailor-sim` command
   utils/                helpers shared by the simulator and the planners (angles, process pools, statistics, ...)
+  evaluation/           policy evaluation and PDF report, `eval-policy` command
 src/planners/           the planners (import name `planners`); they use the simulator, never the reverse
   planner/              MDP abstraction, synthesis, evaluation, `sailor-plan` command
   rhplan/               receding-horizon planner of the updated proposal, `sailor-rhplan` command
@@ -38,7 +40,7 @@ data/                   gitignored except scenarios/
   maps/                 built maps
   cache/                the HTTP cache
   results/              planner results (reports, figures, models), local only
-pyproject.toml          dependencies, `sailor-map`, `sailor-sim`, `sailor-plan`, `sailor-rhplan` commands, pytest config
+pyproject.toml          dependencies, `sailor-map`, `sailor-sim`, `sailor-plan`, `sailor-rhplan`, `eval-policy` commands, pytest config
 CLAUDE.md               guidance for Claude Code in this repo
 ```
 
@@ -149,6 +151,24 @@ sailor-plan run data/maps/florida_2025.nc --scenario data/scenarios/florida.json
 return constraint, evaluates it against two baselines and writes
 `report.md`, figures and `summary.json` into the output folder. See
 [planner](doc/codedoc/planner/planner.md).
+
+## Evaluate a policy against baselines
+
+```bash
+uv pip install --python .venv -e ".[eval]"     # the PDF also needs quarto (https://quarto.org)
+eval-policy --policy data/results/rh_synthetic --config data/scenarios/eval_synthetic.yaml --workers 6
+```
+
+The YAML config lists the maps (with sha256), seeds, start times, baselines
+and metrics. Trajectories, metrics and `report/report.pdf` (means with 95 %
+intervals, paired tests, routes, distributions, worst episodes, space for
+notes) go to `data/results/eval/<config name>/`. See
+[evaluation](doc/codedoc/evaluation/evaluation.md).
+
+`eval-maps` writes five synthetic maps that each test one sailing behaviour
+(best route, risk sensitivity, storm timing, beating upwind, keeping off a reef
+in a cross current) with their scenarios and `data/scenarios/eval_testmaps.yaml`;
+see [evaluation.testmaps](doc/codedoc/evaluation/evaluation.testmaps.md).
 
 ## Documentation
 

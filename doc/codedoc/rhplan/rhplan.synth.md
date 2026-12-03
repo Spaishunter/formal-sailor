@@ -24,10 +24,10 @@ The terminal value scores where a window ends, so the planner does not trade awa
 | Function | Meaning |
 |---|---|
 | `solve_safety(model)` | V_safe [H + 1, D, C] = max Pr(not lost until the window ends) and π_safe (ties: wait) |
-| `solve_lagrange(model, prog, mu, gamma, shield, H, time_weight=0)` | backward induction maximising J − (time_weight / H)·E[T] − μ Pr(lost) (μ = ∞: Pr(lost) first); J = E[γ^τ_done] + γ^H · terminal. Returns the policy [H, n_k, D, C] and J, Pr(mis), Pr(lost), T_exp at t = 0 |
-| `synthesize(model, prog, s0, delta, gamma, iters, shield, exec_steps, time_weight=0)` | the plan for s0 = (k, d, c) at t = 0 |
-| `solve_lp(model, prog, s0, delta, gamma, shield, exec_steps, max_vars, p_min, lp_method, time_weight=0)` | the exact randomised optimum (HiGHS) |
-| `forward_eval(model, prog, plan, steps)` | exact Pr(done), Pr(lost), and `expected_steps` within `steps` by pushing the distribution forward |
+| `solve_lagrange(model, prog, mu, gamma, shield)` | backward induction maximising J − μ Pr(lost) (μ = ∞: Pr(lost) first); J = E[γ^τ_done] + γ^H · terminal, with γ per `step_hours`: `step_discounts(model, gamma)` gives γ^(length / `step_hours`) per step, so longer late steps discount more ([rhplan.abstraction › Longer steps after the executed part](rhplan.abstraction.md#longer-steps-after-the-executed-part)); `solve_lp` uses the same discounts. Returns the policy [H, n_k, D, C] and J, Pr(mis), Pr(lost) at t = 0 |
+| `synthesize(model, prog, s0, delta, gamma, exec_steps)` | the plan for s0 = (k, d, c) at t = 0 |
+| `solve_lp(model, prog, s0, delta, gamma, shield, exec_steps, p_min, lp_method)` | the exact randomised optimum (HiGHS) |
+| `forward_eval(model, prog, plan, steps)` | exact Pr(done), Pr(lost) within `steps` by pushing the distribution forward |
 | `pareto_sweep(model, prog, s0, mus, time_weights, gamma, step_hours)` | sweeps `(mu, time_weight)` and returns deduplicated points marked `dominated` over `(min pr_lost, min expected_steps, max value)` |
 | `almost_sure_safe(model)` | bool [H + 1, D, C] on the support of `T0` |
 | `sample_step(model, t, a, d, c, rng)` | one transition inside the MDP (level a) |
@@ -56,7 +56,7 @@ With λ0 = 0 a damage event is possible only where the weather hazard is positiv
 
 ## Tests
 
-`test_lagrange_matches_dense_reference` (an independent recursion over explicit states, μ ∈ {0, 0.5, 5, ∞}), `test_safety_values_on_the_line`, `test_synthesis_meets_the_bound_and_lp_is_exact`, `test_abort_when_the_bound_cannot_be_met`, `test_shield_follows_the_safest_policy_outside_r_delta`, `test_almost_sure_region_on_the_line`, `test_progress_counter_and_terminal_value`. See [testing](../reference/testing.md).
+`test_lagrange_matches_dense_reference` (an independent recursion over explicit states, μ ∈ {0, 0.5, 5, ∞}), `test_safety_values_on_the_line`, `test_synthesis_meets_the_bound_and_lp_is_exact`, `test_abort_when_the_bound_cannot_be_met`, `test_shield_follows_the_safest_policy_outside_r_delta`, `test_almost_sure_region_on_the_line`, `test_progress_counter_and_terminal_value`, `test_step_discounts_scale_with_the_step_length`. See [testing](../reference/testing.md).
 
 ## Related
 

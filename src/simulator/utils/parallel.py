@@ -21,10 +21,11 @@ def _init_worker(state: dict) -> None:
     shared.update(state)
 
 
-def pool(workers: int):
+def pool(workers: int, method: str | None = None):
     """A process pool whose workers see ``shared``: fork where the platform has
-    it, otherwise spawn."""
-    if "fork" in mp.get_all_start_methods():
+    it, otherwise spawn. ``method="spawn"`` forces spawn, for parents whose
+    threads do not survive fork (e.g. after polars has started its thread pool)."""
+    if method != "spawn" and "fork" in mp.get_all_start_methods():
         return mp.get_context("fork").Pool(workers)
     return mp.get_context("spawn").Pool(workers, initializer=_init_worker,
                                         initargs=(dict(shared),))

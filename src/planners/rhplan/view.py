@@ -24,7 +24,7 @@ class RHPolicies:
 
     def matches(self, folder: Path) -> bool:
         f = folder / "summary.json"
-        return f.exists() and "window_days" in json.loads(f.read_text()).get("scenario", {})
+        return f.exists() and "window_days" in json.loads(f.read_text(encoding="utf-8")).get("scenario", {})
 
     def runner_factory(self, folder: Path, env: Environment, opts: RunOptions,
                        controller: str | None = None):
@@ -34,7 +34,7 @@ class RHPolicies:
         from .runner import (ModelStore, NaiveController, RHMissionRunner, RHPlanner,
                              RHPolicyController, ThresholdController, WaypointController)
 
-        summary = json.loads((folder / "summary.json").read_text())
+        summary = json.loads((folder / "summary.json").read_text(encoding="utf-8"))
         sc = (RHScenario.load(opts.scenario) if opts.scenario
               else RHScenario.from_dict(summary["scenario"]))
         rs = sc.resolve(env)
