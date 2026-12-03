@@ -80,7 +80,9 @@ flowchart LR
 - [rhplan.forecast](rhplan.forecast.md): forecasters, `forecast_truth` (level b)
 - [rhplan.abstraction](rhplan.abstraction.md): `WindowModel`, `build_window`
 - [engine.batch_torch](../engine/engine.batch_torch.md): GPU rollouts
-- [rhplan.synth](rhplan.synth.md): `Progress`, `solve_safety`, `solve_lagrange`, `synthesize`, `solve_lp`, `forward_eval`, `almost_sure_safe`
+- [rhplan.synth](rhplan.synth.md): `Progress`, `solve_safety`, `solve_lagrange`, `synthesize`, `solve_lp`, `pareto_sweep`, `forward_eval`, `almost_sure_safe`
+- [rhplan.benchmark](rhplan.benchmark.md): single-goal known-optimal synthetic maps (`channel`, `storm_barrier`, `moving_front`, `upwind`)
+- [rhplan.brue](rhplan.brue.md): optional online simple-regret minimization planner (`brue_plan`, `BRUEController`)
 - [rhplan.runner](rhplan.runner.md): `ModelStore`, `RHPlanner`, controllers, `run_mission`, `run_mission_mdp`
 - [rhplan.routing](rhplan.routing.md): isochrone weather routing and Jaulin & Le Bars line following, the published comparison policies
 - [rhplan.pipeline](rhplan.pipeline.md): `run_rh_pipeline`, metrics, report, figures

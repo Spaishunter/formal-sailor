@@ -36,11 +36,13 @@ from .forecast import forecast_truth, make_forecaster
 from .runner import (ModelStore, NaiveController, RHPlanner, RHPolicyController,
                      ThresholdController, WaypointController, run_mission, run_mission_mdp)
 from .routing import IsochroneController, LineFollowingController
+from .brue import BRUEController
 from .synth import almost_sure_safe, forward_eval
 
 CONTROLLERS = {"rh-policy": RHPolicyController, "waypoint": WaypointController,
                "threshold": ThresholdController, "naive": NaiveController,
-               "isochrone": IsochroneController, "line-following": LineFollowingController}
+               "isochrone": IsochroneController, "line-following": LineFollowingController,
+               "brue": BRUEController}
 
 
 def store_damage_levels(sc: RHScenario) -> int:

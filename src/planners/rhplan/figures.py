@@ -128,3 +128,43 @@ def tradeoff(path, trade: list[dict]) -> None:
     fig.tight_layout()
     fig.savefig(path, dpi=110)
     plt.close(fig)
+
+
+def pareto(path, points: list[dict], delta: float | None = None, title: str = "Pareto front") -> None:
+    """2-panel Pareto front: Pr(lost) vs J / Pr(mission), and Pr(lost) vs expected active hours."""
+    front = [p for p in points if not p["dominated"]]
+    dom = [p for p in points if p["dominated"]]
+    fig, ax = plt.subplots(1, 2, figsize=(9.2, 3.8))
+    if dom:
+        ax[0].scatter([p["pr_lost"] for p in dom], [p["value"] for p in dom], c="0.75", s=20, alpha=0.6, label="dominated")
+        ax[1].scatter([p["pr_lost"] for p in dom], [p["expected_hours"] for p in dom], c="0.75", s=20, alpha=0.6, label="dominated")
+    max_fl = max((p["pr_lost"] for p in front), default=0.0)
+    if front:
+        fl = [p["pr_lost"] for p in front]
+        fv = [p["value"] for p in front]
+        fh = [p["expected_hours"] for p in front]
+        ax[0].plot(fl, fv, "o-", color="tab:blue", ms=4.5, label="Pareto J")
+        ax[0].plot(fl, [p["pr_mis"] for p in front], "s--", color="tab:green", ms=4, alpha=0.85, label="Pr(mission)")
+        if max(fv) - min(fv) > 1e-4:
+            sc = ax[1].scatter(fl, fh, c=fv, cmap="viridis", s=38, edgecolors="k", linewidths=0.5, zorder=3, label="Pareto front")
+            fig.colorbar(sc, ax=ax[1], label="J", shrink=0.85)
+        else:
+            ax[1].plot(fl, fh, "o", color="tab:blue", ms=5, zorder=3, label="Pareto front")
+        ax[1].plot(fl, fh, "-", color="tab:blue", lw=1.0, alpha=0.6, zorder=2)
+    note = ""
+    if delta is not None:
+        if max_fl >= 0.35 * delta:
+            for a in ax:
+                a.axvline(delta, color="tab:red", ls=":", lw=1.2, label=f"δ = {delta:g}")
+        else:
+            note = f" (all points ≪ δ = {delta:g})"
+    ax[0].set(xlabel="Pr(lost)", ylabel="J / Pr(mission)", title="Safety vs mission objective")
+    ax[1].set(xlabel="Pr(lost)", ylabel="expected active hours", title="Safety vs expected time")
+    for a in ax:
+        a.ticklabel_format(useOffset=False)
+        a.legend(fontsize=8)
+        a.grid(alpha=0.25)
+    fig.suptitle(title + note, fontsize=10)
+    fig.tight_layout()
+    fig.savefig(path, dpi=110)
+    plt.close(fig)

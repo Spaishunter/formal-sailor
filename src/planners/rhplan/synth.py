@@ -88,13 +88,22 @@ class Progress:
         start = rs.base if start_cell is None else start_cell
         dist = water_distances(rs, cell_km)
         term = np.zeros((m + 1, C))
-        for k in range(m):
-            prev = (np.array([start]) if k == 0 else np.flatnonzero(rs.checkpoint_cells[k - 1]))
-            leg = max(float(np.min(dist[k][prev])), cell_km)
-            if not np.isfinite(leg):
-                leg = cell_km
-            frac = np.clip(1.0 - dist[k] / leg, 0.0, 1.0)
-            term[k] = sc.terminal_weight * (k + np.nan_to_num(frac, nan=0.0)) / max(m, 1)
+        if sc.progress_mode != "none":
+            for k in range(m):
+                prev = (np.array([start]) if k == 0 else np.flatnonzero(rs.checkpoint_cells[k - 1]))
+                leg = max(float(np.min(dist[k][prev])), cell_km)
+                if not np.isfinite(leg):
+                    leg = cell_km
+                if sc.progress_mode == "clip":
+                    frac = np.clip(1.0 - dist[k] / leg, 0.0, 1.0)
+                elif sc.progress_mode == "potential":
+                    frac = np.where(np.isfinite(dist[k]), 1.0 / (1.0 + dist[k] / leg), 0.0)
+                elif sc.progress_mode == "milestones":
+                    raw = np.where(np.isfinite(dist[k]), 1.0 / (1.0 + dist[k] / leg), 0.0)
+                    frac = np.floor(raw * 4) / 4
+                else:
+                    raise ValueError(f"unknown progress_mode: {sc.progress_mode!r}")
+                term[k] = sc.terminal_weight * (k + np.nan_to_num(frac, nan=0.0)) / max(m, 1)
         term[m] = 1.0
         mask0 = sum(1 << i for i, cp in enumerate(rs.checkpoint_cells) if cp[start])
         return cls(m, kp, term, int(kp[0, mask0]))
@@ -116,6 +125,7 @@ class WindowPlan:
     pr_mis: float = 0.0                         # Pr(all checkpoints within the window)
     pr_lost: float = 0.0                        # Pr(lost within the window)
     value: float = 0.0                          # J at s0
+    expected_steps: float = 0.0                 # E[active steps] within the window
     pr_lost_exec: float = 0.0                   # Pr(lost) during the executed part
     method: str = "lagrange"
     info: dict = field(default_factory=dict)
@@ -175,6 +185,7 @@ class _Sol:
     J: np.ndarray           # [nk, D, C] at t = 0
     M: np.ndarray
     L: np.ndarray
+    T_exp: np.ndarray       # [nk, D, C] expected active steps at t = 0
 
 
 def _gather(V: np.ndarray, kp: np.ndarray) -> np.ndarray:
@@ -186,30 +197,35 @@ def _gather(V: np.ndarray, kp: np.ndarray) -> np.ndarray:
 
 def solve_lagrange(model: WindowModel, prog: Progress, mu: float, gamma: float = 1.0,
                    shield: tuple[np.ndarray, np.ndarray, float] | None = None,
-                   H: int | None = None) -> _Sol:
-    """Maximise J - mu Pr(lost) (mu = inf: Pr(lost) first, then J). ``shield`` =
-    (V_safe, pi_safe, threshold): where V_safe < threshold the action is pi_safe."""
+                   H: int | None = None, time_weight: float = 0.0) -> _Sol:
+    """Maximise J - (time_weight / H) * E[T] - mu Pr(lost) (mu = inf: Pr(lost)
+    first, then J - (time_weight / H) * E[T]). ``shield`` = (V_safe, pi_safe,
+    threshold): where V_safe < threshold the action is pi_safe."""
     H = H or model.horizon
     D, C, A, nk, m = model.n_damage, model.n_cells, model.n_actions, prog.n_k, prog.n_cp
     J = np.broadcast_to(prog.terminal[:, None, :], (nk, D, C)).copy()
     M = np.zeros((nk, D, C))
     M[m] = 1.0
     L = np.zeros((nk, D, C))
+    T_exp = np.zeros((nk, D, C))
     pol = np.zeros((H, nk, D, C), dtype=np.int8)
     pol[:, m] = model.wait
     order = _order(model)
-    lost_row = np.concatenate([np.zeros(nk), np.zeros(nk), np.ones(nk)])[None]
+    lost_row = np.concatenate([np.zeros(nk), np.zeros(nk), np.ones(nk), np.zeros(nk)])[None]
     for t in range(H - 1, -1, -1):
-        U = np.vstack([np.hstack([_gather(J, prog.kp), _gather(M, prog.kp), _gather(L, prog.kp)]),
+        U = np.vstack([np.hstack([_gather(J, prog.kp), _gather(M, prog.kp),
+                                  _gather(L, prog.kp), _gather(T_exp, prog.kp)]),
                        lost_row])
-        Q = np.asarray(model.T[t] @ U).reshape(A, D, C, 3, nk)
+        Q = np.asarray(model.T[t] @ U).reshape(A, D, C, 4, nk)
         Qj = gamma * np.moveaxis(Q[:, :, :, 0, :m], -1, 1)        # [A, m, D, C]
         Qm = np.moveaxis(Q[:, :, :, 1, :m], -1, 1)
         Ql = np.moveaxis(Q[:, :, :, 2, :m], -1, 1)
+        Qt = 1.0 + np.moveaxis(Q[:, :, :, 3, :m], -1, 1)
+        Qeff = Qj - (time_weight / H) * Qt if time_weight != 0.0 else Qj
         if mu == INF:
-            score = -Ql + 1e-6 * Qj
+            score = -Ql + 1e-6 * Qeff
         else:
-            score = Qj - mu * Ql - 1e-9 * Ql
+            score = Qeff - mu * Ql - 1e-9 * Ql
         so = score[order]
         best = order[np.argmax(so, axis=0)]                       # [m, D, C]
         if shield is not None:
@@ -221,12 +237,13 @@ def solve_lagrange(model: WindowModel, prog: Progress, mu: float, gamma: float =
         J[:m] = np.take_along_axis(Qj, b, axis=0)[0]
         M[:m] = np.take_along_axis(Qm, b, axis=0)[0]
         L[:m] = np.take_along_axis(Ql, b, axis=0)[0]
-    return _Sol(pol, J, M, L)
+        T_exp[:m] = np.take_along_axis(Qt, b, axis=0)[0]
+    return _Sol(pol, J, M, L, T_exp)
 
 
 def synthesize(model: WindowModel, prog: Progress, s0: tuple[int, int, int], delta: float,
                gamma: float = 1.0, iters: int = 14, shield: bool = True,
-               exec_steps: int | None = None) -> WindowPlan:
+               exec_steps: int | None = None, time_weight: float = 0.0) -> WindowPlan:
     """The constrained policy for one window from s0 = (k, d, c) at t = 0: the
     smallest mu on ``MU_GRID`` (then bisected) whose shielded policy has
     Pr(lost) <= delta. Aborts (pi_safe) when V_safe(s0) < 1 - delta."""
@@ -250,7 +267,7 @@ def synthesize(model: WindowModel, prog: Progress, s0: tuple[int, int, int], del
 
     def run(mu: float) -> _Sol:
         if mu not in cache:
-            cache[mu] = solve_lagrange(model, prog, mu, gamma, sh)
+            cache[mu] = solve_lagrange(model, prog, mu, gamma, sh, time_weight=time_weight)
         return cache[mu]
 
     def loss(mu: float) -> float:
@@ -276,6 +293,8 @@ def synthesize(model: WindowModel, prog: Progress, s0: tuple[int, int, int], del
     plan.policy, plan.mu = sol.policy, hi
     plan.pr_mis, plan.pr_lost = float(sol.M[k0, d0, c0]), float(sol.L[k0, d0, c0])
     plan.value = float(sol.J[k0, d0, c0])
+    plan.expected_steps = float(sol.T_exp[k0, d0, c0])
+    plan.info["weighted_value"] = float(plan.value - time_weight * plan.expected_steps / model.horizon)
     plan.info["mis_unconstrained"] = float(run(0.0).M[k0, d0, c0])
     plan.info["lost_unconstrained"] = float(run(0.0).L[k0, d0, c0])
     plan.pr_lost_exec = _loss_within(model, prog, plan, exec_steps)
@@ -286,7 +305,7 @@ def synthesize(model: WindowModel, prog: Progress, s0: tuple[int, int, int], del
 def solve_lp(model: WindowModel, prog: Progress, s0: tuple[int, int, int], delta: float,
              gamma: float = 1.0, shield: bool = False, exec_steps: int | None = None,
              max_vars: int = 3_000_000, p_min: float = 1e-10,
-             lp_method: str = "highs") -> WindowPlan:
+             lp_method: str = "highs", time_weight: float = 0.0) -> WindowPlan:
     """The exact optimum of max J s.t. Pr(lost) <= delta over randomised
     policies, by linear programming on the occupation measures x(t, s, a) of
     the states reachable from s0. ``shield=True`` restricts shielded states to
@@ -377,7 +396,8 @@ def solve_lp(model: WindowModel, prog: Progress, s0: tuple[int, int, int], delta
     A_eq = sp.csr_matrix((np.concatenate(eq_v), (np.concatenate(eq_r), np.concatenate(eq_c))),
                          shape=(row0, n_var))
     bounds = np.column_stack([np.zeros(n_var), np.where(allowed, np.inf, 0.0)])
-    res = linprog(-obj, A_ub=lossc[None], b_ub=[delta], A_eq=A_eq, b_eq=b_eq, bounds=bounds,
+    lp_obj = obj - (time_weight / H) * np.ones(n_var) if time_weight != 0.0 else obj
+    res = linprog(-lp_obj, A_ub=lossc[None], b_ub=[delta], A_eq=A_eq, b_eq=b_eq, bounds=bounds,
                   method=lp_method)
     if res.status != 0:
         raise RuntimeError(f"LP failed: {res.message}")
@@ -391,10 +411,12 @@ def solve_lp(model: WindowModel, prog: Progress, s0: tuple[int, int, int], delta
         p = np.where(tot > 1e-12, xt / np.maximum(tot, 1e-300), 0.0)
         probs[t, k, d, c] = p
     plan.probs = probs
-    plan.value = float(-res.fun)
+    plan.value = float(obj @ x)
+    plan.expected_steps = float(x.sum())
     plan.pr_mis = float(misc @ x)
     plan.pr_lost = float(lossc @ x)
     plan.pr_lost_exec = _loss_within(model, prog, plan, exec_steps)
+    plan.info["weighted_value"] = float(-res.fun)
     plan.info["lp_vars"] = n_var
     return plan
 
@@ -410,7 +432,9 @@ def forward_eval(model: WindowModel, prog: Progress, plan: WindowPlan,
     dist = np.zeros((nk, D, C))
     dist[k0, d0, c0] = 1.0
     lost = 0.0
+    exp_steps = 0.0
     for t in range(H):
+        exp_steps += float(dist[:m].sum())
         W = np.zeros((m, A, D, C))
         if plan.aborted:
             a = np.broadcast_to(plan.pi_safe[t], (m, D, C))
@@ -430,7 +454,7 @@ def forward_eval(model: WindowModel, prog: Progress, plan: WindowPlan,
                 new[prog.kp[k, mask]] += arr[k, mask]
         dist = new
     return {"mission": float(dist[m].sum()), "lost": float(lost),
-            "alive": float(dist[:m].sum()), "dist": dist}
+            "alive": float(dist[:m].sum()), "expected_steps": float(exp_steps), "dist": dist}
 
 
 def _loss_within(model, prog, plan, steps) -> float:
@@ -463,3 +487,49 @@ def sample_step(model: WindowModel, t: int, a: int, d: int, c: int,
     p = r.data / r.data.sum()
     col = int(rng.choice(r.indices, p=p))
     return model.outcome(col)
+
+
+def pareto_sweep(
+    model: WindowModel,
+    prog: Progress,
+    s0: tuple[int, int, int],
+    mus: tuple[float, ...] | None = None,
+    time_weights: tuple[float, ...] = (0.0, 0.1, 0.5, 2.0, 5.0),
+    gamma: float = 1.0,
+    step_hours: float = 3.0,
+) -> list[dict]:
+    """Sweep (mu, time_weight) scalarizations and return sorted, deduplicated
+    points with ``dominated`` marked over (min pr_lost, min expected_steps, max value)."""
+    mus = mus or ((0.0,) + tuple(float(x) for x in np.logspace(-2, 5, 15)) + (INF,))
+    k0, d0, c0 = s0
+    raw = []
+    for wt in time_weights:
+        for mu in mus:
+            sol = solve_lagrange(model, prog, float(mu), gamma=gamma, time_weight=float(wt))
+            steps = float(sol.T_exp[k0, d0, c0])
+            raw.append(dict(
+                mu=float(mu), time_weight=float(wt), pr_lost=float(sol.L[k0, d0, c0]),
+                expected_steps=steps, expected_hours=steps * float(step_hours),
+                pr_mis=float(sol.M[k0, d0, c0]), value=float(sol.J[k0, d0, c0]), dominated=False,
+            ))
+    tol = 1e-12
+    pts: list[dict] = []
+    for p in sorted(raw, key=lambda p: (p["pr_lost"], p["expected_steps"], -p["value"], p["time_weight"], p["mu"])):
+        if not any(
+            abs(p["pr_lost"] - q["pr_lost"]) <= tol
+            and abs(p["expected_steps"] - q["expected_steps"]) <= tol
+            and abs(p["value"] - q["value"]) <= tol
+            for q in pts
+        ):
+            pts.append(p)
+    for i, b in enumerate(pts):
+        b["dominated"] = any(
+            i != j
+            and a["pr_lost"] <= b["pr_lost"] + tol
+            and a["expected_steps"] <= b["expected_steps"] + tol
+            and a["value"] >= b["value"] - tol
+            and (a["pr_lost"] < b["pr_lost"] - tol or a["expected_steps"] < b["expected_steps"] - tol
+                 or a["value"] > b["value"] + tol)
+            for j, a in enumerate(pts)
+        )
+    return pts

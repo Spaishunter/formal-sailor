@@ -17,21 +17,22 @@ Synthesis within one window (proposal, "Synthesis within one window"): safety va
 
 `Progress.build(rs, sc, cell_km, start_cell=None)`: `kp` (int [m + 1, 2^m]: automaton state after passing the checkpoints of a mask, in order), `terminal` (float [m + 1, C]), `start_k` (the start cell may already be checkpoint 1), `n_k = m + 1`. k = m is *done*: absorbing, value 1, no further risk.
 
-The terminal value scores where a window ends, so the planner does not trade away progress beyond its forecast: θ · (k + clip(1 − dist_k(c) / leg_k, 0, 1)) / m, with dist_k the distance **over water** (8-neighbour Dijkstra, `water_distances`) to checkpoint k + 1 and leg_k the length of that leg. θ = `terminal_weight` < 1, so finishing always beats being close.
+The terminal value scores where a window ends, so the planner does not trade away progress beyond its forecast: θ · (k + frac_k(c)) / m, with dist_k the distance **over water** (8-neighbour Dijkstra, `water_distances`) to checkpoint k + 1 and leg_k the length of that leg. `sc.progress_mode` selects `frac_k(c)`: `clip` (`clip(1 − dist_k / leg_k, 0, 1)`), `potential` (`1 / (1 + dist_k / leg_k)`, non-zero even past `leg_k`), `milestones` (`potential` quantized into 4 intermediate bands), or `none` (0 for all k < m). θ = `terminal_weight` < 1, so finishing always beats being close.
 
 ### Values and policy
 
 | Function | Meaning |
 |---|---|
 | `solve_safety(model)` | V_safe [H + 1, D, C] = max Pr(not lost until the window ends) and π_safe (ties: wait) |
-| `solve_lagrange(model, prog, mu, gamma, shield)` | backward induction maximising J − μ Pr(lost) (μ = ∞: Pr(lost) first); J = E[γ^τ_done] + γ^H · terminal. Returns the policy [H, n_k, D, C] and J, Pr(mis), Pr(lost) at t = 0 |
-| `synthesize(model, prog, s0, delta, gamma, exec_steps)` | the plan for s0 = (k, d, c) at t = 0 |
-| `solve_lp(model, prog, s0, delta, gamma, shield, exec_steps, p_min, lp_method)` | the exact randomised optimum (HiGHS) |
-| `forward_eval(model, prog, plan, steps)` | exact Pr(done), Pr(lost) within `steps` by pushing the distribution forward |
+| `solve_lagrange(model, prog, mu, gamma, shield, H, time_weight=0)` | backward induction maximising J − (time_weight / H)·E[T] − μ Pr(lost) (μ = ∞: Pr(lost) first); J = E[γ^τ_done] + γ^H · terminal. Returns the policy [H, n_k, D, C] and J, Pr(mis), Pr(lost), T_exp at t = 0 |
+| `synthesize(model, prog, s0, delta, gamma, iters, shield, exec_steps, time_weight=0)` | the plan for s0 = (k, d, c) at t = 0 |
+| `solve_lp(model, prog, s0, delta, gamma, shield, exec_steps, max_vars, p_min, lp_method, time_weight=0)` | the exact randomised optimum (HiGHS) |
+| `forward_eval(model, prog, plan, steps)` | exact Pr(done), Pr(lost), and `expected_steps` within `steps` by pushing the distribution forward |
+| `pareto_sweep(model, prog, s0, mus, time_weights, gamma, step_hours)` | sweeps `(mu, time_weight)` and returns deduplicated points marked `dominated` over `(min pr_lost, min expected_steps, max value)` |
 | `almost_sure_safe(model)` | bool [H + 1, D, C] on the support of `T0` |
 | `sample_step(model, t, a, d, c, rng)` | one transition inside the MDP (level a) |
 
-`WindowPlan`: `policy` or `probs` (LP), `V_safe`, `pi_safe`, `delta`, `s0`, `mu`, `aborted`, `reason`, `pr_mis`, `pr_lost`, `value`, `pr_lost_exec` (Pr(lost) during the executed part, for the carried budget), `lowest_loss` (= 1 − V_safe(s0)), `info` (Pr(mis) and Pr(lost) at μ = 0). `action(t, k, d, c, rng)` gives π_safe after an abort; `in_region(t, d, c)` tells whether the state is in R_δ.
+`WindowPlan`: `policy` or `probs` (LP), `V_safe`, `pi_safe`, `delta`, `s0`, `mu`, `aborted`, `reason`, `pr_mis`, `pr_lost`, `value`, `expected_steps`, `pr_lost_exec` (Pr(lost) during the executed part, for the carried budget), `lowest_loss` (= 1 − V_safe(s0)), `info` (Pr(mis) and Pr(lost) at μ = 0, plus `weighted_value`). `action(t, k, d, c, rng)` gives π_safe after an abort; `in_region(t, d, c)` tells whether the state is in R_δ.
 
 ### Shield
 

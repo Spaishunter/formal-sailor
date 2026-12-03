@@ -38,6 +38,8 @@ Frozen dataclass; `RHScenario.load(path)`, `from_dict` (rejects unknown keys, ig
 | `budget` | `per_window` | `per_window`: δ per window (union bound N δ); `carry`: one budget for the mission, each window gets what is left |
 | `time_discount` | 0.995 | γ per step in the objective J |
 | `terminal_weight` | 0.5 | weight θ of the end-of-window progress value (< 1, the value of *done*) |
+| `time_weight` | 0.0 | step-time penalty weight w_t in J − (w_t / H)·E[T] − μ·Pr(lost) |
+| `progress_mode` | `clip` | end-of-window progress shaping: `clip`, `potential` (`1 / (1 + dist / leg)`), `milestones` (4 bands), or `none` |
 | `method` | `lagrange` | `lagrange` (bisection on μ) or `lp` (exact, small instances) |
 | `forecast` | `ForecastSpec()` | see below |
 | `test` | ("", "") | mission start dates (inclusive); "" = open end |
