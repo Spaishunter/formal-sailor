@@ -121,7 +121,9 @@ Each module of `src/simulator/mapbuilder/` has a note named after its import pat
 - [rhplan.config](rhplan/rhplan.config.md): `RHScenario` and `ForecastSpec`
 - [rhplan.forecast](rhplan/rhplan.forecast.md): perfect, synthetic and archived forecasts; the level (b) weather
 - [rhplan.abstraction](rhplan/rhplan.abstraction.md): the window MDP from one forecast (rollouts, Poisson damage, checkpoint masks)
-- [rhplan.synth](rhplan/rhplan.synth.md): progress automaton, V_safe, shield, Lagrangian bisection, LP, almost-sure region
+- [rhplan.synth](rhplan/rhplan.synth.md): progress automaton, V_safe, shield, Lagrangian bisection, LP, Pareto sweep, almost-sure region
+- [rhplan.benchmark](rhplan/rhplan.benchmark.md): single-goal known-optimal synthetic benchmarks
+- [rhplan.brue](rhplan/rhplan.brue.md): optional online simple-regret MCTS planner (`BRUE`, `BRUE(α)`)
 - [rhplan.runner](rhplan/rhplan.runner.md): model store, daily replanning, controllers, missions at levels a, b, c
 - [rhplan.routing](rhplan/rhplan.routing.md): published comparison policies: isochrone weather routing, Jaulin & Le Bars line following
 - [rhplan.external](rhplan/rhplan.external.md): third-party routers as comparison policies: GWeatherRouting's router (`gweatherrouting`, optional extra `[routing]`) and the shared route following

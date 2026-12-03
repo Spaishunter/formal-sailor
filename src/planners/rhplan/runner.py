@@ -138,9 +138,9 @@ class RHPlanner:
         model = self.store.get(when, s0[2])
         if self.sc.method == "lp":
             return solve_lp(model, self.prog, s0, delta, self.sc.time_discount, shield=True,
-                            exec_steps=self.sc.replan_steps)
+                            exec_steps=self.sc.replan_steps, time_weight=self.sc.time_weight)
         return synthesize(model, self.prog, s0, delta, self.sc.time_discount,
-                          exec_steps=self.sc.replan_steps)
+                          exec_steps=self.sc.replan_steps, time_weight=self.sc.time_weight)
 
     def safe_plan(self, when, s0: tuple[int, int, int], delta: float, reason: str) -> WindowPlan:
         model = self.store.get(when, s0[2])

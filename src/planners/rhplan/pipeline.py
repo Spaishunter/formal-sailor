@@ -38,16 +38,18 @@ from .runner import (ModelStore, NaiveController, RHPlanner, RHPolicyController,
 from .external import GWeatherRoutingController
 from .opencpn import OpenCPNController
 from .routing import IsochroneController, LineFollowingController
+from .brue import BRUEController
 from .synth import almost_sure_safe, forward_eval
 
 CONTROLLERS = {"rh-policy": RHPolicyController, "waypoint": WaypointController,
                "threshold": ThresholdController, "naive": NaiveController,
                "isochrone": IsochroneController, "line-following": LineFollowingController,
-               "gweatherrouting": GWeatherRoutingController, "opencpn": OpenCPNController}
+               "gweatherrouting": GWeatherRoutingController, "opencpn": OpenCPNController,
+               "brue": BRUEController}
 #: the controllers ``run_rh_pipeline`` and ``sailor-rhplan run`` use by default. The
 #: third-party routers are opt-in: ``gweatherrouting`` needs an optional package and is
 #: ~30x slower per route than ``isochrone``; ``opencpn`` needs an OpenCPN install
-#: and launches it once per route
+#: and launches it once per route. ``brue`` (online MCTS on the window MDP) is opt-in too
 DEFAULT_CONTROLLERS = ("rh-policy", "waypoint", "threshold", "naive", "isochrone", "line-following")
 
 

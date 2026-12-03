@@ -17,10 +17,12 @@ The `sailor-rhplan` command.
 |---|---|
 | `plan MAP --scenario S.json --issue ISO [--delta D --lp --device D --coarsen]` | build and solve one window from that forecast for a drone at the base; print the rollouts (share of the full model; states per step with coarsening), V_safe(s0), μ, Pr(mission), Pr(lost), the forward check, R_δ and almost-sure shares; `--lp` also solves the exact LP (small windows only). With `reachable_only` or `coarsen` the model is the one for the base cell, so the R_δ shares count the unreachable states as unsafe |
 | `run MAP --scenario S.json --out DIR [--workers 1 --levels abc --controllers rh-policy,waypoint,threshold,naive,isochrone,line-following --deltas 0.01,0.05 --mdp-runs 20 --max-missions N --device D --coarsen]` | [rhplan.pipeline](rhplan.pipeline.md) |
+| `bench --out DIR [--kind all\|channel\|storm_barrier\|moving_front\|upwind --pareto]` | run the single-goal known-optimal synthetic benchmarks ([rhplan.benchmark](rhplan.benchmark.md)) |
+| `pareto MAP --scenario S.json --issue ISO --out DIR [--delta D --device D]` | sweep `(mu, time_weight)` and write `pareto.csv` + `pareto.png` |
 
 `--coarsen` switches on `coarsen` for this call without editing the scenario ([rhplan.abstraction › Coarse states after the executed part](rhplan.abstraction.md#coarse-states-after-the-executed-part)).
 
-`--controllers` also takes the opt-in third-party routers `gweatherrouting` (needs `pip install -e ".[routing]"`, [rhplan.external](rhplan.external.md)) and `opencpn` (needs OpenCPN, `OPENCPN_HOME` and `OPENCPN_PROFILE`, [rhplan.opencpn](rhplan.opencpn.md)). The list is checked before the map is read (`check_controllers`): an unknown name, or a third-party router that is not set up, ends the command with the hint and exit code 2.
+`--controllers` also takes the opt-in third-party routers `gweatherrouting` (needs `pip install -e ".[routing]"`, [rhplan.external](rhplan.external.md)) and `opencpn` (needs OpenCPN, `OPENCPN_HOME` and `OPENCPN_PROFILE`, [rhplan.opencpn](rhplan.opencpn.md)). `brue`, the online MCTS planner ([rhplan.brue](rhplan.brue.md)), is opt-in too and needs no setup. The list is checked before the map is read (`check_controllers`): an unknown name, or a third-party router that is not set up, ends the command with the hint and exit code 2.
 
 ```bash
 sailor-rhplan plan data/maps/synthetic_season.nc --scenario data/scenarios/rh_synthetic.json --issue 2025-10-03
