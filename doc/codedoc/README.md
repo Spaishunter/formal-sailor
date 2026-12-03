@@ -124,6 +124,8 @@ Each module of `src/simulator/mapbuilder/` has a note named after its import pat
 - [rhplan.synth](rhplan/rhplan.synth.md): progress automaton, V_safe, shield, Lagrangian bisection, LP, almost-sure region
 - [rhplan.runner](rhplan/rhplan.runner.md): model store, daily replanning, controllers, missions at levels a, b, c
 - [rhplan.routing](rhplan/rhplan.routing.md): published comparison policies: isochrone weather routing, Jaulin & Le Bars line following
+- [rhplan.external](rhplan/rhplan.external.md): third-party routers as comparison policies: GWeatherRouting's router (`gweatherrouting`, optional extra `[routing]`) and the shared route following
+- [rhplan.opencpn](rhplan/rhplan.opencpn.md): OpenCPN's Weather Routing plugin in headless mode (`opencpn`, needs an OpenCPN install; untested here)
 - [rhplan.pipeline](rhplan/rhplan.pipeline.md): evaluation, metrics, figures and report
 - [rhplan.view](rhplan/rhplan.view.md): `sailor-sim view --policy` support for `sailor-rhplan run` folders, with the comparison policies
 - [rhplan.cli](rhplan/rhplan.cli.md): the `sailor-rhplan` command

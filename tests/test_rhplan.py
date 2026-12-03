@@ -861,3 +861,232 @@ def test_isochrone_and_line_following_sail_around_an_island_upwind():
         assert r.result.outcome == "success", (ctl.name, r.result.lost_reason, r.hours)
         env = r.sim.env
         assert not any(env.land[env.cell_of(p[1], p[2])[:2]] for p in r.track), ctl.name
+
+
+# --- third-party router: GWeatherRouting's weatherrouting library (optional extra) ------
+def test_polar_file_is_the_vessel_polar_in_knots():
+    import io
+    import math
+    wr = pytest.importorskip("weatherrouting")
+    from planners.rhplan.external import MPS_TO_KN, polar_text
+    v = VESSELS["saildrone"](heading_deg=0.0)
+    polar = wr.Polar("", f=io.StringIO(polar_text(VESSELS["saildrone"])))
+    for tws in (3.0, 7.0, 12.0):                     # m/s
+        for twa in (30.0, 44.0, 50.0, 90.0, 135.0, 180.0):
+            want = v.polar_speed(twa, tws) * MPS_TO_KN
+            assert polar.get_speed(tws * MPS_TO_KN, math.radians(twa)) == pytest.approx(want, abs=0.01)
+
+
+def test_forecast_wind_is_where_it_comes_from_in_mps():
+    from simulator.engine.environment import synthetic_map
+    from planners.rhplan.external import ForecastWind, MapGeo
+    env = Environment(synthetic_map(size=30, hours=24, wind_from_deg=0.0))
+    geo = MapGeo(env)
+    lat, lon = geo.latlon(12.5, -7.5)
+    assert geo.xy(lat, lon) == pytest.approx((12.5, -7.5), abs=1e-6)
+    w = ForecastWind(env, geo)
+    t = env.times[5].astype("datetime64[us]").item()
+    s = env.sample(5 * 3600.0, 12.5, -7.5)
+    assert w.get_wind_at(t, lat, lon) == pytest.approx((s.wind_from_deg, s.wind_speed))
+    assert w.get_wind_at(t, *geo.latlon(0.0, 80.0)) is None          # off the map
+
+
+def test_missing_weatherrouting_gives_the_install_hint(monkeypatch):
+    import sys
+    from planners.rhplan import external
+    from planners.rhplan.pipeline import DEFAULT_CONTROLLERS, check_controllers
+    monkeypatch.setitem(sys.modules, "weatherrouting", None)          # import fails
+    assert not external.available()
+    with pytest.raises(ImportError, match=r"\[routing\]"):
+        check_controllers(["rh-policy", "gweatherrouting"])
+    check_controllers(DEFAULT_CONTROLLERS)                             # the default needs no extra
+    with pytest.raises(ValueError, match="unknown"):
+        check_controllers(["rh-policy", "bogus"])
+
+
+def test_gweatherrouting_sails_around_an_island_upwind():
+    pytest.importorskip("weatherrouting")
+    from simulator.engine.environment import synthetic_map
+    from planners.rhplan.external import GWeatherRoutingController
+    ds = synthetic_map(size=30, hours=72, wind_from_deg=0.0)
+    ctl = GWeatherRoutingController()
+    # island at x in (-47.5, -27.5), |y| < 10, straight across it and against the wind
+    r = _ctl_runner(ds, (-37.5, -42.5), ((-37.5, 42.5),), ctl)
+    r.step()
+    route, env = ctl.route, r.sim.env
+    assert ctl.reached and np.allclose(route[-1], (-37.5, 42.5))
+    for x, y in route:                                # the route is on water
+        assert not env.land[env.cell_of(x, y)[:2]]
+    assert route[:, 0].min() < -47.5 or route[:, 0].max() > -27.5   # around the island
+    while r.step():
+        pass
+    assert r.result.outcome == "success", (r.result.lost_reason, r.hours)
+    assert not any(env.land[env.cell_of(p[1], p[2])[:2]] for p in r.track)
+
+
+def test_gweatherrouting_replans_on_each_forecast_and_checkpoint():
+    pytest.importorskip("weatherrouting")
+    from simulator.engine.environment import synthetic_map
+    from planners.rhplan.external import GWeatherRoutingController
+    from planners.rhplan.runner import RHMissionRunner
+    ds = synthetic_map(size=30, hours=48, wind_from_deg=90.0)
+    env = Environment(ds)
+    sc = RHScenario(base_xy_km=(22.5, -22.5), checkpoints=((22.5, 2.5), (2.5, 2.5)), step_hours=3,
+                    window_days=1, replan_hours=3, max_days=1, n_headings=8,
+                    forecast=ForecastSpec(kind="perfect"))
+    rs = sc.resolve(env)
+    store = ModelStore(PerfectForecast(ds), rs, sc)
+    ctl = GWeatherRoutingController()
+    calls = []
+    route = ctl._route
+    ctl._route = lambda ctx, sim, s: (calls.append((s.k, str(ctx.issue))), route(ctx, sim, s))
+    r = RHMissionRunner(env, rs, sc, ctl, store, RHPlanner(store, rs, sc, env.cell_km),
+                        env.times[0], seed=0)
+    while r.step():
+        pass
+    assert r.result.outcome == "success", (r.result.lost_reason, r.hours)
+    assert {k for k, _ in calls} == {0, 1}                     # a new route per checkpoint
+    assert len({i for _, i in calls}) >= int(r.hours // 3)     # and per forecast issue (every 3 h)
+
+
+# --- third-party router: OpenCPN's Weather Routing plugin (headless; OpenCPN not needed) ----
+def _no_opencpn(monkeypatch):
+    for k in ("OPENCPN_HOME", "OPENCPN_PROFILE"):
+        monkeypatch.delenv(k, raising=False)
+
+
+def test_grib1_round_trip_is_the_forecast_wind(tmp_path):
+    from simulator.engine.environment import synthetic_map
+    from planners.rhplan.external import MapGeo
+    from planners.rhplan.opencpn import _ibm, read_grib1, write_grib1
+    for v in (3.7, -3.7, 1234.5, -0.01):                  # reference value: decodes to <= v
+        assert v - 1e-4 * abs(v) <= _ibm(v)[1] <= v
+    ds = synthetic_map(size=20, hours=6, wind_from_deg=90.0)
+    ds["wind_u"] = ds["wind_u"] + ds["y"] / 10.0          # u grows to the north
+    env = Environment(ds)
+    geo = MapGeo(env)
+    g = write_grib1(tmp_path / "f.grb", env, geo)
+    msgs = read_grib1(tmp_path / "f.grb")
+    assert [m["param"] for m in msgs] == [33, 34] * 6
+    assert [m["lead_h"] for m in msgs] == sorted([0, 1, 2, 3, 4, 5] * 2)
+    assert msgs[0]["issue"] == (2025, 3, 1, 0)
+    lat_c = g["lat_n"] - np.arange(msgs[0]["values"].shape[0]) * g["d_deg"]
+    lon_c = g["lon_w"] + np.arange(msgs[0]["values"].shape[1]) * g["d_deg"]
+    for k in (0, 5):
+        u, v = msgs[2 * k]["values"], msgs[2 * k + 1]["values"]
+        assert u[0].mean() > u[-1].mean()                 # row 0 is the north
+        for i, j in ((3, 4), (u.shape[0] // 2, u.shape[1] // 2)):
+            x, y = geo.xy(lat_c[i], lon_c[j])
+            iy, ix, _ = env.cell_of(x, y)
+            assert u[i, j] == pytest.approx(-env.wind_from_e[k, iy, ix], abs=0.006)
+            assert v[i, j] == pytest.approx(-env.wind_from_n[k, iy, ix], abs=0.006)
+
+
+def test_opencpn_is_optional_and_refused_with_the_setup_hint(monkeypatch, tmp_path):
+    from planners.rhplan import opencpn
+    from planners.rhplan.cli import main
+    from planners.rhplan.pipeline import DEFAULT_CONTROLLERS, check_controllers
+    _no_opencpn(monkeypatch)
+    assert opencpn.find_opencpn() is None and not opencpn.available()
+    assert opencpn.find_opencpn(tmp_path) is None          # a folder without the program
+    with pytest.raises(RuntimeError, match="OPENCPN_HOME"):
+        check_controllers(["rh-policy", "opencpn"])
+    with pytest.raises(RuntimeError, match="OPENCPN_HOME"):
+        opencpn.OpenCPNController()
+    check_controllers(DEFAULT_CONTROLLERS)
+    with pytest.raises(SystemExit) as e:                   # stops before it reads the map
+        main(["run", str(tmp_path / "no-map.nc"), "--scenario", "none.json", "--out",
+              str(tmp_path / "out"), "--controllers", "rh-policy,opencpn"])
+    assert e.value.code == 2
+    # a program but no profile yet: still refused, with how to make the profile
+    (tmp_path / "opencpn.exe").write_bytes(b"")
+    monkeypatch.setenv("OPENCPN_HOME", str(tmp_path))
+    assert opencpn.find_opencpn() == tmp_path / "opencpn.exe" and not opencpn.available()
+    with pytest.raises(RuntimeError, match="--configdir"):
+        check_controllers(["opencpn"])
+    (tmp_path / "sailor-profile").mkdir()
+    (tmp_path / "sailor-profile" / "opencpn.ini").write_text("")
+    assert opencpn.available()
+    check_controllers(["opencpn"])
+
+
+def test_opencpn_headless_scenario_and_command(monkeypatch, tmp_path):
+    import json
+    from planners.rhplan.opencpn import headless_command, leg_scenario, write_boat
+    boat = write_boat(VESSELS["saildrone"], tmp_path)
+    assert (tmp_path / "vessel.pol").read_text().startswith("TWA\\TWS\t0\t2")
+    assert 'FileName="' + str(tmp_path / "vessel.pol") + '"' in boat.read_text()
+    sc = json.loads(json.dumps(leg_scenario((0.1, -0.2), (0.3, 0.4), np.datetime64("2025-10-03T06:00"),
+                                            boat, 0.5)))
+    assert sc["schemaVersion"] == 1 and sc["startTime"] == "2025-10-03T06:00:00Z"
+    assert (sc["start"]["lat"], sc["start"]["lon"], sc["end"]["lat"], sc["end"]["lon"]) == (0.1, -0.2, 0.3, 0.4)
+    assert sc["environment"] == {"useGrib": True, "useCurrents": False, "allowClimatologyFallback": False}
+    assert sc["route"]["boatFile"] == str(boat) and sc["route"]["useMotor"] is False
+    assert sc["safety"]["mode"] == "gshhs" and sc["safety"]["landMarginNm"] == 0.5
+    monkeypatch.setenv("WR_HEADLESS_PLANNED_ARRIVAL_TIME", "2025-10-04T00:00:00Z")   # not inherited
+    args, env = headless_command(tmp_path / "opencpn.exe", tmp_path / "prof", tmp_path / "s.json",
+                                 tmp_path / "r.json", tmp_path / "f.grb", 60)
+    assert args[1:] == [f"--configdir={tmp_path / 'prof'}", "--no_opengl"]
+    assert env["WR_HEADLESS_SCENARIO"] == str(tmp_path / "s.json")
+    assert env["WR_HEADLESS_OUTPUT"] == str(tmp_path / "r.json")
+    assert env["WR_HEADLESS_GRIB_FILE"] == str(tmp_path / "f.grb")
+    assert env["WR_HEADLESS_TIMEOUT_MS"] == "60000" and env["WR_HEADLESS_ROUTE_TEST"] == "single"
+    assert "WR_HEADLESS_PLANNED_ARRIVAL_TIME" not in env
+
+
+class _FakeOpenCPN:
+    """Stands in for ``opencpn.OpenCPN``: a straight route from the scenario's start to
+    its end at 1.5 m/s, in the plugin's result format."""
+
+    def __init__(self, status="complete", times=True):
+        self.status, self.with_times, self.calls = status, times, []
+
+    def route(self, scenario, grib, workdir):
+        self.calls.append((scenario, grib))
+        a, b = scenario["start"], scenario["end"]
+        t0 = np.datetime64(scenario["startTime"].rstrip("Z"), "s")
+        f = np.linspace(0.0, 1.0, 6)
+        lat, lon = a["lat"] + f * (b["lat"] - a["lat"]), a["lon"] + f * (b["lon"] - a["lon"])
+        d_km = np.hypot(b["lat"] - a["lat"], b["lon"] - a["lon"]) * 111.2
+        ts = [str(t0 + np.timedelta64(int(x * d_km * 1000 / 1.5), "s")) + "Z" for x in f]
+        pts = [dict(latitudeDegrees=float(p), longitudeDegrees=float(q),
+                    **({"timeUtc": t} if self.with_times else {})) for p, q, t in zip(lat, lon, ts)]
+        return {"status": self.status, "candidates": [{"state": "failed", "route": []},
+                                                      {"state": "complete", "eta": ts[-1], "route": pts}]}
+
+
+def test_opencpn_route_reads_the_plugin_result():
+    from simulator.engine.environment import synthetic_map
+    from planners.rhplan.external import MapGeo
+    from planners.rhplan.opencpn import opencpn_route
+    env = Environment(synthetic_map(size=30, hours=24))
+    geo = MapGeo(env)
+    t0 = env.times[0]
+    for with_times in (True, False):
+        xy, times, ok = opencpn_route(_FakeOpenCPN(times=with_times), None, None, None, geo,
+                                      (20.0, -40.0), t0, (20.0, 40.0))
+        assert ok and len(xy) == 6 and np.allclose(xy[-1], (20.0, 40.0))
+        assert np.allclose(xy[:, 0], 20.0, atol=0.2)
+        assert (times[-1] - times[0]) / np.timedelta64(1, "s") == pytest.approx(80e3 / 1.5, rel=0.01)
+    xy, times, ok = opencpn_route(_FakeOpenCPN(status="failed"), None, None, None, geo,
+                                  (20.0, -40.0), t0, (20.0, 40.0))
+    assert not ok and np.allclose(xy, [(20.0, -40.0), (20.0, 40.0)])
+
+
+def test_opencpn_controller_sails_the_plugin_route(monkeypatch, tmp_path):
+    from pathlib import Path
+    from simulator.engine.environment import synthetic_map
+    from planners.rhplan import opencpn
+    (tmp_path / "opencpn.exe").write_bytes(b"")
+    (tmp_path / "sailor-profile").mkdir()
+    (tmp_path / "sailor-profile" / "opencpn.ini").write_text("")
+    _no_opencpn(monkeypatch)
+    ctl = opencpn.OpenCPNController(home=tmp_path)
+    fake = ctl.ocpn = _FakeOpenCPN()
+    ds = synthetic_map(size=30, hours=72, wind_from_deg=90.0)
+    r = _ctl_runner(ds, (20.0, -40.0), ((20.0, 40.0),), ctl)
+    while r.step():
+        pass
+    assert r.result.outcome == "success", (r.result.lost_reason, r.hours)
+    assert fake.calls and opencpn.read_grib1(fake.calls[0][1])       # the forecast went in as GRIB
+    assert Path(fake.calls[0][0]["route"]["boatFile"]).is_file()

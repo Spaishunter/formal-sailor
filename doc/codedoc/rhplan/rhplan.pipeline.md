@@ -13,7 +13,13 @@ The updated proposal end to end: forecasts → one window MDP per issue time →
 
 ## Public API
 
-`run_rh_pipeline(ds, sc, out_dir, workers=1, levels="abc", controllers=("rh-policy", "waypoint", "threshold", "naive", "isochrone", "line-following"), deltas=(), mdp_runs=20, max_missions=None, device="numpy", log=print) -> dict`
+`run_rh_pipeline(ds, sc, out_dir, workers=1, levels="abc", controllers=DEFAULT_CONTROLLERS, deltas=(), mdp_runs=20, max_missions=None, device="numpy", log=print) -> dict`
+
+| Name | What it is |
+|---|---|
+| `CONTROLLERS` | name → class: `rh-policy`, `waypoint`, `threshold`, `naive` ([rhplan.runner](rhplan.runner.md)), `isochrone`, `line-following` ([rhplan.routing](rhplan.routing.md)), `gweatherrouting` ([rhplan.external](rhplan.external.md)), `opencpn` ([rhplan.opencpn](rhplan.opencpn.md)) |
+| `DEFAULT_CONTROLLERS` | `("rh-policy", "waypoint", "threshold", "naive", "isochrone", "line-following")`: all but the two third-party routers, which need an optional package or program and are much slower per route |
+| `check_controllers(controllers)` | called first by `run_rh_pipeline` (and by `sailor-rhplan run` before it reads the map): `ValueError` for an unknown name; for `gweatherrouting` without `weatherrouting` the `ImportError` with the install hint; for `opencpn` without OpenCPN or its profile the `RuntimeError` with the setup hint. A third-party router that is asked for and missing stops the run before any work rather than being skipped, so a comparison never silently lacks a controller; the default never needs them |
 
 | File in `out_dir` | Content |
 |---|---|

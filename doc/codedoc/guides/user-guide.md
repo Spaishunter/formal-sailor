@@ -233,6 +233,9 @@ What happens:
    route on the same forecast, as routing software computes it), `line-following` (the standard
    controller from robotic sailing, Jaulin & Le Bars) and `naive` (straight to
    the checkpoint, tacks every 2 hours, steers clear of land).
+   Two published routers can join on request: `--controllers rh-policy,gweatherrouting,isochrone`
+   after `pip install -e ".[routing]"` (GWeatherRouting's router), and `opencpn` with an
+   OpenCPN install (see [rhplan.opencpn](../rhplan/rhplan.opencpn.md)).
 
 Typical times on a laptop: 2 to 20 minutes. The results folder contains:
 

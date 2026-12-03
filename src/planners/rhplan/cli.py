@@ -36,7 +36,12 @@ def main(argv: list[str] | None = None) -> int:
     r.add_argument("--out", required=True)
     r.add_argument("--workers", type=int, default=1)
     r.add_argument("--levels", default="abc", help="subset of 'abc'")
-    r.add_argument("--controllers", default="rh-policy,waypoint,threshold,naive,isochrone,line-following")
+    r.add_argument("--controllers", default="rh-policy,waypoint,threshold,naive,isochrone,line-following",
+                   help="comma-separated, from: rh-policy, waypoint, threshold, naive, isochrone, "
+                        "line-following, gweatherrouting (GWeatherRouting's router; needs "
+                        "pip install -e \".[routing]\"), opencpn (OpenCPN's Weather Routing plugin; "
+                        "needs OPENCPN_HOME and OPENCPN_PROFILE). Default: all but the two third-party "
+                        "routers; asking for one that is not set up stops before any work")
     r.add_argument("--deltas", default="", help="comma-separated delta values for the trade-off")
     r.add_argument("--mdp-runs", type=int, default=20, help="level a runs per start time")
     r.add_argument("--max-missions", type=int, default=None, help="evenly thin the start times")
@@ -44,6 +49,13 @@ def main(argv: list[str] | None = None) -> int:
     r.add_argument("--coarsen", action="store_true",
                    help="coarse states after the executed part (scenario key coarsen)")
     a = ap.parse_args(argv)
+    if a.cmd == "run":
+        from .pipeline import check_controllers
+        controllers = tuple(c.strip() for c in a.controllers.split(",") if c.strip())
+        try:
+            check_controllers(controllers)
+        except (ValueError, ImportError, RuntimeError) as e:
+            ap.error(str(e))
     from simulator.utils.device import default_device
     device = a.device or default_device()
     print(f"window MDP rollouts on: {device}")
@@ -101,7 +113,7 @@ def main(argv: list[str] | None = None) -> int:
     from .pipeline import run_rh_pipeline
     deltas = tuple(float(x) for x in a.deltas.split(",") if x.strip())
     run_rh_pipeline(ds, sc, a.out, workers=a.workers, levels=a.levels,
-                    controllers=tuple(c.strip() for c in a.controllers.split(",") if c.strip()),
+                    controllers=controllers,
                     deltas=deltas, mdp_runs=a.mdp_runs, max_missions=a.max_missions,
                     device=device)
     return 0

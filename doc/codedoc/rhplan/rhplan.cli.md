@@ -20,9 +20,12 @@ The `sailor-rhplan` command.
 
 `--coarsen` switches on `coarsen` for this call without editing the scenario ([rhplan.abstraction › Coarse states after the executed part](rhplan.abstraction.md#coarse-states-after-the-executed-part)).
 
+`--controllers` also takes the opt-in third-party routers `gweatherrouting` (needs `pip install -e ".[routing]"`, [rhplan.external](rhplan.external.md)) and `opencpn` (needs OpenCPN, `OPENCPN_HOME` and `OPENCPN_PROFILE`, [rhplan.opencpn](rhplan.opencpn.md)). The list is checked before the map is read (`check_controllers`): an unknown name, or a third-party router that is not set up, ends the command with the hint and exit code 2.
+
 ```bash
 sailor-rhplan plan data/maps/synthetic_season.nc --scenario data/scenarios/rh_synthetic.json --issue 2025-10-03
 sailor-rhplan run data/maps/synthetic_season.nc --scenario data/scenarios/rh_synthetic.json --out data/results/rh_synthetic --workers 6 --deltas 0.005,0.02,0.05,0.2
+sailor-rhplan run data/maps/synthetic_season.nc --scenario data/scenarios/rh_synthetic.json --out data/results/rh_baselines --levels c --controllers rh-policy,gweatherrouting,isochrone --workers 2 --max-missions 2
 ```
 
 `--device`: `numpy`, or a PyTorch device `auto`, `cuda`, `xpu`, `mps`, `cpu` for the window-MDP rollouts ([engine.batch_torch](../engine/engine.batch_torch.md)). Default: `auto` if PyTorch and a GPU are present, else `numpy`.
@@ -31,7 +34,7 @@ To watch the planner sail: `sailor-sim view MAP --policy <run folder>` ([viewer.
 
 ## Tests
 
-`test_cli_plan`. See [testing](../reference/testing.md).
+`test_cli_plan`; `test_opencpn_is_optional_and_refused_with_the_setup_hint` (`run --controllers opencpn` without OpenCPN). See [testing](../reference/testing.md).
 
 ## Related
 
