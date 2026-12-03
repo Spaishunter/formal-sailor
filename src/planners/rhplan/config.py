@@ -101,6 +101,8 @@ class RHScenario:
     budget: str = "per_window"          # "per_window" or "carry"
     time_discount: float = 0.995        # per step_hours: prefer reaching checkpoints sooner
     terminal_weight: float = 0.5        # weight of the end-of-window progress value
+    time_weight: float = 0.0            # step-time penalty weight w_t in J - w_t*E[T]/H - mu*Pr(lost)
+    progress_mode: str = "clip"         # "clip", "potential", "milestones", or "none"
     method: str = "lagrange"            # "lagrange" (bisection on mu) or "lp" (exact)
     # --- weather and evaluation ---------------------------------------------------
     forecast: ForecastSpec = field(default_factory=ForecastSpec)
@@ -180,6 +182,10 @@ class RHScenario:
             raise ValueError("budget is 'per_window' or 'carry'")
         if self.method not in ("lagrange", "lp"):
             raise ValueError("method is 'lagrange' or 'lp'")
+        if self.time_weight < 0:
+            raise ValueError("time_weight must be >= 0")
+        if self.progress_mode not in ("clip", "potential", "milestones", "none"):
+            raise ValueError("progress_mode must be 'clip', 'potential', 'milestones', or 'none'")
         if not 0 < self.delta < 1:
             raise ValueError("delta must be in (0, 1)")
         if self.coarse_after_hours is not None and (self.coarse_after_hours < 0
