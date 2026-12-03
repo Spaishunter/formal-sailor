@@ -93,7 +93,7 @@ def brue_plan(
                 G -= step_cost
             if out is None:
                 if rel_t >= sigma:
-                    G -= float(mu)
+                    G -= float(mu) + (H - 1 - rel_t) * step_cost
                 alive = False
                 break
             mask, d, c = out

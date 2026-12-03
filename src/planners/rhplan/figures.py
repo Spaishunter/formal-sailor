@@ -159,7 +159,7 @@ def pareto(path, points: list[dict], delta: float | None = None, title: str = "P
         else:
             note = f" (all points ≪ δ = {delta:g})"
     ax[0].set(xlabel="Pr(lost)", ylabel="J / Pr(mission)", title="Safety vs mission objective")
-    ax[1].set(xlabel="Pr(lost)", ylabel="expected active hours", title="Safety vs expected time")
+    ax[1].set(xlabel="Pr(lost)", ylabel="expected hours to goal", title="Safety vs expected time")
     for a in ax:
         a.ticklabel_format(useOffset=False)
         a.legend(fontsize=8)

@@ -211,8 +211,9 @@ def solve_lagrange(model: WindowModel, prog: Progress, mu: float, gamma: float =
     pol = np.zeros((H, nk, D, C), dtype=np.int8)
     pol[:, m] = model.wait
     order = _order(model)
-    lost_row = np.concatenate([np.zeros(nk), np.zeros(nk), np.ones(nk), np.zeros(nk)])[None]
     for t in range(H - 1, -1, -1):
+        lost_row = np.concatenate([np.zeros(nk), np.zeros(nk), np.ones(nk),
+                                   np.full(nk, float(H - 1 - t))])[None]
         U = np.vstack([np.hstack([_gather(J, prog.kp), _gather(M, prog.kp),
                                   _gather(L, prog.kp), _gather(T_exp, prog.kp)]),
                        lost_row])
@@ -363,6 +364,7 @@ def solve_lp(model: WindowModel, prog: Progress, s0: tuple[int, int, int], delta
     obj = np.zeros(n_var)
     lossc = np.zeros(n_var)
     misc = np.zeros(n_var)
+    timec = np.ones(n_var)
     eq_r, eq_c, eq_v = [], [], []
     # t = 0: sum_a x = 1
     eq_r.append(np.zeros(A, int))
@@ -373,6 +375,7 @@ def solve_lp(model: WindowModel, prog: Progress, s0: tuple[int, int, int], delta
     for t, b in enumerate(blocks):
         o = off[t]
         np.add.at(lossc, o + b["src"][b["is_lost"]], b["p"][b["is_lost"]])
+        np.add.at(timec, o + b["src"][b["is_lost"]], (H - 1 - t) * b["p"][b["is_lost"]])
         np.add.at(misc, o + b["src"][b["done"]], b["p"][b["done"]])
         np.add.at(obj, o + b["src"][b["done"]], gamma ** (t + 1) * b["p"][b["done"]])
         if t == H - 1:
@@ -396,7 +399,7 @@ def solve_lp(model: WindowModel, prog: Progress, s0: tuple[int, int, int], delta
     A_eq = sp.csr_matrix((np.concatenate(eq_v), (np.concatenate(eq_r), np.concatenate(eq_c))),
                          shape=(row0, n_var))
     bounds = np.column_stack([np.zeros(n_var), np.where(allowed, np.inf, 0.0)])
-    lp_obj = obj - (time_weight / H) * np.ones(n_var) if time_weight != 0.0 else obj
+    lp_obj = obj - (time_weight / H) * timec if time_weight != 0.0 else obj
     res = linprog(-lp_obj, A_ub=lossc[None], b_ub=[delta], A_eq=A_eq, b_eq=b_eq, bounds=bounds,
                   method=lp_method)
     if res.status != 0:
@@ -412,7 +415,7 @@ def solve_lp(model: WindowModel, prog: Progress, s0: tuple[int, int, int], delta
         probs[t, k, d, c] = p
     plan.probs = probs
     plan.value = float(obj @ x)
-    plan.expected_steps = float(x.sum())
+    plan.expected_steps = float(timec @ x)
     plan.pr_mis = float(misc @ x)
     plan.pr_lost = float(lossc @ x)
     plan.pr_lost_exec = _loss_within(model, prog, plan, exec_steps)
@@ -434,7 +437,7 @@ def forward_eval(model: WindowModel, prog: Progress, plan: WindowPlan,
     lost = 0.0
     exp_steps = 0.0
     for t in range(H):
-        exp_steps += float(dist[:m].sum())
+        exp_steps += 1.0 - float(dist[m].sum())
         W = np.zeros((m, A, D, C))
         if plan.aborted:
             a = np.broadcast_to(plan.pi_safe[t], (m, D, C))

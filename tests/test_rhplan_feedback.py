@@ -125,9 +125,13 @@ def test_weighted_objective_and_pareto_front(tmp_path):
     assert lp.pr_lost <= 0.1 + 1e-7
     assert lp.expected_steps == pytest.approx(forward_eval(m, prog, lp)["expected_steps"], abs=1e-6)
 
-    pts = pareto_sweep(m, prog, s0, mus=(0.0, 0.2, 1.0, 10.0), time_weights=(0.0, 0.5, 2.0))
+    pts = pareto_sweep(m, prog, s0, mus=(0.0, 0.2, 1.0, 10.0), time_weights=(0.0, 0.5, 2.0, 5.0))
     front = [p for p in pts if not p["dominated"]]
     assert len(front) >= 2 and [p["pr_lost"] for p in pts] == sorted(p["pr_lost"] for p in pts)
+    assert all(p["pr_lost"] < 0.99 for p in front)
+    # A losing trajectory counts as the full horizon H, never faster than finishing
+    sol_fast = solve_lagrange(m, prog, mu=0.0, gamma=0.95, time_weight=5.0)
+    assert sol_fast.T_exp[s0] == pytest.approx(forward_eval(m, prog, synthesize(m, prog, s0, 0.5, 0.95, time_weight=5.0))["expected_steps"], abs=1e-9)
     out_png = tmp_path / "pareto.png"
     figures.pareto(out_png, pts, delta=0.1)
     assert out_png.exists() and out_png.stat().st_size > 0
