@@ -52,6 +52,7 @@ The drone departs moored in the base cell (with `base_repair`) at `start_time`. 
 
 ## Gotchas
 
+- The disk cache is safe for concurrent writers: a model is saved to a temporary file per process (`<key>.<pid>.tmp.npz`) and renamed, so workers that build the same model at the same time (e.g. `eval-policy --workers N` without prebuilt models) do not trip over each other.
 - Mission start times must lie on the replanning lattice of the other missions (`start_every_h` a multiple of `replan_hours`) for the models to be shared.
 - With `budget = "carry"` the window bound shrinks with each day, so a long mission may end in an abort once the budget is spent; that is the intended behaviour of a whole-mission guarantee.
 

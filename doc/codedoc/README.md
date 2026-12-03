@@ -16,10 +16,11 @@ Entry point for the code docs of **formal-sailor**, a sailing-drone simulator fo
 | [engine/](engine/) | `src/simulator/engine/` |
 | [viewer/](viewer/) | `src/simulator/viewer/` |
 | [utils/](utils/) | `src/simulator/utils/`: helpers shared by the simulator and the planners |
+| [evaluation/](evaluation/) | `src/simulator/evaluation/`: `eval-policy` |
 | [planner/](planner/) | `src/planners/planner/` |
 | [rhplan/](rhplan/) | `src/planners/rhplan/` |
 
-The code is two packages: `simulator` (map builder, engine, viewer, utils) and `planners` (planner, rhplan). Planners import the simulator; the simulator never imports a planner ([architecture › Two packages](guides/architecture.md#two-packages)).
+The code is two packages: `simulator` (map builder, engine, viewer, utils, evaluation) and `planners` (planner, rhplan). Planners import the simulator; the simulator never imports a planner ([architecture › Two packages](guides/architecture.md#two-packages)).
 
 ## Start here
 
@@ -38,6 +39,7 @@ The code is two packages: `simulator` (map builder, engine, viewer, utils) and `
 | Simulator engine and viewer: vessels, damage, manual control | done (first version) | [engine](engine/engine.md) |
 | Planner: MDP abstraction, synthesis, runtime monitor, evaluation (original proposal) | done (first version) | [planner](planner/planner.md) |
 | Receding-horizon planner: daily forecast MDP, loss bound δ, abort (updated proposal) | done (first version) | [rhplan](rhplan/rhplan.md) |
+| Policy evaluation: maps × seeds, baselines, metrics registry, PDF report (`eval-policy`) | done (first version) | [evaluation](evaluation/evaluation.md) |
 
 ## Map builder modules
 
@@ -82,6 +84,20 @@ Each module of `src/simulator/mapbuilder/` has a note named after its import pat
 - [utils.parallel](utils/utils.parallel.md): process pools for fork (Linux, macOS) and spawn (Windows)
 - [utils.jsonio](utils/utils.jsonio.md): `to_json` for numpy values in `summary.json`
 - [utils.plotting](utils/utils.plotting.md): the map background of the result figures
+
+## Evaluation modules
+
+`src/simulator/evaluation/`, overview in [evaluation](evaluation/evaluation.md):
+
+- [evaluation.config](evaluation/evaluation.config.md): the YAML config, validated with pydantic
+- [evaluation.maps](evaluation/evaluation.maps.md): maps to verified local files (sha256, download)
+- [evaluation.rollouts](evaluation/evaluation.rollouts.md): policy and baselines on every (map, start, seed), trajectories as parquet, baseline cache
+- [evaluation.metrics](evaluation/evaluation.metrics.md): the metric registry (`@metric`)
+- [evaluation.stats](evaluation/evaluation.stats.md): metrics, 95 % intervals, paired tests
+- [evaluation.report](evaluation/evaluation.report.md): the generated Quarto document, rendered with Typst
+- [evaluation.reportlib](evaluation/evaluation.reportlib.md): tables and figures of the report
+- [evaluation.cli](evaluation/evaluation.cli.md): the `eval-policy` command
+- [evaluation.testmaps](evaluation/evaluation.testmaps.md): five synthetic maps that each test one sailing behaviour, `eval-maps`
 
 ## Planner modules
 

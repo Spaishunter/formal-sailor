@@ -1,0 +1,34 @@
+# eval-policy example: the receding-horizon policy on the synthetic season
+# against three of its comparison controllers.
+#
+#   sailor-plan synth-season data/maps/synthetic_season.nc
+#   sailor-rhplan run data/maps/synthetic_season.nc --scenario data/scenarios/rh_synthetic.json --out data/results/rh_synthetic --workers 6
+#   eval-policy --policy data/results/rh_synthetic --config data/scenarios/eval_synthetic.yaml --workers 6
+#
+# Paths are relative to the repo root. The sha256 is that of the map written by
+# `sailor-plan synth-season` (seeded, so the same file every time); recompute it
+# with `shasum -a 256 <map>` if you build the map differently.
+maps:
+  - id: synthetic_season
+    source: data/maps/synthetic_season.nc
+    sha256: 2a9d2d2bf53665998c605e5e741b2ee068f5a97ace73cbcbfe2234cccc063686
+    time_limit_h: 240            # = max_days of the scenario
+    seeds: "0..2"
+    starts: ["2025-10-01T00:00", "2025-10-05T00:00", "2025-10-09T00:00", "2025-10-13T00:00"]
+
+baselines:
+  - name: waypoint
+    controller: waypoint
+  - name: isochrone
+    controller: isochrone
+  - name: naive
+    controller: naive
+
+metrics: [success_rate, loss_rate, time_to_goal, path_length, checkpoint_hits, final_damage, mean_sog]
+
+report:
+  title: "Receding-horizon policy on the synthetic season"
+  author: "formal-sailor"
+  notes_space: after_section
+  worst_k: 3
+  worst_by: checkpoint_hits

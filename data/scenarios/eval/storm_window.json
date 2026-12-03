@@ -1,0 +1,33 @@
+{
+  "comment": "eval-maps test map 'storm_window': timing: a storm band across the whole map between base and checkpoint, on at different times relative to each departure. Expected: start 1: wait in harbour until the storm is over (about a day); start 2: leave at once and cross before the storm; start 3 (no storm): leave at once.",
+  "name": "test map storm_window",
+  "base_xy_km": [
+    2.5,
+    -37.5
+  ],
+  "checkpoints": [
+    {
+      "x_km": -2.5,
+      "y_km": 37.5
+    }
+  ],
+  "checkpoint_pass_km": 1.0,
+  "step_hours": 3,
+  "window_days": 3,
+  "replan_hours": 24,
+  "n_headings": 8,
+  "samples_side": 3,
+  "delta": 0.05,
+  "synth_delta": 0.03,
+  "budget": "per_window",
+  "forecast": {
+    "kind": "synthetic",
+    "seed": 0
+  },
+  "max_days": 3,
+  "test": [
+    "2025-06-01",
+    "2025-06-05"
+  ],
+  "start_every_h": 48
+}

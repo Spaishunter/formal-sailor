@@ -118,7 +118,9 @@ class ModelStore:
             m = build_window(self.forecast(when), self.rs, self.sc, with_zero=self.with_zero,
                              log=self.log, device=dev, origin=origin)
             if path is not None:
-                tmp = path.with_suffix(".tmp.npz")
+                # one temporary file per process: workers that build the same model at
+                # once (missions in parallel, eval-policy) each rename a complete file
+                tmp = path.with_name(f"{key}.{os.getpid()}.tmp.npz")
                 m.save(tmp)
                 tmp.replace(path)
         self.mem[key] = m
