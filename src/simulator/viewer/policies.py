@@ -33,12 +33,17 @@ class RunOptions:
     scenario: Path | None = None     # scenario JSON; None = the one stored with the policy
     start: str | None = None         # departure (ISO, UTC); None = the policy's default
     seed: int = 0
+    #: seed of the planner's synthetic forecast errors; None = the scenario's
+    forecast_seed: int | None = None
 
 
 class PolicySource(Protocol):
     name: str
     #: controllers ``--baselines`` sails beside the policy, in this order
     comparisons: tuple[str, ...]
+    # optional: ``comparisons_scenario_only = True`` promises that the comparison
+    # controllers depend on the scenario only, not on anything else in the folder
+    # (``eval-policy`` then shares their cached episodes between policies)
 
     def matches(self, folder: Path) -> bool:
         """Whether ``folder`` is an output folder of this planner."""

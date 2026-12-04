@@ -11,6 +11,7 @@ entry of ``sailor_sim.policies`` (see ``simulator.viewer.policies``).
 from __future__ import annotations
 
 import json
+from dataclasses import replace
 from pathlib import Path
 
 import numpy as np
@@ -22,6 +23,7 @@ from simulator.viewer.policies import RunOptions
 
 class RHPolicies:
     name = "sailor-rhplan"
+    comparisons_scenario_only = True     # they read the forecasts and the map, never the window MDPs
 
     @property
     def comparisons(self) -> tuple[str, ...]:
@@ -47,6 +49,9 @@ class RHPolicies:
         summary = json.loads((folder / "summary.json").read_text(encoding="utf-8"))
         sc = (RHScenario.load(opts.scenario) if opts.scenario
               else RHScenario.from_dict(summary["scenario"]))
+        if opts.forecast_seed is not None and sc.forecast.kind in ("synthetic", "archive"):
+            # another draw of the synthetic errors (for an archive: of its fallback)
+            sc = sc.replace(forecast=replace(sc.forecast, seed=opts.forecast_seed))
         rs = sc.resolve(env)
         store = ModelStore(make_forecaster(env.ds, sc.forecast), rs, sc,
                            cache_dir=folder / "models", log=lambda m: print(m, flush=True),

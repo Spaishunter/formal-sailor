@@ -9,7 +9,7 @@ Component note for `src/simulator/evaluation/`, the `eval-policy` command.
 
 ## Purpose
 
-One staged, reproducible evaluation for any planner policy: a YAML config names the maps (with sha256), seeds, start times and baselines; the policy and the baselines sail every (map, start, seed); metrics are computed afterwards from the saved trajectories; a Quarto/Typst PDF reports means with 95 % intervals, paired tests, routes, distributions and the worst episodes. The planners' own evaluations ([planner.evaluate](../planner/planner.evaluate.md), [rhplan.pipeline](../rhplan/rhplan.pipeline.md)) stay as they are; `eval-policy` compares finished policies across maps.
+One staged, reproducible evaluation for any planner policy: a YAML config names the maps (with sha256), seeds, start times and baselines; the policy and the baselines sail every (map, start, seed); metrics are computed afterwards from the saved trajectories; a Quarto/LaTeX PDF reports an overview, every map with its routes (each with your notes) and an appendix with the rest. The planners' own evaluations ([planner.evaluate](../planner/planner.evaluate.md), [rhplan.pipeline](../rhplan/rhplan.pipeline.md)) stay as they are; `eval-policy` compares finished policies across maps.
 
 ## Public API
 
@@ -31,7 +31,8 @@ eval-maps                           # the behaviour test maps and data/scenarios
 | `report.py` | [evaluation.report](evaluation.report.md): stage 4, the generated `.qmd` and `quarto render` |
 | `reportlib.py` | [evaluation.reportlib](evaluation.reportlib.md): tables and figures of the report |
 | `cli.py` | [evaluation.cli](evaluation.cli.md): the `eval-policy` command, `run.json`, exit status |
-| `testmaps.py` | [evaluation.testmaps](evaluation.testmaps.md): five synthetic maps that test sailing behaviours, `eval-maps` |
+| `playback.py` | [evaluation.playback](evaluation.playback.md): the expected best path on a test map, and its animation |
+| `testmaps.py` | [evaluation.testmaps](evaluation.testmaps.md): eight synthetic maps that test sailing behaviours, `eval-maps` |
 
 ## How it works
 
@@ -41,7 +42,7 @@ flowchart LR
     maps --> roll[rollouts: policy + baselines x map x start x seed]
     roll -->|parquet + episodes.jsonl| met[metrics: registry]
     met --> st[stats: mean, CI, paired tests]
-    st --> rep[report: qmd -> Typst PDF]
+    st --> rep[report: qmd -> LaTeX PDF]
 ```
 
 Output folder (`--out`, default `data/results/eval/<config name>`):
@@ -49,6 +50,7 @@ Output folder (`--out`, default `data/results/eval/<config name>`):
 | Path | Written by | Content |
 |---|---|---|
 | `config.resolved.yaml` | cli | the validated config (also in the report appendix) |
+| `../_baselines/` | rollouts | the baseline episodes shared by all evaluations ([evaluation.rollouts](evaluation.rollouts.md)) |
 | `run.json` | cli | git commit and dirty flag, config hash, package version, code hash, platform, date, stage times, episode counts, status |
 | `maps/resolved.json` | maps | id → local path, sha256, source |
 | `scenarios/<agent>__<map>.json` | rollouts | scenario with the config's checkpoints, when it overrides them |
@@ -56,7 +58,9 @@ Output folder (`--out`, default `data/results/eval/<config name>`):
 | `rollouts/<agent>/<map>/episodes.jsonl`, `key.json` | rollouts | episode meta rows; fingerprint of the inputs |
 | `metrics/episode_metrics.parquet` | stats | one row per finished episode, one column per metric |
 | `metrics/summary.parquet`, `per_map.parquet`, `episodes.parquet` | stats | aggregate tables; every episode incl. crashes |
-| `report/report.qmd`, `report/report.pdf` | report | the report |
+| `report/report.qmd` | report | the source of the report |
+| `doc/reports/policyreport/<output folder name>.pdf` (from the repo root; `--pdf-dir`) | report | the PDF report |
+| `report/notes/overview.qmd`, `report/notes/map-<map id>.qmd` | you | your notes, included at the end of the overview and of each map's section, never overwritten |
 
 The agents are the policy (named `policy`) and the config's baselines. Episodes are paired across agents by (map, start, seed): every agent sails the same departures with the same damage seed, so each baseline is tested against the policy on matched episodes.
 

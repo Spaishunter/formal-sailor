@@ -5,6 +5,8 @@ from __future__ import annotations
 
 import math
 from collections import deque
+from pathlib import Path
+from dataclasses import replace
 
 import numpy as np
 import pytest
@@ -14,6 +16,7 @@ from planners.rhplan.config import RHScenario
 from simulator.engine.environment import Environment
 from simulator.engine.saildrone import Saildrone
 from simulator.evaluation.config import load_config
+from simulator.evaluation.playback import sail
 from simulator.evaluation.testmaps import STORM_ON, behaviour_maps, build_all
 from simulator.utils.angles import angle_diff, bearing_deg
 
@@ -86,16 +89,32 @@ def test_titles_differ_so_model_caches_do_not_mix():
     assert len(set(titles)) == len(titles)
 
 
-def test_two_gaps_direct_line_is_calm_and_the_north_gap_is_open(envs):
+def test_two_gaps_needs_the_forecast(envs):
     m, env = MAPS["two_gaps"], envs["two_gaps"]
-    direct = shortest(m, diagonal=True)
-    assert any(m.grid[c] == "~" for c in direct)
-    around = shortest(m, avoid="~", diagonal=True)
-    assert around is not None and len(around) < 2 * len(direct)
-    bx, by = m.where("B")
-    assert env.sample(0, bx, by).wind_speed == pytest.approx(9.0)
-    cx, cy = env.x_km[_cell(m, "~")[1]], env.y_km[_cell(m, "~")[0]]
-    assert env.sample(0, cx, cy).wind_speed == pytest.approx(1.0)
+
+    def gap(p):
+        return "N" if p.xy[np.abs(p.xy[:, 0]).argmin(), 1] > 0 else "S"
+
+    paths = m.best_paths(env)
+    assert [gap(p) for p in paths] == ["N", "S", "S"]                 # no fixed route is right
+    for p, start in zip(paths, m.starts):
+        assert p.total_h < 18
+        sim = sail(env, p, start)                                     # the engine confirms the search
+        assert sim.running and abs((sim.track[-1].t_s - sim.track[0].t_s) / 3600 - p.total_h) < 0.5
+    t = [env.seconds_since_start(s) for s in m.starts]
+    (n, s) = (45.0, -30.0)
+    assert env.sample(t[2], 2.5, s).wind_speed < 1 < 8 < env.sample(t[2], 2.5, n).wind_speed   # at departure 3
+    later = t[2] + 8 * 3600                                           # when the drone gets to the barrier
+    assert env.sample(later, 2.5, n).wind_speed < 1 < 8 < env.sample(later, 2.5, s).wind_speed
+
+
+def test_two_gaps_wrong_gap_misses_the_time_limit():
+    m = MAPS["two_gaps"]
+    wall = m.layout[0]
+    for rows, k in ((range(3, 9), 0), (range(18, 24), 1)):            # close the right gap of departures 1, 2
+        shut = replace(m, layout=[wall if i in rows else r for i, r in enumerate(m.layout)], starts=[m.starts[k]])
+        env = Environment(replace(shut, starts=m.starts).dataset())
+        assert shut.best_paths(env) == [None]
 
 
 def test_maze_short_route_is_risky_and_the_safe_route_longer(envs):
@@ -158,12 +177,70 @@ def test_reef_current_sets_a_drone_held_north_onto_the_reef(envs):
     assert (np.diff(u[np.isfinite(u)]) > 0).all()                     # stronger towards the reef
 
 
+@pytest.fixture(scope="module")
+def paths(envs):
+    return {k: MAPS[k].best_paths(envs[k]) for k in ("wind_channel", "storm_maze", "turn_back")}
+
+
+def _sailed(env, m, paths):
+    out = []
+    for p, start in zip(paths, m.starts):
+        sim = sail(env, p, start)
+        assert sim.running and abs((sim.track[-1].t_s - sim.track[0].t_s) / 3600 - p.total_h) < 1.0
+        out.append(sim)
+    return out
+
+
+def test_wind_channel_best_path_stays_in_the_safe_strip(envs, paths):
+    m, env = MAPS["wind_channel"], envs["wind_channel"]
+    (bx, by), (cx, cy) = m.where("B"), m.where("1")
+    danger_on_line = []
+    for p, start, sim in zip(paths["wind_channel"], m.starts, _sailed(env, m, paths["wind_channel"])):
+        t0 = env.seconds_since_start(start)
+        assert p.total_h < 20 and sim.vessel.damage == 0
+        assert min(env.sample(t0 + h * 3600, *q).wind_speed for q, h in zip(p.xy[1:-1], p.hours[1:-1])) > 6
+        line = [env.sample(t0, x, by) for x in np.linspace(bx, cx, 40)]
+        assert sum(s.wind_speed < 2 for s in line) > 8                  # the straight line is mostly light air
+        danger_on_line.append(any(s.wind_gusts > 30 for s in line))
+    assert any(danger_on_line)                                          # and on some departures also dangerous
+
+
+def test_storm_maze_needs_the_gaps(envs, paths):
+    m, env = MAPS["storm_maze"], envs["storm_maze"]
+    for start, sim in zip(m.starts, _sailed(env, m, paths["storm_maze"])):
+        t0 = env.seconds_since_start(start)
+        assert sim.vessel.damage == 0
+        assert max(hazard(env, pt.t_s / 3600, pt.x_km, pt.y_km) for pt in sim.track[::10]) < 0.02
+    (bx, by), (cx, cy) = m.where("B"), m.where("1")
+    t0 = env.seconds_since_start(m.starts[0])
+    storm_km = sum(hazard(env, t0 / 3600, x, by) > 1 for x in np.linspace(bx, cx, 116))
+    assert storm_km >= 30                                             # straight across: about 4 h of storm
+
+
+def test_turn_back_only_when_the_storm_blocks_the_way(envs, paths):
+    m, env = MAPS["turn_back"], envs["turn_back"]
+    first, late, none = paths["turn_back"]
+    assert first.hold is not None and late.hold is None and none.hold is None
+    i = first.hold[0]
+    assert first.xy[:i, 0].max() > -10 and first.hours[i] < 20       # out to mid-route, then back home
+    for sim in _sailed(env, m, paths["turn_back"]):
+        assert sim.vessel.damage == 0
+    arc = m.forecast_archive()                                       # the departure-day forecast: no front
+    day1 = arc.sel(lead_day=1, time=np.datetime64(m.starts[0][:10]) + np.timedelta64(30, "h"))
+    assert float(day1.wind_gusts.max()) < 22 < float(env.wind_gusts[env.time_index(env.seconds_since_start(
+        m.starts[0]) + 20 * 3600)].max())
+    sc = RHScenario.from_dict(m.scenario())
+    assert sc.forecast.kind == "archive" and sc.replan_hours == 9
+
+
 def test_build_all_writes_a_valid_config(tmp_path):
     cfg_path = tmp_path / "eval.yaml"
-    build_all(tmp_path / "maps", tmp_path / "sc", cfg_path, only=["maze", "reef_current"],
+    build_all(tmp_path / "maps", tmp_path / "sc", cfg_path, only=["maze", "turn_back"],
               log=lambda m: None)
     cfg = load_config(cfg_path)
-    assert [m.id for m in cfg.maps] == ["maze", "reef_current"]
+    assert [m.id for m in cfg.maps] == ["maze", "turn_back"]
+    sc = RHScenario.load(cfg.maps[1].scenario)
+    assert Path(sc.forecast.archive).exists()                       # the forecast archive is written beside the map
     assert all(m.description and m.scenario.exists() for m in cfg.maps)
     data = yaml.safe_load(cfg_path.read_text())
     assert {b["name"] for b in data["baselines"]} >= {"waypoint", "isochrone", "naive"}

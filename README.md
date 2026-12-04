@@ -155,20 +155,26 @@ return constraint, evaluates it against two baselines and writes
 ## Evaluate a policy against baselines
 
 ```bash
-uv pip install --python .venv -e ".[eval]"     # the PDF also needs quarto (https://quarto.org)
+uv pip install --python .venv -e ".[eval]"     # the PDF also needs quarto (https://quarto.org) and LaTeX (quarto install tinytex)
 eval-policy --policy data/results/rh_synthetic --config data/scenarios/eval_synthetic.yaml --workers 6
 ```
 
 The YAML config lists the maps (with sha256), seeds, start times, baselines
-and metrics. Trajectories, metrics and `report/report.pdf` (means with 95 %
-intervals, paired tests, routes, distributions, worst episodes, space for
-notes) go to `data/results/eval/<config name>/`. See
+and metrics. Trajectories and metrics go to `data/results/eval/<config name>/`,
+the PDF report (overview, every map with its routes, appendix) to
+`doc/reports/policyreport/<config name>.pdf`. Write notes in
+`report/notes/overview.qmd` and `report/notes/map-<map id>.qmd` of the output
+folder; each appears in the section it is about. Rerun with `--skip-run` to
+regenerate the PDF. Baselines are sailed once and cached in
+`data/results/eval/_baselines/` for every later evaluation. See
 [evaluation](doc/codedoc/evaluation/evaluation.md).
 
-`eval-maps` writes five synthetic maps that each test one sailing behaviour
-(best route, risk sensitivity, storm timing, beating upwind, keeping off a reef
-in a cross current) with their scenarios and `data/scenarios/eval_testmaps.yaml`;
-see [evaluation.testmaps](doc/codedoc/evaluation/evaluation.testmaps.md).
+`eval-maps` writes eight synthetic maps that each test one sailing behaviour
+(route choice from the forecast, risk, storm timing, beating upwind, keeping off
+a reef, following good wind, slaloming between storms, turning back on news)
+with their scenarios and `data/scenarios/eval_testmaps.yaml`, a development
+benchmark of one departure and 5 seeds per map. `eval-maps --play all` shows
+every map with its expected best path; see [evaluation.testmaps](doc/codedoc/evaluation/evaluation.testmaps.md).
 
 ## Documentation
 

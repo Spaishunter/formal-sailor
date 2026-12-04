@@ -17,7 +17,7 @@
   ],
   "checkpoint_pass_km": 1.0,
   "step_hours": 3,
-  "window_days": 3,
+  "window_days": 2,
   "replan_hours": 24,
   "n_headings": 8,
   "samples_side": 3,
@@ -28,6 +28,7 @@
     "kind": "synthetic",
     "seed": 0
   },
+  "coarsen": true,
   "max_days": 3,
   "test": [
     "2025-06-01",

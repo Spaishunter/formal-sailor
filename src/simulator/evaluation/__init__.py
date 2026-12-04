@@ -8,7 +8,7 @@ Stages, each writing to the output folder so it can be rerun on its own:
    and save the raw trajectories as parquet;
 3. ``metrics`` / ``stats``: compute metrics from the saved trajectories only,
    then means, 95 % intervals and paired tests;
-4. ``report``: a Quarto (Typst) PDF.
+4. ``report``: a Quarto (LaTeX) PDF.
 
 Policies are loaded through the viewer's policy registry
 (``simulator.viewer.policies``), so this package never imports ``planners``.

@@ -19,6 +19,8 @@ Makes `sailor-rhplan run` output folders viewable: the receding-horizon planner 
 |---|---|
 | `name` | `"sailor-rhplan"` |
 | `comparisons` | `waypoint`, `threshold`, `naive` ([rhplan.runner › Baselines](rhplan.runner.md#baselines)), `isochrone`, `line-following` ([rhplan.routing](rhplan.routing.md)); plus `gweatherrouting` when `weatherrouting` is installed ([rhplan.external](rhplan.external.md)) and `opencpn` when OpenCPN and its profile are set up ([rhplan.opencpn](rhplan.opencpn.md)). A property, checked each time it is read |
+| `forecast_seed` | with `RunOptions.forecast_seed`, a `synthetic` forecast (or an `archive`'s synthetic fallback) gets that seed, for the planner and its comparison controllers alike |
+| `comparisons_scenario_only` | True: the controllers read the forecasts and the map, never the window MDPs ([viewer.policies](../viewer/viewer.policies.md)) |
 | `matches(folder)` | `summary.json` whose scenario has `window_days` |
 | `runner_factory(folder, env, opts, controller=None)` | a factory of `RHMissionRunner`s sailing `RHPolicyController` or, with `controller`, that comparison policy; no state names |
 

@@ -1,19 +1,19 @@
 {
-  "comment": "eval-maps test map 'two_gaps': finding the one clearly best route in the forecasts: a barrier with a gap on the direct line inside a calm, and a longer route through a northern gap in steady wind. Expected: sail through the northern gap (about 100 km, 12 h); the direct line through the calm takes days.",
+  "comment": "eval-maps test map 'two_gaps': choosing the route from the forecast: a barrier with two 30 km gaps and a calm that blocks one of them, a different one for each departure. Expected: departure 1: north gap (the shorter south way is becalmed); departure 2: south gap; departure 3: south gap, although it is becalmed at departure, because the calm moves onto the north gap before the drone gets there.",
   "name": "test map two_gaps",
   "base_xy_km": [
-    -42.5,
-    -2.5
+    -57.5,
+    2.5
   ],
   "checkpoints": [
     {
-      "x_km": 42.5,
-      "y_km": -2.5
+      "x_km": 57.5,
+      "y_km": 2.5
     }
   ],
   "checkpoint_pass_km": 1.0,
   "step_hours": 3,
-  "window_days": 3,
+  "window_days": 2,
   "replan_hours": 24,
   "n_headings": 8,
   "samples_side": 3,
@@ -24,10 +24,12 @@
     "kind": "synthetic",
     "seed": 0
   },
-  "max_days": 3,
+  "coarsen": true,
+  "max_days": 2,
   "test": [
     "2025-06-01",
-    "2025-06-03"
+    "2025-06-09"
   ],
-  "start_every_h": 24
+  "start_every_h": 96,
+  "checkpoint_radius_km": 10.0
 }

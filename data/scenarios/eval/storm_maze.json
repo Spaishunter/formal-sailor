@@ -1,0 +1,35 @@
+{
+  "comment": "eval-maps test map 'storm_maze': risk: two storm walls from edge to edge, each with one 40 km gap, so the way leads in between the storms; different gaps for each departure. Expected: slalom through the gaps without touching a storm; departure 3: aim for where the gaps will be, not where they are.",
+  "name": "test map storm_maze",
+  "base_xy_km": [
+    -57.5,
+    2.5
+  ],
+  "checkpoints": [
+    {
+      "x_km": 57.5,
+      "y_km": 2.5
+    }
+  ],
+  "checkpoint_pass_km": 1.0,
+  "step_hours": 3,
+  "window_days": 2,
+  "replan_hours": 24,
+  "n_headings": 8,
+  "samples_side": 3,
+  "delta": 0.05,
+  "synth_delta": 0.03,
+  "budget": "per_window",
+  "forecast": {
+    "kind": "synthetic",
+    "seed": 0
+  },
+  "coarsen": true,
+  "max_days": 2,
+  "test": [
+    "2025-06-01",
+    "2025-06-09"
+  ],
+  "start_every_h": 96,
+  "checkpoint_radius_km": 10.0
+}

@@ -29,6 +29,8 @@ from .stats import compute_metrics, compute_stats
 
 log_ = logging.getLogger("eval-policy")
 
+PDF_DIR = Path("doc/reports/policyreport")     # relative to the repo root, like data/results/eval
+
 
 def _git() -> dict:
     def g(*a: str) -> str:
@@ -49,6 +51,8 @@ def parser() -> argparse.ArgumentParser:
                    help="policy folder (output of sailor-plan run / sailor-rhplan run)")
     p.add_argument("--config", required=True, type=Path, help="evaluation config (YAML)")
     p.add_argument("--out", type=Path, help="output folder (default data/results/eval/<config name>)")
+    p.add_argument("--pdf-dir", type=Path, default=PDF_DIR,
+                   help=f"folder of the PDF report, named after the output folder (default {PDF_DIR.as_posix()})")
     p.add_argument("--skip-run", action="store_true",
                    help="reuse the saved rollouts; only recompute metrics and the report")
     p.add_argument("--maps", help="comma-separated map ids: evaluate only these")
@@ -99,6 +103,10 @@ def run(args: argparse.Namespace, registered: list[PolicySource] | None = None) 
         if args.skip_run:
             prev = json.loads((out / "run.json").read_text(encoding="utf-8")) if (out / "run.json").exists() else {}
             run_info["counts"] = prev.get("counts", {})
+            # the report names the commit and date of the rollouts, not of this re-render
+            run_info["report_date_utc"] = run_info["date_utc"]
+            run_info.update({k: prev[k] for k in ("git", "version", "code_hash", "python", "platform",
+                                                  "date_utc", "workers") if k in prev})
             stage("maps", lambda: load_resolved(out))
         else:
             maps = stage("maps", lambda: resolve_maps(cfg, out, log=info))
@@ -108,7 +116,7 @@ def run(args: argparse.Namespace, registered: list[PolicySource] | None = None) 
         stage("stats", lambda: compute_stats(out, cfg))
         if not args.no_report:
             qmd = stage("report", lambda: write_qmd(out, cfg))
-            pdf = stage("render", lambda: render(qmd, log=info))
+            pdf = stage("render", lambda: render(qmd, args.pdf_dir / f"{out.resolve().name}.pdf", log=info))
             info("report: %s", pdf)
     except (MapError, ReportError, FileNotFoundError, RuntimeError) as e:
         run_info["status"] = f"failed: {e}"

@@ -1,0 +1,36 @@
+{
+  "comment": "eval-maps test map 'turn_back': replanning: the forecasts of the departure day show no storm; the next one, out when the drone is half way, shows a front sweeping in from the east. Expected: departure 1: turn back, wait in harbour until the front has gone, go again; departure 2: the front comes too late, carry on; departure 3: no front, carry on.",
+  "name": "test map turn_back",
+  "base_xy_km": [
+    -57.5,
+    2.5
+  ],
+  "checkpoints": [
+    {
+      "x_km": 57.5,
+      "y_km": 2.5
+    }
+  ],
+  "checkpoint_pass_km": 1.0,
+  "step_hours": 3,
+  "window_days": 2,
+  "replan_hours": 9,
+  "n_headings": 8,
+  "samples_side": 3,
+  "delta": 0.05,
+  "synth_delta": 0.03,
+  "budget": "per_window",
+  "forecast": {
+    "kind": "archive",
+    "seed": 0,
+    "archive": "data/maps/eval/turn_back_forecasts.nc"
+  },
+  "coarsen": true,
+  "max_days": 3,
+  "test": [
+    "2025-06-01",
+    "2025-06-11"
+  ],
+  "start_every_h": 120,
+  "checkpoint_radius_km": 10.0
+}

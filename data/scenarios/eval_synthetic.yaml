@@ -29,6 +29,5 @@ metrics: [success_rate, loss_rate, time_to_goal, path_length, checkpoint_hits, f
 report:
   title: "Receding-horizon policy on the synthetic season"
   author: "formal-sailor"
-  notes_space: after_section
   worst_k: 3
   worst_by: checkpoint_hits

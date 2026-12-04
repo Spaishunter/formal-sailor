@@ -10,7 +10,7 @@ import hashlib
 import json
 import re
 from pathlib import Path
-from typing import Literal
+from typing import Any, Literal
 
 import numpy as np
 import yaml
@@ -108,11 +108,17 @@ class BaselineSpec(_Strict):
     policy: Path | None = None          # another policy folder
     controller: str | None = None       # a comparison controller of the evaluated policy's planner
     cached_results: Path | None = None  # rollouts/<name> of an earlier evaluation
+    # planner settings laid over each map's scenario (another configuration of a policy)
+    settings: dict[str, Any] | None = None
 
     @model_validator(mode="after")
     def _one(self) -> BaselineSpec:
         if (self.policy is None) == (self.controller is None):
             raise ValueError("give exactly one of 'policy' (a folder) or 'controller' (a name)")
+        if self.settings is not None and self.policy is None:
+            raise ValueError("'settings' configure a 'policy' baseline; a controller has none")
+        if self.settings is not None and not self.settings:
+            raise ValueError("leave 'settings' out instead of giving an empty mapping")
         if self.name == POLICY:
             raise ValueError(f"the name {POLICY!r} is reserved for the evaluated policy")
         if self.policy is not None and not self.policy.is_dir():
@@ -124,7 +130,6 @@ class ReportSpec(_Strict):
     title: str = "Policy evaluation"
     author: str = ""
     output: Literal["pdf"] = "pdf"
-    notes_space: Literal["after_section", "margin"] = "after_section"
     worst_k: int = Field(5, ge=0)
     worst_by: str = "checkpoint_hits"   # metric that ranks the worst episodes
 
@@ -141,6 +146,9 @@ class EvalConfig(_Strict):
     baselines: list[BaselineSpec] = []
     metrics: list[str] = Field(min_length=1)
     report: ReportSpec = ReportSpec()
+    #: give every seed its own synthetic forecast errors (forecast seed = episode seed),
+    #: so runs differ even where the weather is deterministic and nothing breaks
+    forecast_per_seed: bool = False
 
     @field_validator("metrics")
     @classmethod

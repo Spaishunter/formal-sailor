@@ -14,7 +14,7 @@ The `eval-policy` command: runs the stages in order and records the run.
 ## Public API
 
 ```
-eval-policy --policy <folder> --config <eval.yaml> [--out <dir>] [--skip-run] [--maps m1,m2] [--workers N] [--no-report]
+eval-policy --policy <folder> --config <eval.yaml> [--out <dir>] [--pdf-dir <dir>] [--skip-run] [--maps m1,m2] [--workers N] [--no-report]
 ```
 
 | Option | Meaning |
@@ -22,7 +22,8 @@ eval-policy --policy <folder> --config <eval.yaml> [--out <dir>] [--skip-run] [-
 | `--policy` | a `sailor-plan run` or `sailor-rhplan run` output folder (any folder a registered policy source recognises) |
 | `--config` | the evaluation config ([evaluation.config](evaluation.config.md)) |
 | `--out` | output folder, default `data/results/eval/<config file name>` |
-| `--skip-run` | reuse the saved rollouts; recompute metrics, statistics and the report |
+| `--pdf-dir` | folder of the PDF, default `doc/reports/policyreport`; the file is `<output folder name>.pdf` and is overwritten by the next run |
+| `--skip-run` | reuse the saved rollouts; recompute metrics, statistics and the report (with your edited `report/notes/*.qmd`); `run.json` keeps the commit and date of the rollouts and adds `report_date_utc` |
 | `--maps` | only these map ids of the config |
 | `--workers` | worker processes for the rollouts |
 | `--no-report` | stop after the statistics |

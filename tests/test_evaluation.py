@@ -24,6 +24,7 @@ from simulator.evaluation import cli
 from simulator.evaluation.config import ConfigError, load_config, parse_config
 from simulator.evaluation.maps import MapError, resolve_map, sha256_file
 from simulator.evaluation.metrics import REGISTRY, Episode, evaluate, metric
+from simulator.evaluation.reportlib import rank_marks
 from simulator.evaluation.stats import mean_ci, paired_test
 from simulator.utils.angles import bearing_deg
 
@@ -133,7 +134,6 @@ def _args(s, *extra):
 def test_config_loads_and_expands_seed_ranges(setup):
     cfg = load_config(setup.config)
     assert cfg.maps[0].seeds == [0, 1, 2, 3]
-    assert cfg.report.notes_space == "after_section"
     assert len(cfg.config_hash()) == 64 and cfg.config_hash() == load_config(setup.config).config_hash()
 
 
@@ -146,6 +146,7 @@ def test_config_loads_and_expands_seed_ranges(setup):
     (lambda c: c["maps"][0].update(starts=["yesterday"]), "not an ISO time"),
     (lambda c: c["maps"][0].update(colour="red"), "maps.0.colour"),
     (lambda c: c["baselines"].append({"name": "policy", "controller": "x"}), "reserved"),
+    (lambda c: c["baselines"][0].update(settings={"window_days": 2}), "configure a 'policy'"),
 ])
 def test_config_errors_name_the_field(setup, patch, where):
     c = json.loads(json.dumps(setup.cfg))
@@ -256,6 +257,119 @@ def test_pipeline_end_to_end(setup, workers):
         __import__("io").BytesIO(first)))
 
 
+def test_baselines_are_cached_across_evaluations(setup):
+    from simulator.evaluation.maps import resolve_maps
+    from simulator.evaluation.rollouts import run_rollouts
+    setup.cfg["maps"][0].update(starts=["2025-01-01T00:00"], seeds=[0, 1])
+    setup.config.write_text(yaml.safe_dump(setup.cfg))
+    cfg = load_config(setup.config)
+
+    def sail(name, cfg, policy=setup.policy, sources=SOURCES):
+        out = setup.tmp / name
+        return out, run_rollouts(cfg, policy, resolve_maps(cfg, out, log=lambda m: None), out,
+                                 log=lambda m: None, registered=sources)
+
+    _, n = sail("first", cfg)
+    assert (n["ran"], n["cached"]) == (4, 0)
+    out, n = sail("second", cfg)                              # another evaluation: only the policy sails
+    assert (n["ran"], n["cached"]) == (2, 2)
+    assert (out / "rollouts" / "wobbly" / "tiny" / "20250101T0000_s0.parquet").exists()
+    # one more seed: only the new baseline episode (and the policy) sail; a new name is no new baseline
+    more = parse_config(dict(setup.cfg, maps=[dict(setup.cfg["maps"][0], seeds=[0, 1, 3])],
+                             baselines=[{"name": "renamed", "controller": "wobbly"}]))
+    out, n = sail("third", more)
+    assert (n["ran"], n["cached"]) == (4, 2)
+    rows = [json.loads(x) for x in (out / "rollouts/renamed/tiny/episodes.jsonl").read_text().splitlines()]
+    assert [r["seed"] for r in rows] == [0, 1, 3] and {r["agent"] for r in rows} == {"renamed"}
+    assert all(r["k_final"] == r["n_checkpoints"] for r in rows if r["outcome"] == "success")
+    # another policy: shared only if the source says its controllers depend on the scenario alone
+    other = setup.tmp / "other"
+    shutil.copytree(setup.policy, other)
+    (other / "summary.json").write_text(json.dumps({"scenario": json.loads(
+        (setup.policy / "straight.json").read_text()), "note": "another policy"}))
+    assert sail("fourth", cfg, other)[1]["cached"] == 0
+
+    class Shared(StraightSource):
+        comparisons_scenario_only = True
+    assert sail("fifth", cfg, setup.policy, [Shared()])[1]["cached"] == 0      # a new key
+    assert sail("sixth", cfg, other, [Shared()])[1]["cached"] == 2
+
+
+def test_settings_configure_a_policy_baseline_on_the_map_scenario(setup):
+    from simulator.evaluation.maps import resolve_maps
+    from simulator.evaluation.rollouts import agents, run_rollouts, scenario_file
+
+    class Shared(StraightSource):
+        comparisons_scenario_only = True
+    setup.cfg["maps"][0].update(starts=["2025-01-01T00:00"], seeds=[0, 1],
+                                scenario=str(setup.policy / "straight.json"))
+    cfg = parse_config(setup.cfg)
+    ag = agents(parse_config(dict(setup.cfg, baselines=[
+        {"name": "other-config", "policy": str(setup.policy), "settings": {"crash_seed": 7}}])), setup.policy)
+    f = scenario_file(ag[1], cfg.maps[0], setup.tmp / "o")
+    sc = json.loads(f.read_text())
+    assert sc["crash_seed"] == 7 and sc["base_xy_km"] == [20.0, 20.0]       # the map's scenario, settings laid over
+    assert scenario_file(ag[0], cfg.maps[0], setup.tmp / "o") == (setup.policy / "straight.json").resolve()
+
+    def sail(name, c):
+        out = setup.tmp / name
+        return run_rollouts(c, setup.policy, resolve_maps(c, out, log=lambda m: None), out,
+                            log=lambda m: None, registered=[Shared()])
+    assert sail("first", cfg)["cached"] == 0
+    more = parse_config(dict(setup.cfg, baselines=setup.cfg["baselines"] + [
+        {"name": "other-config", "policy": str(setup.policy), "settings": {"crash_seed": 7}}]))
+    n = sail("second", more)                       # the controller comes from the cache, the new config sails
+    assert (n["ran"], n["cached"]) == (4, 2)
+
+
+def test_success_counts_the_last_checkpoint(setup):
+    assert cli.run(_args(setup), registered=SOURCES) == 0
+    eps = pl.read_parquet(setup.tmp / "out" / "metrics" / "episodes.parquet")
+    ok = eps.filter(pl.col("outcome") == "success")
+    assert ok.height and (ok["k_final"] == ok["n_checkpoints"]).all()
+
+
+def test_forecast_per_seed_reaches_the_policy_source(setup, monkeypatch):
+    seen = []
+    real = StraightSource.runner_factory
+
+    def spy(self, folder, env, opts, controller=None):
+        seen.append((opts.seed, opts.forecast_seed))
+        return real(self, folder, env, opts, controller)
+
+    monkeypatch.setattr(StraightSource, "runner_factory", spy)
+    assert cli.run(_args(setup), registered=SOURCES) == 0
+    assert seen and all(f is None for _, f in seen)                 # off by default
+    seen.clear()
+    setup.config.write_text(yaml.safe_dump(dict(setup.cfg, forecast_per_seed=True)))
+    assert cli.run(_args(setup, "--out", str(setup.tmp / "out2")), registered=SOURCES) == 0
+    assert seen and all(f == s for s, f in seen)                    # and the episodes sail again
+
+
+def test_route_plot_has_the_four_views(setup):
+    import matplotlib
+    matplotlib.use("Agg")
+    from simulator.evaluation.reportlib import Report
+    assert cli.run(_args(setup), registered=SOURCES) == 0
+    rep = Report(setup.tmp / "out")
+    m = setup.cfg["maps"][0]["id"]
+    start, seed = rep.reference_mission(m)
+    assert seed == 0
+    top = rep.top_episodes(m)
+    assert 0 < len(top) <= 5 and all(e["agent"] == "policy" for e in top)
+    assert [e["outcome"] == "success" for e in top] == sorted((e["outcome"] == "success" for e in top), reverse=True)
+    assert len(rep.exposure(m)) <= 10
+    fig = rep.route_plot(m)
+    titles = [ax.get_title(loc="left") for ax in fig.axes]
+    assert [t[:3] for t in titles if t[:1] == "("] == ["(a)", "(b)", "(c)", "(d)"]
+
+
+def test_table_marks_best_and_second():
+    assert rank_marks(["0.50", "0.90", "0.70", "–"], True) == ["", "best", "second", ""]
+    assert rank_marks(["2.0", "1.0", "1.0"], False) == ["", "best", "best"]
+    assert rank_marks(["1.0", "1.0"], True) == ["", ""] and rank_marks(["1.0", "2.0"], None) == ["", ""]
+
+
 def test_required_failures_exit_non_zero(setup):
     bad = dict(setup.cfg, maps=[dict(setup.cfg["maps"][0], sha256=SHA)])
     setup.config.write_text(yaml.safe_dump(bad))
@@ -266,9 +380,25 @@ def test_required_failures_exit_non_zero(setup):
 @pytest.mark.skipif(shutil.which("quarto") is None, reason="quarto not installed")
 def test_report_renders_to_pdf(setup):
     args = cli.parser().parse_args(["--policy", str(setup.policy), "--config", str(setup.config),
-                                    "--out", str(setup.tmp / "out")])
+                                    "--out", str(setup.tmp / "out"),
+                                    "--pdf-dir", str(setup.tmp / "pdfs")])
     assert cli.run(args, registered=SOURCES) == 0
-    pdf = setup.tmp / "out" / "report" / "report.pdf"
-    assert pdf.exists() and pdf.read_bytes()[:4] == b"%PDF"
-    qmd = (setup.tmp / "out" / "report" / "report.qmd").read_text()
-    assert qmd.count("#notes-block()") == 6
+    report = setup.tmp / "out" / "report"
+    pdf = setup.tmp / "pdfs" / "out.pdf"            # named after the output folder
+    assert pdf.read_bytes()[:4] == b"%PDF" and not (report / "report.pdf").exists()
+    qmd = (report / "report.qmd").read_text(encoding="utf-8")
+    heads = [line for line in qmd.splitlines() if line.startswith("# ")]
+    assert heads[:2] == ["# Overview", "# Maps"] and "paired" not in qmd.lower()
+    # notes sit inside the section they are about, not in one of their own
+    assert "# Notes" not in qmd
+    assert qmd.index("# Overview") < qmd.index("include notes/overview.qmd") < qmd.index("# Maps")
+    body = qmd[:qmd.index("\\appendix")]
+    ids = [m["id"] for m in setup.cfg["maps"]]
+    for i in ids:
+        assert f"include notes/map-{i}.qmd" in body.split(f"## {i}\n")[1].split("\n## ")[0]
+    # the notes are the user's: regenerating the report keeps them
+    notes = report / "notes" / f"map-{ids[0]}.qmd"
+    assert notes.exists()
+    notes.write_text("My finding.", encoding="utf-8")
+    args.skip_run = True
+    assert cli.run(args, registered=SOURCES) == 0 and notes.read_text(encoding="utf-8") == "My finding."

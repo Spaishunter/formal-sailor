@@ -230,7 +230,7 @@ def solve_lagrange(model: WindowModel, prog: Progress, mu: float, gamma: float =
                                   _gather(L, prog.kp), _gather(T_exp, prog.kp)]),
                        lost_row])
         
-        Q = np.asarray(model.T[t] @ U).reshape(A, D, C, 3, nk)
+        Q = np.asarray(model.T[t] @ U).reshape(A, D, C, 4, nk)
         Qj = g[t] * np.moveaxis(Q[:, :, :, 0, :m], -1, 1)         # [A, m, D, C]
 
         Qm = np.moveaxis(Q[:, :, :, 1, :m], -1, 1)

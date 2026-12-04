@@ -94,10 +94,11 @@ Each module of `src/simulator/mapbuilder/` has a note named after its import pat
 - [evaluation.rollouts](evaluation/evaluation.rollouts.md): policy and baselines on every (map, start, seed), trajectories as parquet, baseline cache
 - [evaluation.metrics](evaluation/evaluation.metrics.md): the metric registry (`@metric`)
 - [evaluation.stats](evaluation/evaluation.stats.md): metrics, 95 % intervals, paired tests
-- [evaluation.report](evaluation/evaluation.report.md): the generated Quarto document, rendered with Typst
+- [evaluation.report](evaluation/evaluation.report.md): the generated Quarto document, rendered with LaTeX
 - [evaluation.reportlib](evaluation/evaluation.reportlib.md): tables and figures of the report
 - [evaluation.cli](evaluation/evaluation.cli.md): the `eval-policy` command
-- [evaluation.testmaps](evaluation/evaluation.testmaps.md): five synthetic maps that each test one sailing behaviour, `eval-maps`
+- [evaluation.playback](evaluation/evaluation.playback.md): the expected best path on the test maps and its animation, `eval-maps --play`
+- [evaluation.testmaps](evaluation/evaluation.testmaps.md): eight synthetic maps that each test one sailing behaviour, `eval-maps`
 
 ## Planner modules
 

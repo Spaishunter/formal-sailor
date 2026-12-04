@@ -16,8 +16,8 @@ Lets `sailor-sim view --policy FOLDER` sail a planner's policy without the viewe
 | Name | Meaning |
 |---|---|
 | `GROUP = "sailor_sim.policies"` | the entry-point group planners register under |
-| `RunOptions(scenario, start, seed)` | what the command line says about the mission: scenario JSON override, departure time (ISO, UTC), seed |
-| `PolicySource` (protocol) | `name`; `comparisons` (controllers `--baselines` sails beside the policy); `matches(folder) -> bool`; `runner_factory(folder, env, opts, controller=None) -> (new_runner, state_names)` |
+| `RunOptions(scenario, start, seed, forecast_seed=None)` | what the command line says about the mission: scenario JSON override, departure time (ISO, UTC), seed; `forecast_seed` (set by `eval-policy` with `forecast_per_seed`) replaces the seed of the planner's synthetic forecast errors |
+| `PolicySource` (protocol) | `name`; `comparisons` (controllers `--baselines` sails beside the policy); optional `comparisons_scenario_only` (True = these controllers depend on the scenario only, so `eval-policy` shares their cached episodes between policies, [evaluation.rollouts](../evaluation/evaluation.rollouts.md)); `matches(folder) -> bool`; `runner_factory(folder, env, opts, controller=None) -> (new_runner, state_names)` |
 | `sources()` | the installed sources, in entry-point order |
 | `find_source(folder, registered=None)` | the one source that recognises the folder; `ValueError` if none or several do |
 
