@@ -12,7 +12,7 @@
     }
   ],
   "checkpoint_pass_km": 1.0,
-  "step_hours": 3,
+  "step_hours": 1,
   "window_days": 2,
   "replan_hours": 24,
   "n_headings": 8,

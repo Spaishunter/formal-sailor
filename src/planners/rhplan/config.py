@@ -58,7 +58,8 @@ class RHScenario:
     checkpoint_pass_km: float = 1.0
     checkpoint_radius_km: float = 0.0
     # --- abstraction -----------------------------------------------------------
-    step_hours: int = 3                 # Delta
+    step_hours: int = 1                 # Delta: a heading is held this long; at ~2 m/s 3 h
+                                        # (~20 km) overran 15-20 km passages and grounded
     window_days: float = 3.0            # forecast window x
     replan_hours: int = 24              # execute this long, then replan
     max_days: float = 14.0              # mission time limit

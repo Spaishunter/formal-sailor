@@ -609,7 +609,8 @@ def _stay(m, T) -> float:
 
 
 def test_late_steps_keep_the_executed_part_and_cover_the_window(small, season):
-    env, rs, sc = small["env"], small["rs"], small["sc"]          # 1 day, replan after 12 h
+    env, rs = small["env"], small["rs"]                           # 1 day, replan after 12 h
+    sc = small["sc"].replace(step_hours=3)                        # 3 h steps, late steps 3 or 6 h
     fc = make_forecaster(season, sc.forecast).issue(env.times[48], sc.window_hours + sc.step_hours)
     base = build_window(fc, rs, sc, with_zero=True)
     same = build_window(fc, rs, sc.replace(late_step_hours=(3,)), with_zero=True)
@@ -732,7 +733,7 @@ def test_coarse_window_shares_rows_after_the_switch_and_is_fine_before(wide):
 
 def test_coarse_settings_are_checked_and_key_the_store(wide, season):
     with pytest.raises(ValueError, match="coarse_after_hours"):
-        wide["sc"].replace(coarsen=True, coarse_after_hours=4).check()
+        wide["sc"].replace(step_hours=3, coarsen=True, coarse_after_hours=4).check()   # not a multiple of Δ
     with pytest.raises(ValueError, match="coarse_growth"):
         wide["sc"].replace(coarsen=True, coarse_growth=0.0).check()
     env = Environment(season)
