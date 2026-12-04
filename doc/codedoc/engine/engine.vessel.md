@@ -73,7 +73,7 @@ Abstract base. `Vessel(heading_deg=0.0)` starts at speed 0 and damage 0.
 
 ## Tests
 
-`tests/test_engine.py`: no-go zero, symmetry and cap of the polar; head seas slower than following seas; damage probability grows with gusts; heading control turn rate and shortest way across north; wrap/clip/reset of controls; default buttons follow the control specs and `press` runs them; rudder turns; the base class can't be instantiated; a custom vessel with a different pointing angle swaps in. See [testing](../reference/testing.md).
+`tests/test_engine.py`: no-go zero, symmetry and cap of the polar; head seas slower than following seas; damage probability grows with gusts; heading control turn rate and shortest way across north; wrap/clip/reset of controls; default buttons follow the control specs and `press` runs them; rudder turns; the base class can't be instantiated; a custom vessel with a different pointing angle swaps in. `tests/test_rhplan.py::test_vessel_class_overrides_only_damage_parameters` covers `vessel_class`. See [testing](../reference/testing.md).
 
 ## Related
 

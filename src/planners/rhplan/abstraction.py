@@ -44,7 +44,6 @@ import xarray as xr
 from scipy import ndimage
 from scipy.ndimage import distance_transform_edt
 
-from simulator.engine import VESSELS
 from simulator.engine.environment import Environment
 from simulator.engine.vessel import Vessel
 from simulator.engine.batch import ALIVE, BatchSim
@@ -276,7 +275,7 @@ def build_window(forecast: xr.Dataset, rs: ResolvedScenario, sc: RHScenario,
     ``meta["step_hours_list"]`` records the step lengths (the solver scales
     the time discount with them)."""
     t_start = time.time()
-    vessel = vessel or VESSELS[sc.vessel]
+    vessel = vessel or sc.model_vessel()
     env = Environment(forecast)
     H = horizon or sc.window_steps
     C, K = rs.n_cells, sc.n_headings

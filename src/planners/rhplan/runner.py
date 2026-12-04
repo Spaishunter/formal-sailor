@@ -29,7 +29,6 @@ from pathlib import Path
 
 import numpy as np
 
-from simulator.engine import VESSELS
 from simulator.engine.environment import Environment
 from simulator.engine.simulation import Simulation, Status
 from simulator.utils.angles import angle_diff, bearing_deg, to_components
@@ -90,6 +89,8 @@ class ModelStore:
                        if sc.coarsen else {}),
                     **(dict(late=[list(sc.late_step_hours), sc.late_est_dt_s])
                        if sc.late_step_hours else {}),
+                    # damage overrides change the model (true_damage does not: simulator only)
+                    **({"damage": dict(sorted(sc.damage.items()))} if sc.damage else {}),
                     # synthetic draws (also the archive's waves and currents): models
                     # built from older draws are not reused
                     **({"draws": SYNTHETIC_DRAWS} if self.fc.kind in ("synthetic", "archive") else {}))
@@ -456,7 +457,7 @@ class RHMissionRunner:
                  controller: Controller, store: ModelStore, planner: RHPlanner | None,
                  start_time, seed: int = 0, decision_s: float = 600.0, keep_track: bool = False):
         self.env, self.rs, self.sc, self.controller = env, rs, sc, controller
-        vessel = VESSELS[sc.vessel](heading_deg=0.0)
+        vessel = sc.true_vessel()(heading_deg=0.0)
         iy, ix = rs.base_cell
         self.sim = sim = Simulation(env, vessel, start_xy=(float(env.x_km[ix]), float(env.y_km[iy])),
                                     start_time=start_time, dt_s=sc.dt_s, seed=seed,

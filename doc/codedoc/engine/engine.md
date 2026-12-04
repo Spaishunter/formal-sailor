@@ -12,7 +12,7 @@ Back to [index](../README.md) · see also [architecture](../guides/architecture.
 Moves one vessel through a map dataset ([dataset-format](../reference/dataset-format.md)) in fixed time steps. The vessel decides how it reacts to wind, waves and damage, and the engine adds the current and checks for land, map edges and the end of the data. The viewer (`simulator.viewer`) shows the simulation live and lets you steer the vessel with the keyboard.
 
 Entry points:
-- Python: `Environment`, `Simulation`, `VESSELS` in `simulator.engine` ([engine.environment](engine.environment.md), [engine.simulation](engine.simulation.md), [engine.vessel](engine.vessel.md))
+- Python: `Environment`, `Simulation`, `VESSELS`, `vessel_class`, `DAMAGE_PARAMS` in `simulator.engine` ([engine.environment](engine.environment.md), [engine.simulation](engine.simulation.md), [engine.vessel](engine.vessel.md))
 - CLI: `sailor-sim view | run` ([viewer.cli](../viewer/viewer.cli.md))
 
 ```python
@@ -47,7 +47,7 @@ The vessel's **only output** is `VesselOutput(heading_deg, speed_mps)`: where it
 | control mixin | [engine.vessel › Control schemes](engine.vessel.md#control-schemes) | what the user or a policy sets (`ControlSpec`) and how the heading changes: `HeadingControl` (autopilot) or `RudderControl` (rudder angle) |
 | concrete vessel | [engine.saildrone](engine.saildrone.md) | the numbers: `Saildrone = HeadingControl + SaildroneHull`, `SaildroneRudder = RudderControl + SaildroneHull`; extra buttons for the viewer's control area (`tack`, compass presets, hard over) |
 
-A new vessel is a subclass that picks a control mixin and overrides class attributes (or `polar_speed`, `wave_factor`, `damage_probability`). Register it in `VESSELS` (`engine/__init__.py`) to make it selectable with `sailor-sim --vessel`. The viewer needs no change: it builds its manual control area (buttons, key bindings, sliders) from the vessel's `buttons` and `controls` ([engine.vessel › ControlButton](engine.vessel.md#controlbutton), [viewer.app › Layout](../viewer/viewer.app.md#layout)).
+A new vessel is a subclass that picks a control mixin and overrides class attributes (or `polar_speed`, `wave_factor`, `damage_probability`). Register it in `VESSELS` (`engine/__init__.py`) to make it selectable with `sailor-sim --vessel`. `vessel_class(name, damage)` returns `VESSELS[name]`, or with `damage` (a dict of names from `DAMAGE_PARAMS`: `damage_base_per_h`, `damage_gust_limit_mps`, `damage_gust_coeff`, `damage_wave_limit_m`, `damage_wave_coeff`, `damage_beam_coeff`) a subclass with those hazard-rate attributes replaced ([engine.vessel › Vessel](engine.vessel.md#vessel), `hazard_rate`); unknown names and negative or infinite values raise `ValueError`. The same overrides give the same class (cached), and its `name` lists them. The subclass is made at run time and cannot be pickled: build it in the process that uses it. The damage sensitivity study and the misspecified-damage runs use it through [rhplan.config](../rhplan/rhplan.config.md) (`damage`, `true_damage`). The viewer needs no change: it builds its manual control area (buttons, key bindings, sliders) from the vessel's `buttons` and `controls` ([engine.vessel › ControlButton](engine.vessel.md#controlbutton), [viewer.app › Layout](../viewer/viewer.app.md#layout)).
 
 ## Module dependency graph
 

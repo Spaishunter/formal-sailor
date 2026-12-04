@@ -1102,3 +1102,60 @@ def test_runner_uses_numpy_in_worker_processes(monkeypatch):
     assert view.runner_device() == "auto"
     monkeypatch.setattr(view.multiprocessing, "parent_process", lambda: object())
     assert view.runner_device() == "numpy"
+
+
+def test_vessel_class_overrides_only_damage_parameters():
+    from simulator.engine import DAMAGE_PARAMS, Saildrone, vessel_class
+    assert vessel_class("saildrone") is Saildrone and vessel_class("saildrone", {}) is Saildrone
+    V = vessel_class("saildrone", {"damage_gust_coeff": 0.04, "damage_base_per_h": 0})
+    assert issubclass(V, Saildrone) and V is not Saildrone
+    assert V.damage_gust_coeff == 0.04 and V.damage_base_per_h == 0.0
+    assert V.damage_wave_coeff == Saildrone.damage_wave_coeff          # the rest is inherited
+    assert vessel_class("saildrone", {"damage_base_per_h": 0.0, "damage_gust_coeff": 0.04}) is V
+    assert Saildrone.damage_gust_coeff == 0.01                          # the base class is untouched
+    assert "damage_per_event" not in DAMAGE_PARAMS                      # damage levels stay fixed
+    with pytest.raises(ValueError, match="unknown damage"):
+        vessel_class("saildrone", {"max_speed_mps": 9.0})
+    with pytest.raises(ValueError, match=">= 0"):
+        vessel_class("saildrone", {"damage_gust_coeff": -1.0})
+
+
+def test_scenario_damage_overrides_round_trip_and_split_model_from_truth(tmp_path):
+    import json
+    sc = RHScenario(base_xy_km=(1.0, 2.0), checkpoints=((3.0, 4.0),),
+                    damage={"damage_gust_coeff": 0.02},
+                    true_damage={"damage_gust_coeff": 0.08, "damage_wave_limit_m": 4.0})
+    p = tmp_path / "s.json"
+    p.write_text(json.dumps(sc.to_dict()))
+    assert RHScenario.load(p) == sc
+    assert sc.model_vessel().damage_gust_coeff == 0.02
+    assert sc.true_vessel().damage_gust_coeff == 0.08 and sc.true_vessel().damage_wave_limit_m == 4.0
+    assert sc.replace(true_damage={}).true_vessel() is sc.model_vessel()
+    with pytest.raises(ValueError, match="unknown damage"):
+        RHScenario.from_dict(dict(sc.to_dict(), damage={"gust": 1.0}))
+
+
+def test_damage_overrides_change_the_model_and_its_cache_key(small, season):
+    env, rs, sc = small["env"], small["rs"], small["sc"]
+    harsh = sc.replace(damage={"damage_gust_coeff": 1.0, "damage_gust_limit_mps": 5.0,
+                               "damage_base_per_h": 1e-3})
+    fc = make_forecaster(season, sc.forecast).issue(env.times[48], sc.window_hours + sc.step_hours)
+    m0 = build_window(fc, rs, sc, with_zero=False, horizon=4)
+    m1 = build_window(fc, rs, harsh, with_zero=False, horizon=4)
+    assert m1.meta["lambda0"] == 1e-3
+    assert sum(m1.meta["mean_events"]) > 10 * sum(m0.meta["mean_events"])
+    lost = lambda m: float(np.mean([m.T[t][:, m.lost_col].sum() for t in range(m.horizon)]))
+    assert lost(m1) > lost(m0)
+    key = lambda s: ModelStore(make_forecaster(season, s.forecast), rs, s).settings()
+    assert "damage" not in key(sc) and key(harsh)["damage"] == harsh.damage
+    assert key(sc.replace(true_damage={"damage_gust_coeff": 1.0})) == key(sc)   # simulator only
+
+
+def test_mission_runner_sails_the_true_damage_model(small):
+    from planners.rhplan.runner import RHMissionRunner
+    env, rs, sc = small["env"], small["rs"], small["sc"]
+    wrong = sc.replace(true_damage={"damage_gust_coeff": 0.5})
+    r = RHMissionRunner(env, rs, wrong, WaypointController(), small["store"], small["planner"],
+                        env.times[48], seed=0)
+    assert type(r.sim.vessel).damage_gust_coeff == 0.5
+    assert wrong.model_vessel().damage_gust_coeff == 0.01

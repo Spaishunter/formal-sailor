@@ -22,7 +22,7 @@ src/planners/           the planners (import name `planners`), built on the simu
 tests/                  pytest suite, network mocked
 doc/codedoc/            these notes (plain Markdown, one sub folder per package)
 doc/reports/            course reports
-scripts/                run_demo.sh (synthetic demo), build_florida_2025.sh (real map, monthly)
+scripts/                run_demo.sh (synthetic demo), build_florida_2025.sh (real map, monthly), damage_sweep.py (damage-model sensitivity on the test maps)
 data/                   gitignored except scenarios/
   scenarios/            mission scenarios for the planners (JSON) and evaluation configs (YAML), tracked
   maps/                 built maps
