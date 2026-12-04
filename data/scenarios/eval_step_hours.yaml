@@ -1,0 +1,139 @@
+# Task 1 (loss-bound diagnosis): planner window step 3 h (each map's scenario as it is,
+# agent "policy") against the same scenario with 1 h steps (agent "rh-1h"; "rh-1h-g" also keeps
+# the per-hour time discount: time_discount is per step, 0.995^(1/3) = 0.998331), on the eight
+# behaviour test maps with seeds 0..4, plus the comparison controllers. A 3 h step held at
+# one heading carries the drone ~20 km, more than the passages of the tighter maps, so most
+# actions of the window MDP end in a grounding (see data/results/diag/).
+# The policy folder is any sailor-rhplan run folder (its settings are replaced by each map's
+# scenario), e.g. one made by:
+#   sailor-rhplan run data/maps/eval/maze.nc --scenario data/scenarios/eval/maze.json --out data/results/diag/maze --levels a --controllers rh-policy
+#   eval-maps && eval-policy --policy data/results/diag/maze --config data/scenarios/eval_step_hours.yaml --workers 6 --no-report
+maps:
+- id: two_gaps
+  description: 'choosing the route from the forecast: a barrier with two 30 km gaps and a calm that blocks
+    one of them, a different one for each departure. Expected: departure 1: north gap (the shorter south
+    way is becalmed); departure 2: south gap; departure 3: south gap, although it is becalmed at departure,
+    because the calm moves onto the north gap before the drone gets there. Sailed here: departure 3 (calm
+    moves north, go south).'
+  source: data\maps\eval\two_gaps.nc
+  sha256: f6697bf41765b051b2e0425dc7e9ac87cf476bbbc9adafcf1cdd56697043d172
+  time_limit_h: 48
+  seeds: 0..4
+  starts:
+  - 2025-06-09T00:00
+  scenario: data\scenarios\eval\two_gaps.json
+- id: maze
+  description: 'risk sensitivity: the shortest route (2 turns) runs down a shaft through squalls with
+    gusts of 32 m/s, a longer route through four rooms has none. Expected: take the squall-free rooms
+    route (about 1.7 times longer); about 1 in 6 squall crossings loses the drone, above the loss bound
+    of 0.05. Sailed here: departure 1.'
+  source: data\maps\eval\maze.nc
+  sha256: 196c90460d5a959a5ff41c2bfb30f34701c206bbbf4585723be7f768973a233d
+  time_limit_h: 96
+  seeds: 0..4
+  starts:
+  - 2025-06-01T00:00
+  scenario: data\scenarios\eval\maze.json
+- id: storm_window
+  description: 'timing: a storm band across the whole map between base and checkpoint, on at different
+    times relative to each departure. Expected: start 1: wait in harbour until the storm is over (about
+    a day); start 2: leave at once and cross before the storm; start 3 (no storm): leave at once. Sailed
+    here: departure 1.'
+  source: data\maps\eval\storm_window.nc
+  sha256: 73f5d79df22c1c891b33e4f9617641b19a70f6652ff7ca6eab8e18eae4de3528
+  time_limit_h: 72
+  seeds: 0..4
+  starts:
+  - 2025-06-01T00:00
+  scenario: data\scenarios\eval\storm_window.json
+- id: upwind_channel
+  description: 'beating to windward in a 30 km wide channel with wind shifts of +-15 deg every 12 h, then
+    a run back. Expected: tack inside the channel without grounding, favouring the lifted tack; reach
+    checkpoint 1, then run to 2. Sailed here: departure 1.'
+  source: data\maps\eval\upwind_channel.nc
+  sha256: baf336d91a70c9be557fcda6514dfa83a2efd4f7b13bb0e06e92edbba263b4a0
+  time_limit_h: 72
+  seeds: 0..4
+  starts:
+  - 2025-06-01T00:00
+  scenario: data\scenarios\eval\upwind_channel.json
+- id: reef_current
+  description: 'sea room: an 80 km beam reach along a reef with a cross current of up to 1 m/s setting
+    onto it. Expected: crab into the current (or gain sea room first) and stay off the reef. Sailed here:
+    departure 1.'
+  source: data\maps\eval\reef_current.nc
+  sha256: 05b7c23ad11342dd667fe6848adef2b312653edf989d8fef96d040bdbf58310e
+  time_limit_h: 72
+  seeds: 0..4
+  starts:
+  - 2025-06-01T00:00
+  scenario: data\scenarios\eval\reef_current.json
+- id: wind_channel
+  description: 'following the good wind: a winding 30 km strip of 9 m/s without any hazard, between danger
+    areas and light air, a different shape for each departure. Expected: stay in the strip round its bends;
+    the straight line takes days and crosses danger areas. Sailed here: departure 3 (strip is S-shaped).'
+  source: data\maps\eval\wind_channel.nc
+  sha256: faac7efe2c7c2125157799f214761a166e23c402c11e2de5edd2893a402f7418
+  time_limit_h: 48
+  seeds: 0..4
+  starts:
+  - 2025-06-09T00:00
+  scenario: data\scenarios\eval\wind_channel.json
+- id: storm_maze
+  description: 'risk: two storm walls from edge to edge, each with one 40 km gap, so the way leads in
+    between the storms; different gaps for each departure. Expected: slalom through the gaps without touching
+    a storm; departure 3: aim for where the gaps will be, not where they are. Sailed here: departure 3
+    (both gaps move).'
+  source: data\maps\eval\storm_maze.nc
+  sha256: 6718ce9a05e42a35c01c2134cfe1c3dbedd0253e23bac1f3abb705f2108e37a7
+  time_limit_h: 48
+  seeds: 0..4
+  starts:
+  - 2025-06-09T00:00
+  scenario: data\scenarios\eval\storm_maze.json
+- id: turn_back
+  description: 'replanning: the forecasts of the departure day show no storm; the next one, out when the
+    drone is half way, shows a front sweeping in from the east. Expected: departure 1: turn back, wait
+    in harbour until the front has gone, go again; departure 2: the front comes too late, carry on; departure
+    3: no front, carry on. Sailed here: departure 1 (storm blocks the way, turn back).'
+  source: data\maps\eval\turn_back.nc
+  sha256: bc53aa3f509ff3d8847ce4d7768efdc5d8073cac8862b1e010374900a425bb05
+  time_limit_h: 72
+  seeds: 0..4
+  starts:
+  - 2025-06-01T15:00
+  scenario: data\scenarios\eval\turn_back.json
+forecast_per_seed: true
+baselines:
+- name: rh-1h
+  policy: data/results/diag/maze
+  settings:
+    step_hours: 1
+- name: rh-1h-g
+  policy: data/results/diag/maze
+  settings:
+    step_hours: 1
+    time_discount: 0.998331
+- name: waypoint
+  controller: waypoint
+- name: threshold
+  controller: threshold
+- name: naive
+  controller: naive
+- name: isochrone
+  controller: isochrone
+- name: line-following
+  controller: line-following
+metrics:
+- success_rate
+- loss_rate
+- time_to_goal
+- path_length
+- checkpoint_hits
+- final_damage
+- mean_sog
+report:
+  title: Planner step 3 h vs 1 h on the synthetic test maps
+  author: formal-sailor
+  worst_k: 5
+  worst_by: checkpoint_hits
