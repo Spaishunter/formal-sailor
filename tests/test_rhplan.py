@@ -1090,3 +1090,14 @@ def test_opencpn_controller_sails_the_plugin_route(monkeypatch, tmp_path):
     assert r.result.outcome == "success", (r.result.lost_reason, r.hours)
     assert fake.calls and opencpn.read_grib1(fake.calls[0][1])       # the forecast went in as GRIB
     assert Path(fake.calls[0][0]["route"]["boatFile"]).is_file()
+
+
+def test_runner_uses_numpy_in_worker_processes(monkeypatch):
+    """eval-policy --workers N builds one runner per worker process; on a GPU they
+    would all allocate on the same device, so workers build with numpy."""
+    from planners.rhplan import view
+    monkeypatch.setattr(view, "default_device", lambda: "auto")
+    monkeypatch.setattr(view.multiprocessing, "parent_process", lambda: None)
+    assert view.runner_device() == "auto"
+    monkeypatch.setattr(view.multiprocessing, "parent_process", lambda: object())
+    assert view.runner_device() == "numpy"
