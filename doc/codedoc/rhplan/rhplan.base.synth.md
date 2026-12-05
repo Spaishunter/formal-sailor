@@ -17,7 +17,13 @@ Synthesis within one window (proposal, "Synthesis within one window"): safety va
 
 `Progress.build(rs, sc, cell_km, start_cell=None)`: `kp` (int [m + 1, 2^m]: automaton state after passing the checkpoints of a mask, in order), `terminal` (float [m + 1, C]), `start_k` (the start cell may already be checkpoint 1), `n_k = m + 1`. k = m is *done*: absorbing, value 1, no further risk.
 
-The terminal value scores where a window ends, so the planner does not trade away progress beyond its forecast: θ · (k + frac_k(c)) / m, with dist_k the distance **over water** (8-neighbour Dijkstra, `water_distances` of [planners.utils.geometry](../planners-utils/planners.utils.geometry.md)) to checkpoint k + 1 and leg_k the length of that leg. `sc.progress_mode` selects `frac_k(c)`: `clip` (`clip(1 − dist_k / leg_k, 0, 1)`), `potential` (`1 / (1 + dist_k / leg_k)`, non-zero even past `leg_k`), `milestones` (`potential` quantized into 4 intermediate bands), or `none` (0 for all k < m). θ = `terminal_weight` < 1, so finishing always beats being close.
+The terminal value scores where a window ends, so the planner does not trade away progress beyond its forecast: θ · (k + frac_k(c)) / m, with dist_k the distance **over water** (8-neighbour Dijkstra, `water_distances` of [planners.utils.geometry](../planners-utils/planners.utils.geometry.md)) to checkpoint k + 1 and leg_k the length of that leg. `sc.progress_mode` selects `frac_k(c)`: `clip` (`clip(1 − dist_k / leg_k, 0, 1)`), `potential` (`1 / (1 + dist_k / leg_k)`, non-zero even past `leg_k`), `milestones` (`potential` quantized into 4 intermediate bands), or `none` (0 for all k < m). θ = `terminal_weight` < 1, so finishing always beats being close. `Progress` keeps `dist` (float [m, C]), `leg` (float [m]) and `theta` for the progress states.
+
+### Progress states
+
+The professor's suggestion for long missions: give every window an intermediate goal it can reach, instead of only a nudge towards a checkpoint it cannot see. The **progress state** of a window that starts in (k, c) is `subgoal(k, c, leg_km)`: the water cells at least `leg_km` (`sc.subgoal_leg_km`) closer over water to checkpoint k than c, and at least the checkpoint itself (empty when k = m). With `progress_mode = "subgoal"`, `for_window(k, c, leg_km)` replaces row k of `terminal`: ending the window in the progress state is worth θ · (k + `SUBGOAL_VALUE`) / m (half a leg), elsewhere θ · (k + `SUBGOAL_SHAPING` · clip frac) / m (at most a tenth of a leg), and rows > k (checkpoint k passed) keep their "clip" values, which are higher. So within the loss bound the plan maximises Pr(reaching the progress state by the window's end), and only then the distance to go. A window is one leg of the mission: the whole mission is a chain of such legs, each with its own probability.
+
+`pr_progress(model, prog, plan, goal) -> float`: Pr(the drone is alive at the window's end and in `goal` or past checkpoint k0), by `forward_eval` (an aborted plan: π_safe). `RHPlanner` stores it as `WindowPlan.pr_progress` for every progress mode, so the modes can be compared on the same events.
 
 ### Values and policy
 
@@ -54,7 +60,7 @@ With λ0 = 0 a damage event is possible only where the weather hazard is positiv
 
 ## Tests
 
-`test_lagrange_matches_dense_reference` (an independent recursion over explicit states, μ ∈ {0, 0.5, 5, ∞}), `test_safety_values_on_the_line`, `test_synthesis_meets_the_bound_and_lp_is_exact`, `test_abort_when_the_bound_cannot_be_met`, `test_shield_follows_the_safest_policy_outside_r_delta`, `test_almost_sure_region_on_the_line`, `test_progress_counter_and_terminal_value`, `test_step_discounts_scale_with_the_step_length`. See [testing](../reference/testing.md).
+`test_lagrange_matches_dense_reference` (an independent recursion over explicit states, μ ∈ {0, 0.5, 5, ∞}), `test_safety_values_on_the_line`, `test_synthesis_meets_the_bound_and_lp_is_exact`, `test_abort_when_the_bound_cannot_be_met`, `test_shield_follows_the_safest_policy_outside_r_delta`, `test_almost_sure_region_on_the_line`, `test_progress_counter_and_terminal_value`, `test_step_discounts_scale_with_the_step_length`, `test_progress_state_is_a_water_distance_level_set`, `test_subgoal_value_ranks_checkpoint_over_progress_state_over_the_rest`, `test_pr_progress_is_exact_on_the_line` (two of three moves at p = 0.8). See [testing](../reference/testing.md).
 
 ## Related
 

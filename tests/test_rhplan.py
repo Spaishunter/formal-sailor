@@ -3,6 +3,7 @@ are synthetic, models hand-built or estimated on ~8 x 8 cells."""
 
 from __future__ import annotations
 
+from dataclasses import replace
 from pathlib import Path
 
 import numpy as np
@@ -21,8 +22,8 @@ from planners.rhplan.base.config import RHScenario
 from planners.rhplan.base.planner import ModelStore, RHPlanner
 from planners.rhplan.base.policy import RHPolicy
 from planners.rhplan.base.runner import run_mission, run_mission_mdp
-from planners.rhplan.base.synth import (INF, Progress, almost_sure_safe, forward_eval, solve_lagrange,
-                                        solve_safety, synthesize)
+from planners.rhplan.base.synth import (INF, SUBGOAL_SHAPING, SUBGOAL_VALUE, Progress, almost_sure_safe,
+                                        forward_eval, pr_progress, solve_lagrange, solve_safety, synthesize)
 from planners.rhplan.extensions.lp import solve_lp
 
 
@@ -1207,3 +1208,65 @@ def test_mission_runner_sails_the_true_damage_model(small):
                         env.times[48], seed=0)
     assert type(r.sim.vessel).damage_gust_coeff == 0.5
     assert wrong.model_vessel().damage_gust_coeff == 0.01
+
+
+# --- progress states (per-window sub-goals) ------------------------------------------------------
+def _line_progress(C: int = 5, theta: float = 0.5) -> Progress:
+    """``line_window``'s progress with the distances a sub-goal needs (1 km cells)."""
+    _, prog = line_window(C=C)
+    dist = (C - 1 - np.arange(C, dtype=float))[None]
+    return replace(prog, dist=dist, leg=np.array([float(C - 1)]), theta=theta)
+
+
+def test_progress_state_is_a_water_distance_level_set(small):
+    rs, prog = small["rs"], small["planner"].prog
+    c0 = rs.base
+    goal = prog.subgoal(0, c0, 10.0)
+    d = prog.dist[0]
+    assert goal[rs.checkpoint_cells[0]].all() and not goal[c0]
+    assert np.all(d[goal] <= d[c0] - 10.0) and np.all(d[~goal & np.isfinite(d)] > d[c0] - 10.0)
+    assert prog.subgoal(0, c0, 1e6).sum() == rs.checkpoint_cells[0].sum()   # at least the checkpoint
+    assert not prog.subgoal(prog.n_cp, c0, 10.0).any()
+
+
+def test_subgoal_value_ranks_checkpoint_over_progress_state_over_the_rest(small):
+    rs, prog = small["rs"], small["planner"].prog
+    c0, m = rs.base, small["planner"].prog.n_cp
+    w = prog.for_window(0, c0, 10.0)
+    goal = prog.subgoal(0, c0, 10.0)
+    inside, outside = w.terminal[0][goal], w.terminal[0][~goal]
+    assert np.allclose(inside, prog.theta * SUBGOAL_VALUE / m)
+    assert outside.max() <= prog.theta * SUBGOAL_SHAPING / m < inside.min()
+    assert w.terminal[1].min() > inside.max()                      # passing checkpoint 0 beats it
+    np.testing.assert_array_equal(w.terminal[1:], prog.terminal[1:])
+    assert prog.for_window(m, c0, 10.0) is prog
+
+
+def test_pr_progress_is_exact_on_the_line():
+    model, _ = line_window(H=3, p_slip=0.2, danger=())
+    prog = _line_progress()
+    goal = prog.subgoal(0, 0, 2.0)                                   # cells 2..4
+    assert list(np.flatnonzero(goal)) == [2, 3, 4]
+    for p in (prog, prog.for_window(0, 0, 2.0)):
+        plan = synthesize(model, p, (0, 0, 0), delta=0.05)
+        assert (plan.policy[:, 0, 0, :2] == 0).all()                 # east until in the progress state
+        # at least two of three moves succeed (p = 0.8); the checkpoint (cell 4) is 4 moves away
+        assert pr_progress(model, p, plan, goal) == pytest.approx(3 * 0.8 ** 2 * 0.2 + 0.8 ** 3, abs=1e-12)
+
+
+def test_subgoal_mode_plans_and_reports_progress(small):
+    env, rs, sc = small["env"], small["rs"], small["sc"]
+    assert sc.subgoal_leg_km == pytest.approx(1.0 * 3.6 * sc.replan_hours)
+    sub = sc.replace(progress_mode="subgoal", subgoal_km=10.0)
+    planner = RHPlanner(small["store"], rs, sub, env.cell_km)
+    s0 = (planner.prog.start_k, 0, rs.base)
+    plan = planner.plan(env.times[48], s0, sub.plan_delta)
+    assert 0.0 <= plan.pr_progress <= 1.0 and plan.pr_lost <= sub.plan_delta + 1e-12
+    assert planner.progress(s0).terminal[0].max() == pytest.approx(planner.prog.theta * SUBGOAL_VALUE / 2)
+    safe = planner.safe_plan(env.times[48], s0, sub.plan_delta, "test")
+    assert safe.aborted and 0.0 <= safe.pr_progress <= 1.0
+    clip = small["planner"].plan(env.times[48], s0, sc.plan_delta)  # every mode reports it
+    assert clip.pr_progress is not None
+    with pytest.raises(ValueError, match="subgoal_km"):
+        sc.replace(subgoal_km=-1.0).check()
+    assert RHScenario.from_dict({**sub.to_dict()}).subgoal_km == 10.0

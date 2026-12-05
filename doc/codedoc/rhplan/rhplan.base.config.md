@@ -45,7 +45,8 @@ Frozen dataclass; `RHScenario.load(path)`, `from_dict` (rejects unknown keys, ig
 | `time_discount` | 0.995 | γ per `step_hours` in the objective J (a late step twice as long discounts γ²) |
 | `terminal_weight` | 0.5 | weight θ of the end-of-window progress value (< 1, the value of *done*) |
 | `time_weight` | 0.0 | step-time penalty weight w_t in J − (w_t / H)·E[T] − μ·Pr(lost) |
-| `progress_mode` | `clip` | end-of-window progress shaping: `clip`, `potential` (`1 / (1 + dist / leg)`), `milestones` (4 bands), or `none` |
+| `progress_mode` | `clip` | end-of-window progress shaping: `clip`, `potential` (`1 / (1 + dist / leg)`), `milestones` (4 bands), `subgoal` (reach the window's progress state, [rhplan.base.synth › Progress states](rhplan.base.synth.md#progress-states)), or `none` |
+| `subgoal_km` | 0 | distance to a window's progress state: the water cells at least this much closer to the next checkpoint than the window's start; 0 = auto, `SUBGOAL_MPS` (1 m/s) for `replan_hours` (86 km a day). Every mode reports Pr(reaching it) |
 | `method` | `lagrange` | `lagrange` (bisection on μ) or `lp` (exact, small instances) |
 | `forecast` | `ForecastSpec()` | see below |
 | `test` | ("", "") | mission start dates (inclusive); "" = open end |
@@ -54,7 +55,7 @@ Frozen dataclass; `RHScenario.load(path)`, `from_dict` (rejects unknown keys, ig
 | `damage` | {} | damage-model overrides (`DAMAGE_PARAMS`, [engine](../engine/engine.md)) for the planner's model and the simulator; {} = the vessel's own values |
 | `true_damage` | {} | overrides for the simulator only, applied on top of `damage`: the planner plans with a wrong damage model (misspecification) |
 
-Derived: `window_hours`, `step_schedule` (the length of every window step in hours), `step_starts_hours` (their start hours and the window end), `window_steps` (= `len(step_schedule)`), `replan_steps`, `coarse_after_steps` (the first step that starts at or after `coarse_after_hours`), `max_steps`, `headings_deg`, `plan_delta`, `navigation()` (the `naive_navigation` controller or None). `model_vessel()` is the vessel class the abstraction rolls out (`vessel_class(vessel, damage)`), `true_vessel()` the one the mission runner sails (`damage` updated with `true_damage`); `check()` builds both, so a bad override fails early.
+Derived: `subgoal_leg_km` (`subgoal_km` or its automatic value), `window_hours`, `step_schedule` (the length of every window step in hours), `step_starts_hours` (their start hours and the window end), `window_steps` (= `len(step_schedule)`), `replan_steps`, `coarse_after_steps` (the first step that starts at or after `coarse_after_hours`), `max_steps`, `headings_deg`, `plan_delta`, `navigation()` (the `naive_navigation` controller or None). `model_vessel()` is the vessel class the abstraction rolls out (`vessel_class(vessel, damage)`), `true_vessel()` the one the mission runner sails (`damage` updated with `true_damage`); `check()` builds both, so a bad override fails early.
 
 Every window MDP is built over the states reachable from the drone's cell, so models are per (issue, cell) ([rhplan.base.abstraction › Reachable states only](rhplan.base.abstraction.md#reachable-states-only)). The former key `reachable_only` is accepted with a warning and ignored.
 

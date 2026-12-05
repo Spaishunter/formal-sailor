@@ -68,7 +68,8 @@ class MDPPolicy(Policy):
             ctx.log.append((s.step * ctx.sc.step_hours, f"abort: {plan.reason}"))
         ctx.windows.append(dict(issue=minute_str(ctx.issue), step=s.step, k=s.k, d=s.d, delta=plan.delta,
                                 mu=plan.mu, pr_mis=plan.pr_mis, pr_lost=plan.pr_lost,
-                                pr_lost_exec=plan.pr_lost_exec, lowest_loss=plan.lowest_loss,
+                                pr_lost_exec=plan.pr_lost_exec, pr_progress=plan.pr_progress,
+                                lowest_loss=plan.lowest_loss,
                                 aborted=plan.aborted, value=plan.value))
 
     def decide(self, ctx, s: State) -> int:

@@ -198,13 +198,14 @@ def run_rh_pipeline(ds: xr.Dataset, sc: RHScenario, out_dir: str | Path, workers
     fc_first = store.forecast(first)
     model0 = build_window(fc_first, rs, sc, with_zero=True, device=device, origin=rs.base)
     s0 = (planner.prog.start_k, 0, rs.base)
-    plan0 = synthesize(model0, planner.prog, s0, sc.plan_delta, sc.time_discount,
-                       exec_steps=sc.replan_steps)
+    plan0 = planner.with_progress(model0, synthesize(model0, planner.progress(s0), s0, sc.plan_delta,
+                                                     sc.time_discount, exec_steps=sc.replan_steps))
     fe = forward_eval(model0, planner.prog, plan0)
     AS = almost_sure_safe(model0)
     R = plan0.V_safe >= 1 - sc.plan_delta
     summary["first_window"] = dict(
         issue=minute_str(first), mu=plan0.mu, aborted=plan0.aborted, pr_mis=plan0.pr_mis,
+        pr_progress=plan0.pr_progress, subgoal_km=sc.subgoal_leg_km,
         pr_lost=plan0.pr_lost, value=plan0.value, forward_mis=fe["mission"],
         forward_lost=fe["lost"], v_safe_s0=float(plan0.V_safe[0, 0, rs.base]),
         R_delta_share=[float(R[0, d].mean()) for d in range(R.shape[1])],

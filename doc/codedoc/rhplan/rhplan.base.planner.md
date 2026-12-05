@@ -23,7 +23,7 @@ The window MDPs by (issue time, drone cell), cached, and one window's synthesis.
 
 ### RHPlanner
 
-`RHPlanner(store, rs, sc, cell_km)`: `prog` ([rhplan.base.synth › Mission automaton and terminal value](rhplan.base.synth.md#mission-automaton-and-terminal-value)); `plan(when, s0, delta)` (`synthesize` or, with `method = "lp"`, [rhplan.extensions.lp](rhplan.extensions.lp.md) with the shield), on the model of the drone's cell s0[2]; `safe_plan(when, s0, delta, reason)` (V_safe and π_safe only, after an abort).
+`RHPlanner(store, rs, sc, cell_km)`: `prog` ([rhplan.base.synth › Mission automaton and terminal value](rhplan.base.synth.md#mission-automaton-and-terminal-value)); `plan(when, s0, delta)` (`synthesize` or, with `method = "lp"`, [rhplan.extensions.lp](rhplan.extensions.lp.md) with the shield), on the model of the drone's cell s0[2]; `safe_plan(when, s0, delta, reason)` (V_safe and π_safe only, after an abort). `progress(s0)` is the progress the window optimises (`prog`, or with `progress_mode = "subgoal"` `prog.for_window` of s0); `with_progress(model, plan)` sets `plan.pr_progress` (Pr(the window's progress state or the next checkpoint by its end), [rhplan.base.synth › Progress states](rhplan.base.synth.md#progress-states)); `plan` and `safe_plan` return plans with it.
 
 ## Gotchas
 
@@ -33,7 +33,7 @@ The window MDPs by (issue time, drone cell), cached, and one window's synthesis.
 
 ## Tests
 
-`test_store_keys_reachable_models_by_cell`, `test_coarse_settings_are_checked_and_key_the_store`, `test_window_model_save_load`, `test_damage_overrides_change_the_model_and_its_cache_key`, `test_store_keeps_its_model_when_another_process_saved_it`. See [testing](../reference/testing.md).
+`test_subgoal_mode_plans_and_reports_progress`, `test_store_keys_reachable_models_by_cell`, `test_coarse_settings_are_checked_and_key_the_store`, `test_window_model_save_load`, `test_damage_overrides_change_the_model_and_its_cache_key`, `test_store_keeps_its_model_when_another_process_saved_it`. See [testing](../reference/testing.md).
 
 ## Related
 
