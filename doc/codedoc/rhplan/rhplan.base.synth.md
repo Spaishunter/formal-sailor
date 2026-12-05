@@ -25,6 +25,8 @@ The professor's suggestion for long missions: give every window an intermediate 
 
 `pr_progress(model, prog, plan, goal) -> float`: Pr(the drone is alive at the window's end and in `goal` or past checkpoint k0), by `forward_eval` (an aborted plan: π_safe). `RHPlanner` stores it as `WindowPlan.pr_progress` for every progress mode, so the modes can be compared on the same events.
 
+**Measured (8 test maps × 5 seeds, level c):** `subgoal` is not the default because it did not beat `clip` there. With 2-day windows the two modes gave the same outcomes on every map (success 0.95). With 1-day windows `subgoal` lost more (success 0.875, loss 0.125, against 0.90 and 0.075): better on `reef_current` (0.6 vs 0.2), worse on `maze` (0.4 vs 1.0; 0.8 with `subgoal_km: 43`). The progress state is defined by water distance and ignores the weather, so on `maze` it pulls the drone onto the short route past the walls and the squall instead of the longer safe one. A weather-aware progress state is open.
+
 ### Values and policy
 
 | Function | Meaning |
