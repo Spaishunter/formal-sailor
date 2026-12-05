@@ -31,6 +31,7 @@ Built-in metrics:
 | `checkpoint_hits` | checkpoints reached in order | higher | |
 | `final_damage` | damage at the end | lower | |
 | `mean_sog` | mean speed over ground while under way (m/s) | higher | |
+| `nogo_time` | hours sailed inside the no-go cone: steps whose true wind angle (`twa_deg`) is closer to the bow than the vessel's pointing angle (meta `pointing_deg`, 45° for the Saildrone), so the drone makes no headway; moored time in the base is left out. It includes waiting at sea: the receding-horizon runner's `wait` action holds the bow into the wind on purpose. NaN for trajectories saved before `twa_deg` existed | lower | |
 
 ```python
 from simulator.evaluation.metrics import metric
@@ -51,7 +52,7 @@ def max_damage(ep):
 
 ## Tests
 
-`test_builtin_metrics_on_a_known_track`, `test_new_metric_registers_with_a_decorator`.
+`test_builtin_metrics_on_a_known_track`, `test_nogo_time_counts_the_steps_inside_the_cone`, `test_new_metric_registers_with_a_decorator`.
 
 ## Related
 

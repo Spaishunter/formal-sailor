@@ -5,7 +5,7 @@ source: src/simulator/mapbuilder/forecasts.py
 
 # mapbuilder.forecasts
 
-Part of [mapbuilder](mapbuilder.md); read by [rhplan.forecast](../rhplan/rhplan.forecast.md) (`ArchivedForecast`). The first piece of the [roadmap › Forecast layer](../guides/roadmap.md#forecast-layer).
+Part of [mapbuilder](mapbuilder.md); read by [planners.utils.forecast](../planners-utils/planners.utils.forecast.md) (`ArchivedForecast`). The first piece of the [roadmap › Forecast layer](../guides/roadmap.md#forecast-layer).
 
 ## Purpose
 
@@ -45,4 +45,4 @@ The map's `grid_*` attributes rebuild its `GridSpec`, and `build_params` gives t
 
 ## Related
 
-[mapbuilder.sources](mapbuilder.sources.md) · [rhplan.forecast](../rhplan/rhplan.forecast.md) · [open-meteo](../reference/open-meteo.md) · [roadmap › Forecast layer](../guides/roadmap.md#forecast-layer)
+[mapbuilder.sources](mapbuilder.sources.md) · [planners.utils.forecast](../planners-utils/planners.utils.forecast.md) · [open-meteo](../reference/open-meteo.md) · [roadmap › Forecast layer](../guides/roadmap.md#forecast-layer)

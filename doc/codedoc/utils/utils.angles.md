@@ -28,12 +28,12 @@ All take scalars or numpy arrays.
 
 Plain numpy: `degrees(arctan2(east, north)) % 360` and `(deg + 180) % 360 − 180`. To average or interpolate directions, convert with `to_components`, average the components (weighted by the magnitude, e.g. wave height), and convert back with `bearing_deg`: never average raw angles.
 
-`bearing_deg` replaces `_from_deg` in [engine.environment](../engine/engine.environment.md) and [rhplan.forecast](../rhplan/rhplan.forecast.md), which turn averaged direction components back into a "from" direction. `angle_diff` was `rhplan.runner._angle` (used by the naive sailor and the line-following controller).
+`bearing_deg` replaces `_from_deg` in [engine.environment](../engine/engine.environment.md) and [planners.utils.forecast](../planners-utils/planners.utils.forecast.md), which turn averaged direction components back into a "from" direction. `angle_diff` was `rhplan.base.runner._angle` (used by the naive sailor and the line-following controller).
 
 ## Gotchas
 
 - [engine.batch](../engine/engine.batch.md) keeps its own `atan2` without `% 360` in the drag and beam terms, so the vectorised physics stays bit-identical to [engine.batch_torch](../engine/engine.batch_torch.md) ([utils › What stays duplicated on purpose](utils.md#what-stays-duplicated-on-purpose)).
-- The old names `engine.vessel.wrap180` and `mapbuilder.interp.direction_to_uv` are re-exports of these functions.
+- The old name `engine.vessel.wrap180` is a re-export of `wrap180`.
 
 ## Tests
 

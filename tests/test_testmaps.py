@@ -1,4 +1,4 @@
-"""The eval-maps test maps (simulator.evaluation.testmaps): each map really sets
+"""The eval-maps test maps (simulator.mapgen.testmaps): each map really sets
 up the situation it claims to test."""
 
 from __future__ import annotations
@@ -12,12 +12,15 @@ import numpy as np
 import pytest
 import yaml
 
-from planners.rhplan.config import RHScenario
+from planners.rhplan.base.config import RHScenario
 from simulator.engine.environment import Environment
 from simulator.engine.saildrone import Saildrone
-from simulator.evaluation.config import load_config
-from simulator.evaluation.playback import sail
-from simulator.evaluation.testmaps import STORM_ON, behaviour_maps, build_all
+from simulator.evaluation.config import EvalConfig
+from simulator.mapgen.paths.playback import sail
+from simulator.mapgen.paths.search import best_path, p_lost, risk_paths
+from simulator.mapgen.testmaps import behaviour_maps
+from simulator.mapgen.testmaps.build import build_all
+from simulator.mapgen.testmaps.storm_window import STORM_ON
 from simulator.utils.angles import angle_diff, bearing_deg
 
 MAPS = {m.name: m for m in behaviour_maps()}
@@ -89,6 +92,7 @@ def test_titles_differ_so_model_caches_do_not_mix():
     assert len(set(titles)) == len(titles)
 
 
+@pytest.mark.slow                  # expected-best-path search: run with pytest -m slow
 def test_two_gaps_needs_the_forecast(envs):
     m, env = MAPS["two_gaps"], envs["two_gaps"]
 
@@ -108,6 +112,7 @@ def test_two_gaps_needs_the_forecast(envs):
     assert env.sample(later, 2.5, n).wind_speed < 1 < 8 < env.sample(later, 2.5, s).wind_speed
 
 
+@pytest.mark.slow                  # expected-best-path search: run with pytest -m slow
 def test_two_gaps_wrong_gap_misses_the_time_limit():
     m = MAPS["two_gaps"]
     wall = m.layout[0]
@@ -179,7 +184,7 @@ def test_reef_current_sets_a_drone_held_north_onto_the_reef(envs):
 
 @pytest.fixture(scope="module")
 def paths(envs):
-    return {k: MAPS[k].best_paths(envs[k]) for k in ("wind_channel", "storm_maze", "turn_back")}
+    return {k: MAPS[k].best_paths(envs[k]) for k in ("storm_maze", "turn_back")}
 
 
 def _sailed(env, m, paths):
@@ -191,20 +196,31 @@ def _sailed(env, m, paths):
     return out
 
 
-def test_wind_channel_best_path_stays_in_the_safe_strip(envs, paths):
+@pytest.mark.slow                  # expected-best-path search: run with pytest -m slow
+def test_wind_channel_trades_time_for_risk(envs):
+    """Departure 3 (the evaluated one): the safe strip is the slow way, the straight line the
+    fast one that loses the drone; in between, each looser loss bound buys time."""
     m, env = MAPS["wind_channel"], envs["wind_channel"]
-    (bx, by), (cx, cy) = m.where("B"), m.where("1")
-    danger_on_line = []
-    for p, start, sim in zip(paths["wind_channel"], m.starts, _sailed(env, m, paths["wind_channel"])):
-        t0 = env.seconds_since_start(start)
-        assert p.total_h < 20 and sim.vessel.damage == 0
-        assert min(env.sample(t0 + h * 3600, *q).wind_speed for q, h in zip(p.xy[1:-1], p.hours[1:-1])) > 6
-        line = [env.sample(t0, x, by) for x in np.linspace(bx, cx, 40)]
-        assert sum(s.wind_speed < 2 for s in line) > 8                  # the straight line is mostly light air
-        danger_on_line.append(any(s.wind_gusts > 30 for s in line))
-    assert any(danger_on_line)                                          # and on some departures also dangerous
+    assert m.delta == 0.05
+    start, B, cps = m.starts[2], m.where("B"), m.checkpoints
+    t0 = env.seconds_since_start(start)
+    safe = best_path(env, B, cps, start, 48.0, m.radius_km)
+    tight, bound, fastest = risk_paths(env, B, cps, start, 48.0, m.radius_km, (0.01, m.delta, 1.0), static=True)
+    assert safe.total_h > 21
+    assert p_lost(tight.events) <= 0.01 and p_lost(bound.events) <= m.delta
+    assert safe.total_h > tight.total_h > bound.total_h > fastest.total_h
+    assert safe.total_h - bound.total_h > 2.5                          # the bound is worth hours
+    assert bound.events > 0.5                                          # bought with real risk
+    assert p_lost(fastest.events) > 0.5                                # the straight way loses the drone
+    # the risk is graded: from the strip's centre (y = -42.5 at the western bend) north to the
+    # straight line, the hazard is nil in the strip, then grows step by step to near 1 event per hour
+    rates = [hazard(env, t0 / 3600, -27.5, y) for y in np.arange(-42.5, 5.0, 5.0)]
+    assert rates[0] < 1e-3 and rates[-1] > 0.8
+    assert all(a <= b + 1e-9 for a, b in zip(rates, rates[1:]))
+    assert len({round(r, 3) for r in rates if r > 1e-3}) >= 4
 
 
+@pytest.mark.slow                  # expected-best-path search: run with pytest -m slow
 def test_storm_maze_needs_the_gaps(envs, paths):
     m, env = MAPS["storm_maze"], envs["storm_maze"]
     for start, sim in zip(m.starts, _sailed(env, m, paths["storm_maze"])):
@@ -217,6 +233,7 @@ def test_storm_maze_needs_the_gaps(envs, paths):
     assert storm_km >= 30                                             # straight across: about 4 h of storm
 
 
+@pytest.mark.slow                  # expected-best-path search: run with pytest -m slow
 def test_turn_back_only_when_the_storm_blocks_the_way(envs, paths):
     m, env = MAPS["turn_back"], envs["turn_back"]
     first, late, none = paths["turn_back"]
@@ -237,10 +254,10 @@ def test_build_all_writes_a_valid_config(tmp_path):
     cfg_path = tmp_path / "eval.yaml"
     build_all(tmp_path / "maps", tmp_path / "sc", cfg_path, only=["maze", "turn_back"],
               log=lambda m: None)
-    cfg = load_config(cfg_path)
+    cfg = EvalConfig.load(cfg_path)
     assert [m.id for m in cfg.maps] == ["maze", "turn_back"]
     sc = RHScenario.load(cfg.maps[1].scenario)
     assert Path(sc.forecast.archive).exists()                       # the forecast archive is written beside the map
     assert all(m.description and m.scenario.exists() for m in cfg.maps)
     data = yaml.safe_load(cfg_path.read_text())
-    assert {b["name"] for b in data["baselines"]} >= {"waypoint", "isochrone", "naive"}
+    assert "baselines" not in data                                  # the agents come from the flags

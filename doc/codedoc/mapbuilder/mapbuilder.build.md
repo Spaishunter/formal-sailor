@@ -55,9 +55,9 @@ Validation errors are raised **before any network call**.
 
 `check_dates(start, end, today=None, sources=SOURCES)` raises `CoverageError` if `end < start`, if `end >= today` (only complete past days are allowed; the message names the last allowed date), if `end` is later than `today − lag_days` for a source (ERA5 lags about 6 days), or if `start` is before a source's `available_from`. The message lists **every** affected source with its variables, model and available range. This check exists because the marine API doesn't report errors for such dates; see [open-meteo › Quirks](../reference/open-meteo.md#quirks).
 
-### load_map
+### Loading a map
 
-`load_map(path)` loads the dataset fully into memory (`xr.load_dataset`, engine `h5netcdf`). Every later component reads maps through it.
+There is no loader here any more: every component, the map builder's own `preview`, `animate` and `forecasts` included, reads maps with `load_map(path)` from [utils.maps](../utils/utils.maps.md) (fully into memory, `land_mask` as bool).
 
 ### save_map
 
@@ -106,7 +106,7 @@ The complete list is in [dataset-format](../reference/dataset-format.md).
 ## Tests
 
 `tests/test_build.py`:
-- end-to-end dataset content, and the round trip through `load_map`;
+- end-to-end dataset content, and the round trip through `utils.maps.load_map`;
 - a second build makes zero HTTP calls;
 - coverage errors list every source, with no network calls;
 - future and reversed dates;

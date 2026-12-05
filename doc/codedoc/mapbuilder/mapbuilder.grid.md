@@ -24,11 +24,12 @@ Defines the square N × N map grid. Cells are laid out in kilometres on a local 
 | `project(lat, lon)` | `(x_km, y_km)` | degrees to projected km, from the map centre |
 | `unproject(x_km, y_km)` | `(lat, lon)` | inverse of `project` |
 | `extent_km` | float | `size * cell_km` |
-| `x_km`, `y_km` | array [N] | cell-centre coordinates, symmetric around 0: `(i - (N-1)/2) * cell_km` |
+| `x_km`, `y_km` | array [N] | cell-centre coordinates, symmetric around 0: `(i - (N-1)/2) * cell_km` (`centred_axis` of [utils.maps](../utils/utils.maps.md)) |
 | `centres_latlon` | `(lat, lon)`, each [N, N] | cell centres, indexed `[y, x]` |
 | `subcell_latlon(k)` | `(lat, lon)`, each [N, N, k*k] | k × k evenly spaced sample points inside every cell, used by [mapbuilder.landmask](mapbuilder.landmask.md) |
 | `bbox` | `(lat_min, lat_max, lon_min, lon_max)` | bounding box of the map's outer edge; longitudes are unwrapped around `lon0` and can go beyond ±180 near the antimeridian |
 | `as_attrs()` | dict | `grid_*` attributes written to the dataset ([dataset-format › Global attributes](../reference/dataset-format.md#global-attributes)) |
+| `GridSpec.from_attrs(attrs, *, cell_km=None, size=None, centre=None)` | `GridSpec` | the inverse of `as_attrs`: the grid of a map from its attributes. `cell_km`/`size` replace the attributes' values, `centre` (lat, lon) stands in when the map has none; `KeyError` when a value is missing. Used by [mapbuilder.forecasts](mapbuilder.forecasts.md), the viewer's lat/lon readout and the routers' `MapGeo` ([baselines.external](../baselines/baselines.external.md)) |
 
 ### Helpers
 

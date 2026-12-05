@@ -3,7 +3,7 @@
 ``build_forecasts(map_path)`` fetches, for the map's grid and dates, the wind
 that was *forecast* one, two, ... days earlier, from Open-Meteo's Previous Runs
 API, and writes a dataset with dims ``(lead_day, time, y, x)`` next to the map.
-``rhplan.forecast.ArchivedForecast`` reads it: the receding-horizon planner then
+``planners.utils.forecast.ArchivedForecast`` reads it: the receding-horizon planner then
 plans on the real forecast and sails through the recorded weather.
 
 Facts verified against the live API on 2026-11-16 (see doc/codedoc/reference/open-meteo.md):
@@ -37,7 +37,8 @@ import numpy as np
 import xarray as xr
 
 from . import fetch as F
-from .build import _interpolate, _resample_time, load_map, save_map
+from ..utils.maps import load_map
+from .build import _interpolate, _resample_time, save_map
 from .grid import GridSpec
 from ..utils.angles import direction_to_uv
 from .interp import fill_nearest
@@ -92,8 +93,7 @@ def build_forecasts(map_path: str | Path, *, max_lead_day: int = 3, model: str =
     and save them (default ``<map>_forecasts.nc``). None for ``dry_run``."""
     truth = load_map(map_path)
     a = truth.attrs
-    grid = GridSpec(float(a["grid_centre_lat"]), float(a["grid_centre_lon"]),
-                    float(a["grid_cell_km"]), int(a["grid_size"]))
+    grid = GridSpec.from_attrs(a)
     bp = json.loads(a["build_params"])
     start, end = date.fromisoformat(bp["start"]), date.fromisoformat(bp["end"])
     step = int(a.get("time_step_hours", 1))

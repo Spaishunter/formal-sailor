@@ -193,8 +193,8 @@ Rules of thumb:
   `max_days: 7` and `window_days: 2` allows departures in the first 4 to 5 days.
 - Upwind legs are slow: the drone has to tack. Downwind legs are fast.
 - All other settings (headings, step length, rollouts, the safety margin `synth_delta`,
-  `reachable_only`, …) have sensible defaults. They are listed in
-  [`rhplan.config`](../rhplan/rhplan.config.md).
+  `coarsen`, …) have sensible defaults. They are listed in
+  [`rhplan.base.config`](../rhplan/rhplan.base.config.md).
 
 ## 5. Compute a policy
 
@@ -235,7 +235,7 @@ What happens:
    the checkpoint, tacks every 2 hours, steers clear of land).
    Two published routers can join on request: `--controllers rh-policy,gweatherrouting,isochrone`
    after `pip install -e ".[routing]"` (GWeatherRouting's router), and `opencpn` with an
-   OpenCPN install (see [rhplan.opencpn](../rhplan/rhplan.opencpn.md)).
+   OpenCPN install (see [baselines.opencpn](../baselines/baselines.opencpn.md)).
 
 Typical times on a laptop: 2 to 20 minutes. The results folder contains:
 

@@ -15,14 +15,15 @@ Stage 4: write the Quarto document of the report and render it to PDF with LaTeX
 
 | Name | Meaning |
 |---|---|
-| `write_qmd(out, cfg) -> Path` | `out/report/report.qmd` (rewritten every time) and `out/report/notes/overview.qmd`, `notes/map-<map id>.qmd` (each written once, never overwritten) |
-| `render(qmd, dest, log=print) -> Path` | `quarto render report.qmd --to pdf` with `QUARTO_PYTHON` = the running interpreter, then moves the PDF to `dest`; `ReportError` if quarto is missing or fails (full log in `report/render.log`) or `dest` cannot be written |
+| `QuartoReport(cfg, folder)` | the report of the evaluation in an [EvalFolder](evaluation.folder.md) |
+| `QuartoReport.write() -> Path` | `out/report/report.qmd` (rewritten every time) and `out/report/notes/overview.qmd`, `notes/map-<map id>.qmd` (each written once, never overwritten) |
+| `QuartoReport.render(dest, log=print) -> Path` | `quarto render report.qmd --to pdf` with `QUARTO_PYTHON` = the running interpreter, then moves the PDF to `dest`; `ReportError` if quarto is missing or fails (full log in `report/render.log`) or `dest` cannot be written |
 
 Sections:
 
 1. Run facts: git commit, version, planner, date, configuration.
 2. **Overview**: the metrics over all maps, then your notes from `notes/overview.qmd`.
-3. **Maps**: one page per map with its `description`, its metric table and four views of the paths (every policy on one mission, the top 5 and all episodes of the evaluated policy, the hazard at its worst with the policy's most exposed points), then your notes from `notes/map-<map id>.qmd`.
+3. **Maps**: one page per map with its `description`, its metric table and five views of the paths (every policy on one mission, the top 5 and all episodes of the evaluated policy, the hazard at its worst with the policy's most exposed points, the states the policy's plans aimed for with the track it sailed), then your notes from `notes/map-<map id>.qmd`.
 4. Appendix: run details and maps, outcomes, confidence intervals, distributions, the `worst_k` policy episodes by `worst_by`, crashed episodes, every episode, the resolved config.
 
 Tables have the policies in rows and the metrics in columns, one line per policy. The best value is bold, the second best underlined. Rates are decimals from 0 to 1. Paired tests are not in the report; [evaluation.stats](evaluation.stats.md) still writes their p-values to `metrics/*.parquet`.

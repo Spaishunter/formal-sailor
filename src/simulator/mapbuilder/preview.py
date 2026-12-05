@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import textwrap
 from pathlib import Path
 
 import matplotlib
@@ -15,6 +16,7 @@ from matplotlib.animation import FFMpegWriter, FuncAnimation, PillowWriter  # no
 from matplotlib.colors import ListedColormap  # noqa: E402
 
 from ..utils.angles import to_components  # noqa: E402
+from ..utils.plotting import attribution, save_figure  # noqa: E402
 
 LAND_CMAP = ListedColormap([(0, 0, 0, 0), (0.55, 0.5, 0.42, 1.0)])
 
@@ -103,10 +105,7 @@ class _Figure:
             q.set_UVC(np.nan_to_num(uu[self.sl]), np.nan_to_num(vv[self.sl]))
         stamp = np.datetime_as_string(self.ds.time.values[t], unit="m")
         params = self.ds.attrs.get("grid_centre_lat"), self.ds.attrs.get("grid_centre_lon")
-        if self.ds.attrs.get("provider", "open-meteo") == "open-meteo":
-            credit = "Data: Open-Meteo.com (CC BY 4.0)"
-        else:
-            credit = "Data: Copernicus Climate Change Service (ERA5) and E.U. Copernicus Marine Service"
+        credit = "\n".join(textwrap.wrap(attribution(self.ds), 110))     # the one the map carries
         self.fig.suptitle(
             f"{stamp} UTC  |  centre {params[0]}, {params[1]}  |  "
             f"{self.ds.sizes['x']}x{self.ds.sizes['y']} cells of {self.ds.attrs.get('grid_cell_km')} km"
@@ -120,8 +119,7 @@ def plot_step(ds: xr.Dataset, out: str | Path, time: str | None = None,
     f = _Figure(ds, t)
     out = Path(out)
     out.parent.mkdir(parents=True, exist_ok=True)
-    f.fig.savefig(out, dpi=110)
-    plt.close(f.fig)
+    save_figure(f.fig, out)
     return out
 
 

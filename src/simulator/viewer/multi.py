@@ -15,40 +15,26 @@ from collections.abc import Callable
 
 import matplotlib.pyplot as plt
 import numpy as np
-from matplotlib.colors import ListedColormap
 from matplotlib.lines import Line2D
-from matplotlib.patches import Polygon, Rectangle
+from matplotlib.patches import Polygon
 
+from ..utils.navigation import track_length_km
 from .app import FIELDS, SPEEDS, Viewer, _free_keys, _rotate
 
 COLOURS = ("#ff7f0e", "#1f77b4", "#d62728", "#9467bd", "#8c564b", "#e377c2", "#17becf", "#bcbd22")
 
 
 class MultiViewer(Viewer):
-    """``policies``: list of (name, make_runner, state_names); ``make_runner()``
-    returns a fresh ``MissionRunner`` (also used by restart)."""
+    """``policies``: list of (name, make_runner); ``make_runner()`` returns a fresh
+    mission runner (also used by restart)."""
 
-    def __init__(self, policies: list[tuple[str, Callable, list[str]]], field: str = "wind",
+    def __init__(self, policies: list[tuple[str, Callable]], field: str = "wind",
                  speed_index: int = 4):
         if not policies:
             raise ValueError("no policies")
         self.policies = policies
-        self.runners = [make() for _, make, _ in policies]
-        # attributes the inherited field helpers use
-        self.runner = None
-        self.restart = None
-        self.label = ""
-        self.sim = self.runners[0].sim
-        self.env = self.sim.env
-        self.field = field
-        self.speed_index = speed_index
-        self.paused = False
-        self.zoomed = False
-        self.restarts = 0
-        self._shown_ti, self._shown_field, self._shown_key = -1, "", None
-        self._before_current = "wind" if field == "current" else field
-        self._before_risk = "wind" if field == "risk" else field
-        self._risk_ti = -1
+        self.runners = [make() for _, make in policies]
+        self._init_state(self.runners[0].sim, field, speed_index)
         self.key_buttons = {}
         _free_keys({" ", "+", "=", "-", "m", "c", "h", "r"})
         self._build_figure()
@@ -58,6 +44,10 @@ class MultiViewer(Viewer):
     def fields(self) -> tuple[str, ...]:
         return FIELDS
 
+    def _apply_overlays(self) -> None:
+        """No overlay switches here: only the arrows follow the field."""
+        self.quiver.set_visible(self._arrows())
+
     # --- layout ------------------------------------------------------------------
     def _build_figure(self) -> None:
         self.fig = plt.figure(figsize=(15, 8.5))
@@ -66,37 +56,15 @@ class MultiViewer(Viewer):
         self.ax = self.fig.add_subplot(gs[0, 0])
         self.ax_info = self.fig.add_subplot(gs[0, 1])
         self.ax_info.axis("off")
-        e, ax = self.env, self.ax
+        ax = self.ax
         ax.set_aspect("equal")
         ax.set_xlabel("x (km east of centre)")
         ax.set_ylabel("y (km north of centre)")
-        mag, _, _ = self._field_values(0)
-        self.mesh = ax.pcolormesh(e.x_km, e.y_km, mag, shading="nearest")
-        self.cbar = self.fig.colorbar(self.mesh, ax=ax, fraction=0.04, pad=0.01)
-        land = np.ma.masked_where(~e.land, np.ones_like(e.land, float))
-        ax.pcolormesh(e.x_km, e.y_km, land, shading="nearest",
-                      cmap=ListedColormap(["#b08b5a"]), zorder=2)
-        step = max(1, e.x_km.size // 15)
-        self._qsl = (slice(None, None, step), slice(None, None, step))
-        qx, qy = np.meshgrid(e.x_km[self._qsl[1]], e.y_km[self._qsl[0]])
-        self.quiver = ax.quiver(qx, qy, np.zeros_like(qx), np.ones_like(qy),
-                                color="white", alpha=0.6, zorder=3, pivot="middle")
-
-        rs = self.runners[0].rs
-        h = e.cell_km / 2
-        iy, ix = rs.base_cell
-        ax.add_patch(Rectangle((e.x_km[ix] - h, e.y_km[iy] - h), 2 * h, 2 * h, fill=False,
-                               edgecolor="black", lw=2, zorder=5))
-        ax.text(e.x_km[ix], e.y_km[iy] - h, "base", ha="center", va="top", fontsize=8, zorder=5)
-        for n, cp in enumerate(rs.scenario.checkpoints):
-            for cy, cx in rs.cells[rs.checkpoint_cells[n]]:
-                ax.add_patch(Rectangle((e.x_km[cx] - h, e.y_km[cy] - h), 2 * h, 2 * h, lw=1.2,
-                                       facecolor="white", edgecolor="black", alpha=0.35, zorder=4))
-            ax.text(cp.x_km, cp.y_km, str(n + 1), ha="center", va="center", fontsize=10,
-                    weight="bold", color="black", zorder=5)
+        self._draw_map(ax)
+        self._draw_mission(self.runners[0].rs, face="white", text="black")
 
         self.tracks, self.boats, handles = [], [], []
-        for i, (name, _, _) in enumerate(self.policies):
+        for i, (name, _) in enumerate(self.policies):
             col = COLOURS[i % len(COLOURS)]
             tr = Line2D([], [], color=col, lw=1.4, alpha=0.9, zorder=6)
             ax.add_line(tr)
@@ -114,7 +82,7 @@ class MultiViewer(Viewer):
         n = len(self.policies)
         dy = min(0.2, 0.82 / n)
         self.block_names, self.block_texts = [], []
-        for i, (name, _, _) in enumerate(self.policies):
+        for i, (name, _) in enumerate(self.policies):
             y = 0.94 - i * dy
             self.block_names.append(self.ax_info.text(
                 0.0, y, f"■ {name}", va="top", ha="left", family="monospace", fontsize=9.5,
@@ -126,17 +94,16 @@ class MultiViewer(Viewer):
                                       ha="left", family="monospace", fontsize=9,
                                       transform=self.ax_info.transAxes)
         self.title = self.fig.suptitle("", fontsize=12)
-        self.fig.text(0.99, 0.01, e.attribution, ha="right", fontsize=8, color="grey")
         self.fig.canvas.mpl_connect("key_press_event", self.on_key)
         try:
             self.fig.canvas.manager.set_window_title("policies: " + ", ".join(
-                n for n, _, _ in self.policies))
+                n for n, _ in self.policies))
         except AttributeError:
             pass
 
     # --- interaction -------------------------------------------------------------
     def _restart(self) -> None:
-        self.runners = [make() for _, make, _ in self.policies]
+        self.runners = [make() for _, make in self.policies]
         self.sim = self.runners[0].sim
         self.restarts += 1
         self._shown_ti = -1
@@ -169,24 +136,7 @@ class MultiViewer(Viewer):
         clock = self._clock_sim()
         self.sim = clock
         e = self.env
-        ti = e.time_index(clock.t_s)
-        key = self._field_key(ti)
-        if key != self._shown_key or self._shown_ti < 0:
-            mag, ue, vn = self._field_values(ti)
-            if self.field != self._shown_field:
-                vmax, label, cmap = self._field_scale()
-                self.mesh.set_cmap(cmap)
-                self.mesh.set_clim(0, vmax if np.isfinite(vmax) and vmax > 0 else 1)
-                self.cbar.set_label(label)
-            self.mesh.set_array(mag)
-            arrows = self._arrows()
-            if arrows:
-                with np.errstate(invalid="ignore", divide="ignore"):
-                    norm = np.hypot(ue, vn)
-                    ue, vn = ue / norm, vn / norm
-                self.quiver.set_UVC(np.nan_to_num(ue[self._qsl]), np.nan_to_num(vn[self._qsl]))
-            self.quiver.set_visible(arrows)
-            self._shown_ti, self._shown_field, self._shown_key = ti, self.field, key
+        self._show_field(e.time_index(clock.t_s))
 
         half = e.half_extent_km
         self.ax.set_xlim(-half, half)
@@ -222,29 +172,18 @@ class MultiViewer(Viewer):
         return "returning" if r.k == m.n_cp else "window missed, returning"
 
     def _blocks(self) -> list[str]:
-        """Per policy: its state as a few lines (the name is drawn separately)."""
+        """Per policy: its state as a few lines (the name is drawn separately); the
+        runner's ``brief_lines()`` (action, monitor, weather) if it has them."""
         out = []
-        for (name, _, names), r in zip(self.policies, self.runners):
-            m, s, ctl = r.mission, r.sim, r.controller
-            st = r.state(False)
-            done = min(r.k, m.n_cp) if r.k != m.failed else "-"
-            w = getattr(st, "w", None)
-            if w is None:          # receding-horizon runner: no weather chain, the day's forecast
-                ctx = getattr(r, "ctx", None)
-                issue = getattr(ctx, "issue", None)
-                wname = ("forecast " + np.datetime_as_string(issue, unit="h")[5:].replace("T", " ")
-                         if issue is not None else "-")
-            else:
-                wname = names[w] if names and w < len(names) else str(w)
-            v = getattr(ctl, "v_ret", None)
+        for r in self.runners:
+            m, s = r.mission, r.sim
+            done = min(r.k, m.n_cp) if r.k != getattr(m, "failed", None) else "-"
+            brief = r.brief_lines() if hasattr(r, "brief_lines") else [
+                f"action {getattr(r.controller, 'action', '') or '-'}"]
             out.append("\n".join([
                 f"   {self._status(r):<26} checkpoints {done}/{m.n_cp}",
-                f"   action {getattr(ctl, 'action', '') or '-':<18}"
-                + (f" V_ret {v:5.3f}" if v is not None else "")
-                + ("  RETURN" if getattr(ctl, "below", False) else "")
-                + ("  ABORTED" if getattr(getattr(ctl, "plan", None), "aborted", False) else ""),
-                f"   weather {wname:<22} damage {s.vessel.damage:4.2f}",
-                f"   SOG {s.sog_mps:4.2f} m/s   track {self._track_km(s):6.1f} km",
+                *(f"   {line}" for line in brief),
+                f"   damage {s.vessel.damage:4.2f}   SOG {s.sog_mps:4.2f} m/s   track {self._track_km(s):6.1f} km",
             ]))
         return out
 
@@ -253,5 +192,4 @@ class MultiViewer(Viewer):
 
     @staticmethod
     def _track_km(s) -> float:
-        pts = np.array([(p.x_km, p.y_km) for p in s.track])
-        return float(np.hypot(*np.diff(pts, axis=0).T).sum()) if len(pts) > 1 else 0.0
+        return track_length_km([p.x_km for p in s.track], [p.y_km for p in s.track])

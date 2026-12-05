@@ -1,0 +1,258 @@
+"""The mission and the planner settings of the receding-horizon planner.
+
+A ``RHScenario`` is a small JSON file (see ``data/scenarios/rh_*.json``). Positions
+are km from the map centre, so a scenario works on any grid resolution. It is
+resolved to MDP cells with the same rules as the first planner
+(``planner.scenario.ResolvedScenario``): land or cells without complete marine
+data are not part of the MDP, and a base or checkpoint on such a cell is moved
+to the nearest water cell (with a note).
+"""
+
+from __future__ import annotations
+
+import warnings
+from dataclasses import asdict, dataclass, field, fields
+from pathlib import Path
+
+import numpy as np
+
+from simulator.engine.environment import Environment
+from simulator.utils.jsonio import read_json
+from ...utils.forecast import ForecastSpec
+from ...planner.scenario import Checkpoint, ResolvedScenario, Scenario
+
+
+@dataclass(frozen=True)
+class RHScenario:
+    base_xy_km: tuple[float, float]
+    checkpoints: tuple[tuple[float, float], ...]
+    name: str = ""
+    #: a cell counts as the checkpoint if any part of it lies within this
+    #: distance of the coordinate (see planner.scenario); 0 = the cell itself
+    checkpoint_pass_km: float = 1.0
+    checkpoint_radius_km: float = 0.0
+    # --- abstraction -----------------------------------------------------------
+    step_hours: int = 1                 # Delta: a heading is held this long; at ~2 m/s 3 h
+                                        # (~20 km) overran 15-20 km passages and grounded
+    window_days: float = 3.0            # forecast window x
+    replan_hours: int = 24              # execute this long, then replan
+    max_days: float = 14.0              # mission time limit
+    n_headings: int = 8                 # K
+    samples_side: int = 3               # rollouts per cell: side x side start points
+    #: a rollout that comes this close to the map edge counts as lost (a
+    #: geofence that covers where in its cell the drone really is); None = half a cell
+    edge_margin_km: float | None = None
+    #: a rollout that comes this close to land counts as grounded, except in the
+    #: base and checkpoint cells (the coastline blind spot: the MDP does not know
+    #: where in its cell the drone is); None = the gap around each rollout start
+    #: point, cell / (2 * samples_side); 0 = off
+    land_margin_km: float | None = None
+    #: coarse states after the executed part: from ``coarse_after_hours`` on,
+    #: open-water cells are grouped in log-polar groups around the drone's cell
+    #: (size about ``coarse_growth`` x distance) that share one transition row
+    #: (``rhplan.extensions.coarse``)
+    coarsen: bool = False
+    coarse_after_hours: int | None = None   # None = replan_hours
+    coarse_growth: float = 0.5
+    #: cells this close to land, a non-MDP cell or the map edge stay fine (and the
+    #: base, checkpoints and the drone's cell); None = 1.5 cells
+    coarse_keep_km: float | None = None
+    #: longer window steps after the executed part: one length (hours, a multiple
+    #: of step_hours that divides 24) per following day, the last one repeats;
+    #: e.g. (6, 12) = day 2 in 6 h steps, day 3 on in 12 h steps; () = off
+    late_step_hours: tuple[int, ...] = ()
+    #: rollout engine step on those late steps; None = est_dt_s. The rollouts of a
+    #: window cost the same in total unless this grows with the step length
+    late_est_dt_s: float | None = None
+    est_dt_s: float = 300.0             # simulator step of the rollouts
+    #: naive navigation (``navigation.py``): the heading actions become pointers
+    #: that this controller sails (class or short name: TackingController /
+    #: tacking, DirectController / direct, VMGController / vmg, LineController
+    #: / line), in the rollouts and in the executed missions alike; "" =
+    #: headings held
+    naive_navigation: str = ""
+    base_repair: bool = True            # the base cell is a harbour that repairs
+    # --- objective and risk -------------------------------------------------------
+    delta: float = 0.05                 # loss bound per window (or per mission, "carry")
+    synth_delta: float | None = None    # synthesise with this (a safety margin); None = delta
+    budget: str = "per_window"          # "per_window" or "carry"
+    time_discount: float = 0.995        # per step_hours: prefer reaching checkpoints sooner
+    terminal_weight: float = 0.5        # weight of the end-of-window progress value
+    time_weight: float = 0.0            # step-time penalty weight w_t in J - w_t*E[T]/H - mu*Pr(lost)
+    progress_mode: str = "clip"         # "clip", "potential", "milestones", or "none"
+    method: str = "lagrange"            # "lagrange" (bisection on mu) or "lp" (exact)
+    # --- weather and evaluation ---------------------------------------------------
+    forecast: ForecastSpec = field(default_factory=ForecastSpec)
+    test: tuple[str, str] = ("", "")    # mission start dates, ISO, inclusive
+    start_every_h: int = 24             # spacing of mission starts in the test period
+    vessel: str = "saildrone"
+    dt_s: float = 60.0                  # simulator step of the evaluation
+    #: damage-model overrides (``simulator.engine.DAMAGE_PARAMS``) for the planner's
+    #: window MDPs and the simulator alike: the model is right, only different
+    damage: dict = field(default_factory=dict)
+    #: further overrides for the simulator only, on top of ``damage``: the planner
+    #: plans with a wrong damage model (sensitivity of the loss bound to it)
+    true_damage: dict = field(default_factory=dict)
+
+    # --- derived ------------------------------------------------------------------
+    def model_vessel(self):
+        """The vessel class the planner's window MDPs are built with (``damage``)."""
+        from simulator.engine import vessel_class
+        return vessel_class(self.vessel, self.damage)
+
+    def true_vessel(self):
+        """The vessel class the simulator sails (``damage``, then ``true_damage``)."""
+        from simulator.engine import vessel_class
+        return vessel_class(self.vessel, {**self.damage, **self.true_damage})
+
+    @property
+    def window_hours(self) -> int:
+        return int(round(self.window_days * 24))
+
+    @property
+    def step_schedule(self) -> tuple[int, ...]:
+        """Length in hours of every window step: ``step_hours`` over the executed
+        part (``replan_hours``), then ``late_step_hours`` per following day."""
+        rest = self.window_hours - self.replan_hours
+        if not self.late_step_hours:
+            return (self.step_hours,) * int(round(self.window_hours / self.step_hours))
+        sched = [self.step_hours] * self.replan_steps
+        day = 0
+        while rest > 0:
+            dur = self.late_step_hours[min(day, len(self.late_step_hours) - 1)]
+            block = min(24, rest)
+            sched += [dur] * (block // dur)
+            rest -= block
+            day += 1
+        return tuple(sched)
+
+    @property
+    def step_starts_hours(self) -> np.ndarray:
+        """Hour of the start of every window step, and the window end (length H + 1)."""
+        return np.concatenate([[0], np.cumsum(self.step_schedule)]).astype(int)
+
+    @property
+    def window_steps(self) -> int:
+        return len(self.step_schedule)
+
+    @property
+    def replan_steps(self) -> int:
+        return int(round(self.replan_hours / self.step_hours))
+
+    @property
+    def coarse_after_steps(self) -> int:
+        """Index of the first coarse window step: the first that starts at or after
+        ``coarse_after_hours`` (default ``replan_hours``)."""
+        h = self.replan_hours if self.coarse_after_hours is None else self.coarse_after_hours
+        return int(np.searchsorted(self.step_starts_hours[:-1], h - 1e-9))
+
+    @property
+    def max_steps(self) -> int:
+        return int(round(self.max_days * 24 / self.step_hours))
+
+    @property
+    def headings_deg(self) -> np.ndarray:
+        return np.arange(self.n_headings) * 360.0 / self.n_headings
+
+    def navigation(self):
+        """The naive navigation controller (``navigation.Controllers``), or None."""
+        from ..extensions.navigation import make_navigation
+        return make_navigation(self.naive_navigation)
+
+    @property
+    def plan_delta(self) -> float:
+        return self.delta if self.synth_delta is None else self.synth_delta
+
+    def check(self) -> None:
+        for dur in self.late_step_hours:
+            if dur <= 0 or dur % self.step_hours or 24 % dur:
+                raise ValueError("late_step_hours must be multiples of step_hours that divide 24")
+        if self.replan_hours % self.step_hours:
+            raise ValueError("replan_hours must be a multiple of step_hours")
+        if self.replan_steps > self.window_steps:
+            raise ValueError("the window must cover at least one replanning period")
+        if self.budget not in ("per_window", "carry"):
+            raise ValueError("budget is 'per_window' or 'carry'")
+        if self.method not in ("lagrange", "lp"):
+            raise ValueError("method is 'lagrange' or 'lp'")
+        if self.time_weight < 0:
+            raise ValueError("time_weight must be >= 0")
+        if self.progress_mode not in ("clip", "potential", "milestones", "none"):
+            raise ValueError("progress_mode must be 'clip', 'potential', 'milestones', or 'none'")
+        if not 0 < self.delta < 1:
+            raise ValueError("delta must be in (0, 1)")
+        if self.coarse_after_hours is not None and (self.coarse_after_hours < 0
+                                                    or self.coarse_after_hours % self.step_hours):
+            raise ValueError("coarse_after_hours must be a non-negative multiple of step_hours")
+        if self.coarse_growth <= 0:
+            raise ValueError("coarse_growth must be positive")
+        self.model_vessel()                 # unknown or negative damage parameters raise
+        self.true_vessel()
+        if self.late_step_hours and sum(self.step_schedule) != self.window_hours:
+            raise ValueError("the window after the executed part must split into whole late steps")
+        if len(self.checkpoints) > 10:
+            raise ValueError("at most 10 checkpoints (visits are stored as a bit mask)")
+        if self.naive_navigation:
+            from ..extensions.navigation import make_navigation
+            make_navigation(self.naive_navigation)          # raises for an unknown name
+
+    # --- I/O -----------------------------------------------------------------------
+    @classmethod
+    def from_dict(cls, d: dict) -> RHScenario:
+        d = dict(d)
+        d.pop("comment", None)
+        if "reachable_only" in d:
+            # window MDPs are always built over the states reachable from the drone's cell
+            d.pop("reachable_only")
+            warnings.warn("scenario key 'reachable_only' is obsolete and ignored: window MDPs "
+                          "always cover the states reachable from the drone's cell", stacklevel=2)
+        d["base_xy_km"] = tuple(d["base_xy_km"])
+        d["checkpoints"] = tuple((float(c["x_km"]), float(c["y_km"])) if isinstance(c, dict)
+                                 else (float(c[0]), float(c[1])) for c in d["checkpoints"])
+        if "forecast" in d:
+            f = dict(d["forecast"])
+            f.pop("comment", None)
+            for k in ("wind_speed_sd", "wind_dir_sd_deg", "wave_sd", "current_sd_mps"):
+                if k in f:
+                    f[k] = tuple(f[k])
+            d["forecast"] = ForecastSpec(**f)
+        if "test" in d:
+            d["test"] = tuple(d["test"])
+        if "late_step_hours" in d:
+            d["late_step_hours"] = tuple(int(h) for h in d["late_step_hours"])
+        for k in ("damage", "true_damage"):
+            if k in d:
+                d[k] = {str(n): float(v) for n, v in dict(d[k]).items()}
+        known = {f.name for f in fields(cls)}
+        unknown = set(d) - known
+        if unknown:
+            raise ValueError(f"unknown scenario keys: {sorted(unknown)}")
+        sc = cls(**d)
+        sc.check()
+        return sc
+
+    @classmethod
+    def load(cls, path: str | Path) -> RHScenario:
+        return cls.from_dict(read_json(path))
+
+    def to_dict(self) -> dict:
+        d = asdict(self)
+        d["checkpoints"] = [dict(x_km=x, y_km=y) for x, y in self.checkpoints]
+        return d
+
+    def replace(self, **kw) -> RHScenario:
+        d = {f.name: getattr(self, f.name) for f in fields(self)}
+        d.update(kw)
+        return RHScenario(**d)
+
+    def legacy(self) -> Scenario:
+        """The first planner's scenario with the same cells (no time windows)."""
+        return Scenario(base_xy_km=tuple(self.base_xy_km),
+                        checkpoints=tuple(Checkpoint(x, y, 0.0, 1e9) for x, y in self.checkpoints),
+                        checkpoint_radius_km=self.checkpoint_radius_km,
+                        checkpoint_pass_km=self.checkpoint_pass_km,
+                        step_hours=self.step_hours, n_headings=self.n_headings,
+                        vessel=self.vessel, dt_s=self.dt_s)
+
+    def resolve(self, env: Environment) -> ResolvedScenario:
+        return self.legacy().resolve(env)

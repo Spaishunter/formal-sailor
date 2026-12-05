@@ -1,7 +1,8 @@
 import numpy as np
 import pytest
 
-from simulator.mapbuilder.interp import Interpolator, direction_to_uv, fill_nearest
+from simulator.mapbuilder.interp import Interpolator, fill_nearest
+from simulator.utils.angles import direction_to_uv
 
 SQUARE = np.array([[0.0, 0.0], [10.0, 0.0], [0.0, 10.0], [10.0, 10.0]])
 

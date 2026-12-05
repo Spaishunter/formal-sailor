@@ -20,6 +20,8 @@ from dataclasses import dataclass, field
 import numpy as np
 import polars as pl
 
+from ..utils.navigation import track_length_km
+
 
 @dataclass(frozen=True)
 class Episode:
@@ -80,8 +82,7 @@ def time_to_goal(ep: Episode) -> float:
 
 @metric(higher_is_better=None, unit="km", description="distance sailed over ground")
 def path_length(ep: Episode) -> float:
-    x, y = ep.traj["x_km"].to_numpy(), ep.traj["y_km"].to_numpy()
-    return float(np.hypot(np.diff(x), np.diff(y)).sum()) if x.size > 1 else 0.0
+    return track_length_km(ep.traj["x_km"].to_numpy(), ep.traj["y_km"].to_numpy())
 
 
 @metric(description="checkpoints reached, in order")
@@ -98,3 +99,15 @@ def final_damage(ep: Episode) -> float:
 def mean_sog(ep: Episode) -> float:
     sog = ep.traj.filter(pl.col("sog_mps") > 0)["sog_mps"]
     return float(sog.mean()) if sog.len() else float("nan")
+
+
+@metric(higher_is_better=False, unit="h",
+        description="hours sailed inside the no-go cone (bow closer to the wind than the "
+                    "pointing angle, so no headway); moored time in the base is left out")
+def nogo_time(ep: Episode) -> float:
+    if "twa_deg" not in ep.traj.columns or ep.traj.height < 2:
+        return float("nan")                 # a trajectory from before the wind angle was saved
+    t = ep.traj["t_s"].to_numpy()
+    twa = ep.traj["twa_deg"].to_numpy()[1:]           # the angle of the step ending at each point
+    inside = np.abs(twa) < float(ep.meta.get("pointing_deg", 45.0))   # NaN (moored) is False
+    return float(np.diff(t)[inside].sum() / 3600.0)

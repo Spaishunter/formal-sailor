@@ -1,6 +1,6 @@
 """Simulator engine: environment sampling, vessels, and the time-stepping loop."""
 
-from .environment import EnvSample, Environment, synthetic_map, synthetic_season
+from .environment import EnvSample, Environment
 from .saildrone import Saildrone, SaildroneHull, SaildroneRudder
 from .simulation import Simulation, Status, TrackPoint
 from .vessel import (ControlButton, ControlSpec, HeadingControl, RudderControl, Vessel,
@@ -47,6 +47,5 @@ def vessel_class(name: str, damage: dict | None = None) -> type[Vessel]:
 __all__ = [
     "ControlButton", "ControlSpec", "DAMAGE_PARAMS", "EnvSample", "Environment", "HeadingControl",
     "RudderControl", "Saildrone", "SaildroneHull", "SaildroneRudder", "Simulation", "Status",
-    "TrackPoint", "VESSELS", "Vessel", "VesselOutput", "synthetic_map", "synthetic_season",
-    "vessel_class",
+    "TrackPoint", "VESSELS", "Vessel", "VesselOutput", "vessel_class",
 ]

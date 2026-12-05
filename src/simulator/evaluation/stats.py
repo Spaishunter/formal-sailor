@@ -4,40 +4,19 @@ tests. Reads only what ``rollouts`` wrote."""
 from __future__ import annotations
 
 import json
-from pathlib import Path
 
 import numpy as np
 import polars as pl
 from scipy.stats import binomtest, wilcoxon
 
 from ..utils.stats import wilson
-from .config import POLICY, EvalConfig
+from .agents import POLICY
+from .config import EvalConfig
+from .folder import EvalFolder
 from .metrics import REGISTRY, Episode, evaluate
-from .rollouts import load_episodes
 
 KEYS = ["map", "start", "seed"]          # what pairs episodes across agents
 N_BOOT = 2000
-
-
-def compute_metrics(out: Path, cfg: EvalConfig) -> pl.DataFrame:
-    """One row per successful rollout (``status == "ok"``): agent, map, start,
-    seed, outcome and one column per config metric. Also every metric the
-    report ranks by. Written to ``metrics/episode_metrics.parquet``."""
-    names = list(dict.fromkeys(cfg.metrics + [cfg.report.worst_by]))
-    rows = []
-    for m in load_episodes(out, cfg):
-        if m["status"] != "ok":
-            continue
-        ep = Episode(m, pl.read_parquet(out / "rollouts" / m["traj"]))
-        rows.append(dict(agent=m["agent"], map=m["map"], start=m["start"], seed=m["seed"],
-                         outcome=m["outcome"], **evaluate(names, ep)))
-    if not rows:
-        raise RuntimeError("no episode finished without an error: nothing to measure")
-    df = pl.DataFrame(rows, schema_overrides={n: pl.Float64 for n in names})
-    df = df.sort(["agent", *KEYS])
-    (out / "metrics").mkdir(parents=True, exist_ok=True)
-    df.write_parquet(out / "metrics" / "episode_metrics.parquet")
-    return df
 
 
 def mean_ci(values: np.ndarray, binary: bool, seed: int = 0) -> tuple[int, float, float, float]:
@@ -74,53 +53,69 @@ def paired_test(x: np.ndarray, y: np.ndarray, binary: bool) -> tuple[int, float]
     return n, float(wilcoxon(x, y, zero_method="wilcox").pvalue)
 
 
-def marker(p: float) -> str:
-    return "" if not np.isfinite(p) else "**" if p < 0.01 else "*" if p < 0.05 else ""
+class Statistics:
+    """The metrics and statistics of the evaluation in ``folder``."""
 
+    def __init__(self, cfg: EvalConfig, folder: EvalFolder):
+        self.cfg, self.folder = cfg, folder
 
-def _summary(df: pl.DataFrame, metrics: list[str], agents: list[str], by_map: bool) -> pl.DataFrame:
-    rows = []
-    groups = sorted(df["map"].unique().to_list()) if by_map else [None]
-    for mp in groups:
-        d = df if mp is None else df.filter(pl.col("map") == mp)
-        for name in metrics:
-            m = REGISTRY[name]
-            pol = d.filter(pl.col("agent") == POLICY).select([*KEYS, name])
-            block = []
-            for a in agents:
-                da = d.filter(pl.col("agent") == a)
-                n, mean, lo, hi = mean_ci(da[name].to_numpy().astype(float), m.binary)
-                pairs, p = 0, float("nan")
-                if a != POLICY:
-                    j = pol.join(da.select([*KEYS, name]), on=KEYS, suffix="_b")
-                    pairs, p = paired_test(j[name].to_numpy().astype(float),
-                                           j[f"{name}_b"].to_numpy().astype(float), m.binary)
-                block.append(dict(map=mp or "all", metric=name, agent=a, n=n, mean=mean,
-                                  ci_low=lo, ci_high=hi, pairs=pairs, p_value=p, marker=marker(p)))
-            finite = [r["mean"] for r in block if np.isfinite(r["mean"])]
-            best = (None if m.higher_is_better is None or not finite
-                    else max(finite) if m.higher_is_better else min(finite))
-            for r in block:
-                r["best"] = best is not None and np.isfinite(r["mean"]) and bool(np.isclose(r["mean"], best))
-            rows += block
-    return pl.DataFrame(rows, schema_overrides={"map": pl.Utf8, "mean": pl.Float64, "ci_low": pl.Float64,
-                                                "ci_high": pl.Float64, "p_value": pl.Float64})
+    def episode_metrics(self) -> pl.DataFrame:
+        """One row per successful rollout (``status == "ok"``): agent, map, start, seed,
+        outcome and one column per config metric, and the metric the report ranks by.
+        Written to ``metrics/episode_metrics.parquet``."""
+        names = list(dict.fromkeys(self.cfg.metrics + [self.cfg.report.worst_by]))
+        rows = []
+        for m in self.folder.episodes(self.cfg):
+            if m["status"] != "ok":
+                continue
+            ep = Episode(m, self.folder.trajectory(m["traj"]))
+            rows.append(dict(agent=m["agent"], map=m["map"], start=m["start"], seed=m["seed"],
+                             outcome=m["outcome"], **evaluate(names, ep)))
+        if not rows:
+            raise RuntimeError("no episode finished without an error: nothing to measure")
+        df = pl.DataFrame(rows, schema_overrides={n: pl.Float64 for n in names}).sort(["agent", *KEYS])
+        self.folder.save_table("episode_metrics", df)
+        return df
 
+    def summarise(self) -> dict[str, pl.DataFrame]:
+        """Means, 95 % intervals and paired tests (each baseline against the policy on
+        the same (map, start, seed)), overall and per map, from the episode metrics.
+        Writes ``metrics/summary``, ``per_map`` and ``episodes`` (every rollout,
+        including the errors)."""
+        df = self.folder.table("episode_metrics")
+        res = {"summary": self._summary(df, by_map=False), "per_map": self._summary(df, by_map=True)}
+        res["episodes"] = pl.DataFrame(
+            [{k: (json.dumps(v) if isinstance(v, (list, dict)) or v is None else v) for k, v in m.items()}
+             for m in self.folder.episodes(self.cfg)],
+            schema_overrides={"hours": pl.Float64, "wall_s": pl.Float64})
+        for k, v in res.items():
+            self.folder.save_table(k, v)
+        return res
 
-def compute_stats(out: Path, cfg: EvalConfig) -> dict[str, pl.DataFrame]:
-    """Means, 95 % intervals and paired tests (each baseline against the
-    policy on the same (map, start, seed)), overall and per map. Writes
-    ``metrics/summary.parquet``, ``metrics/per_map.parquet`` and
-    ``metrics/episodes.parquet`` (every rollout, including the errors)."""
-    df = pl.read_parquet(out / "metrics" / "episode_metrics.parquet")
-    agents = [POLICY] + [b.name for b in cfg.baselines]
-    res = {"summary": _summary(df, cfg.metrics, agents, by_map=False),
-           "per_map": _summary(df, cfg.metrics, agents, by_map=True)}
-    eps = load_episodes(out, cfg)
-    res["episodes"] = pl.DataFrame(
-        [{k: (json.dumps(v) if isinstance(v, (list, dict)) or v is None else v)
-          for k, v in m.items()} for m in eps],
-        schema_overrides={"hours": pl.Float64, "wall_s": pl.Float64})
-    for k, v in res.items():
-        v.write_parquet(out / "metrics" / f"{k}.parquet")
-    return res
+    def _summary(self, df: pl.DataFrame, by_map: bool) -> pl.DataFrame:
+        rows = []
+        for mp in sorted(df["map"].unique().to_list()) if by_map else [None]:
+            d = df if mp is None else df.filter(pl.col("map") == mp)
+            for name in self.cfg.metrics:
+                m = REGISTRY[name]
+                pol = d.filter(pl.col("agent") == POLICY).select([*KEYS, name])
+                block = []
+                for a in [a.name for a in self.folder.agents()]:
+                    da = d.filter(pl.col("agent") == a)
+                    n, mean, lo, hi = mean_ci(da[name].to_numpy().astype(float), m.binary)
+                    pairs, p = 0, float("nan")
+                    if a != POLICY:
+                        j = pol.join(da.select([*KEYS, name]), on=KEYS, suffix="_b")
+                        pairs, p = paired_test(j[name].to_numpy().astype(float),
+                                               j[f"{name}_b"].to_numpy().astype(float), m.binary)
+                    mark = "**" if p < 0.01 else "*" if p < 0.05 else ""        # NaN: no mark
+                    block.append(dict(map=mp or "all", metric=name, agent=a, n=n, mean=mean,
+                                      ci_low=lo, ci_high=hi, pairs=pairs, p_value=p, marker=mark))
+                finite = [r["mean"] for r in block if np.isfinite(r["mean"])]
+                best = (None if m.higher_is_better is None or not finite
+                        else max(finite) if m.higher_is_better else min(finite))
+                for r in block:
+                    r["best"] = best is not None and np.isfinite(r["mean"]) and bool(np.isclose(r["mean"], best))
+                rows += block
+        return pl.DataFrame(rows, schema_overrides={"map": pl.Utf8, "mean": pl.Float64, "ci_low": pl.Float64,
+                                                    "ci_high": pl.Float64, "p_value": pl.Float64})

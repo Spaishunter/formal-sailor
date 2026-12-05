@@ -13,7 +13,7 @@ The tables and figures of the report, for the cells of `report.qmd`. Reads only 
 
 ## Public API
 
-`Report(out)`: loads `run.json`, `config.resolved.yaml`, `maps/resolved.json` and `metrics/*.parquet`.
+`Report(out)`: reads the output folder through an [EvalFolder](evaluation.folder.md) (`folder`): `run.json`, the resolved config as an `EvalConfig` (`cfg`), the agents (`by_name`), the map paths and `metrics/*.parquet`.
 
 | Method | Returns |
 |---|---|
@@ -22,14 +22,14 @@ The tables and figures of the report, for the cells of `report.qmd`. Reads only 
 | `interval_table(map_id=None)` | the 0.95 intervals behind it |
 | `outcomes_table()`, `episodes_table()`, `worst_table(k, by)` | outcome counts; every episode; the worst policy episodes |
 | `worst(k, by)`, `crashes()` | the worst policy episodes; the crashed ones |
-| `best(map_id, agents)`, `route_agents(map_id)` | best of some agents on a map (most successes, then fewest losses, then shortest mean time); the best own policy and the best baseline |
-| `route_plot(map_id)` | four views over the land mask ([utils.plotting](../utils/utils.plotting.md)): (a) every agent once, on the `reference_mission`; (b) the `top_episodes` of the evaluated policy; (c) all its episodes; (d) the `hazard` at the `worst_hour` with its 10 most `exposure`d track points. One legend and the map credit below |
-| `reference_mission(map_id)` | (start, seed) of view (a): the config's first departure and first seed |
+| `route_plot(map_id)` | five views over the land mask ([utils.plotting](../utils/utils.plotting.md)), three rows: (a) every agent once, on the `reference_mission`; (b) the `top_episodes` of the evaluated policy; (c) all its episodes; (d) the `hazard` at the `worst_hour` with its 10 most `exposure`d track points; (e) the `planned_states` of the reference mission with its track. The legend fills the sixth panel; the map credit below |
+| `planned_states(map_id)` | `([y, x], episode)`: per cell the highest probability, over every replan and window step, that the evaluated policy's plans put the drone there on the reference mission (NaN where none did); None if it recorded no plans (a planner without window plans, or rollouts from before this view) |
+| `reference_mission(map_id)` | (start, seed) of view (a): the map's first run (`MapSpec.episodes()[0]`, the run `--preset dev` sails) |
 | `top_episodes(map_id, k=5)` | the policy's best episodes: successes, then most checkpoints, then shortest time |
-| `hazard(map_id)`, `worst_hour(map_id)`, `exposure(map_id, k=10)` | Saildrone damage events per hour `[t, y, x]` from gusts and waves (beam term left out); the time index where the sea is most hazardous while episodes were out; the policy's `k` most exposed track points, one per episode and cell |
+| `hazard(map_id)`, `worst_hour(map_id)`, `exposure(map_id, k=10)` | Saildrone damage events per hour `[t, y, x]` from gusts and waves (`SaildroneHull.hazard_grid`, [engine.vessel](../engine/engine.vessel.md), beam term left out); the time index where the sea is most hazardous while episodes were out; the policy's `k` most exposed track points, one per episode and cell |
 | `distribution_plots()` | per metric: box plot with points, or rate with its Wilson interval |
 
-`own` = the evaluated policy and the baselines given as `policy:` folders; `baselines` = the `controller:` baselines. Own policies come first in every table.
+`own` = the policy folders of `agents.json` (the evaluated policy and the `--compare` configurations, `Agent.is_own`); `baselines` = the comparison controllers. Own policies come first in every table; `label(agent)` is `Agent.label` ([evaluation.agents](evaluation.agents.md)).
 
 Helpers: `tabular` (booktabs table), `raw_latex`, `tex` (escape), `rank_marks` (which values are best and second; with only two different values the worse one is not marked), `HEADS` (short column heads of the built-in metrics), `PALETTE` (Okabe–Ito, policy first). `decimals` fixes the decimals per metric for the whole report: 2 for rates and values up to 1, else 1.
 
@@ -40,7 +40,7 @@ Helpers: `tabular` (booktabs table), `raw_latex`, `tex` (escape), `rank_marks` (
 
 ## Tests
 
-`test_table_marks_best_and_second`; the rest through `test_report_renders_to_pdf`.
+`test_table_marks_best_and_second`, `test_route_plot_has_the_five_views`; the rest through `test_report_renders_to_pdf`.
 
 ## Related
 

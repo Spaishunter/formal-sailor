@@ -16,8 +16,8 @@ Lets `sailor-sim view --policy FOLDER` sail a planner's policy without the viewe
 | Name | Meaning |
 |---|---|
 | `GROUP = "sailor_sim.policies"` | the entry-point group planners register under |
-| `RunOptions(scenario, start, seed, forecast_seed=None)` | what the command line says about the mission: scenario JSON override, departure time (ISO, UTC), seed; `forecast_seed` (set by `eval-policy` with `forecast_per_seed`) replaces the seed of the planner's synthetic forecast errors |
-| `PolicySource` (protocol) | `name`; `comparisons` (controllers `--baselines` sails beside the policy); optional `comparisons_scenario_only` (True = these controllers depend on the scenario only, so `eval-policy` shares their cached episodes between policies, [evaluation.rollouts](../evaluation/evaluation.rollouts.md)); `matches(folder) -> bool`; `runner_factory(folder, env, opts, controller=None) -> (new_runner, state_names)` |
+| `RunOptions(scenario, start, seed, forecast_seed=None, record_plans=False)` | what the command line says about the mission: scenario JSON override, departure time (ISO, UTC), seed; `forecast_seed` (set by `eval-policy` with `forecast_per_seed`) replaces the seed of the planner's synthetic forecast errors; `record_plans` (set by `eval-policy` for policy agents) asks the runner to record where its plans expect the drone |
+| `PolicySource` (protocol) | `name`; `comparisons` (controllers `--baselines` sails beside the policy); optional `comparisons_scenario_only` (True = these controllers depend on the scenario only, so `eval-policy` shares their cached episodes between policies, [evaluation.rollouts](../evaluation/evaluation.rollouts.md)); `matches(folder) -> bool`; `runner_factory(folder, env, opts, controller=None) -> new_runner` |
 | `sources()` | the installed sources, in entry-point order |
 | `find_source(folder, registered=None)` | the one source that recognises the folder; `ValueError` if none or several do |
 
@@ -31,9 +31,21 @@ rhplan = "planners.rhplan.view:SOURCE"     # sailor-rhplan run folders
 
 ## How it works
 
-[viewer.cli](viewer.cli.md) loads the map with `utils.maps.load_map`, asks `find_source` for each `--policy` folder, and calls `runner_factory`. The factory returns a function that builds a fresh mission runner (the viewer calls it again on restart) and the weather state names for the side panel (or `None`). With `--baselines`, the viewer calls `runner_factory(..., controller=c)` for each `c` in the first matching source's `comparisons`.
+[viewer.cli](viewer.cli.md) loads the map with `utils.maps.load_map`, asks `find_source` for each `--policy` folder, and calls `runner_factory`. It returns a function that builds a fresh mission runner (the viewer calls it again on restart). With `--baselines`, the viewer calls `runner_factory(..., controller=c)` for each `c` in the first matching source's `comparisons`.
 
-A runner is duck-typed. [viewer.app](viewer.app.md) and [viewer.multi](viewer.multi.md) use `step() -> bool`, `sim`, `done`, `k`, `mission`, `rs` (base and checkpoints), `state`, `controller` and `result`. Optionally they also use `risk_map`, `risk_key`, `risk_threshold` and `info_lines` for the risk overlays and the panel. `planner.execute.MissionRunner` and `rhplan.runner.RHMissionRunner` both provide them.
+A runner is duck-typed. [viewer.app](viewer.app.md), [viewer.multi](viewer.multi.md) and [evaluation.rollouts](../evaluation/evaluation.rollouts.md) use `step() -> bool`, `sim`, `done`, `k`, `hours`, `mission` (`n_cp`, optional `failed`), `rs` (`base_cell`, `checkpoint_cells`, `scenario.checkpoints` with `x_km`/`y_km`, `scenario.base_xy_km`), `controller` (optional `action`) and `result` (`outcome`, `mission`, `hours`, `lost_reason`).
+
+Everything the viewer shows about the planner comes from the runner, so the viewer knows no planner's internals (no V_ret, weather states or plans). All optional:
+
+| Hook | Used for |
+|---|---|
+| `info_lines() -> [str]` | the mission block of the single viewer's info panel (default: mission time and checkpoints) |
+| `brief_lines() -> [str]` | the planner's lines in each boat's block of the multi-policy viewer, e.g. action, monitor, weather (default: the controller's `action`) |
+| `risk_map() -> [y, x] or None` | the `return risk` background; without it the background is not offered |
+| `risk_key()` | hashable; the risk map is redrawn when it changes |
+| `risk_legend() -> (threshold, label)` | the colour scale runs 0 to 2 × threshold, so the threshold is mid-scale; the colour-bar label |
+
+ `eval-policy` also reads an optional `planned_states()` (rows `hours, iy, ix, p`, or None) for view (e) of its report ([evaluation.rollouts](../evaluation/evaluation.rollouts.md)). `planner.execute.MissionRunner` and `rhplan.base.runner.RHMissionRunner` provide every hook.
 
 ## Gotchas
 

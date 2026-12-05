@@ -15,8 +15,6 @@ Needs ``pip install -e ".[copernicus]"`` and two free accounts:
 from __future__ import annotations
 
 import calendar
-import hashlib
-import json
 import tempfile
 import zipfile
 from dataclasses import dataclass, replace
@@ -28,6 +26,7 @@ import numpy as np
 import xarray as xr
 
 from ..utils.angles import bearing_deg, to_components, uv_to_speed_dir
+from ..utils.jsonio import stable_hash
 from .fetch import RawField
 from .grid import GridSpec
 from .sources import Source, Variable, variable
@@ -143,7 +142,7 @@ def _box(grid: GridSpec, step: float) -> tuple[float, float, float, float]:
 
 
 def _name(prefix: str, request: dict) -> str:
-    h = hashlib.sha1(json.dumps(request, sort_keys=True).encode()).hexdigest()[:12]
+    h = stable_hash(request, 12, "sha1")
     return f"{prefix}_{h}.nc"
 
 
@@ -311,12 +310,6 @@ def _hourly(src_t: np.ndarray, a: np.ndarray, target: np.ndarray) -> np.ndarray:
     return out
 
 
-def _speed_dir(u: np.ndarray, v: np.ndarray, convention: str) -> tuple[np.ndarray, np.ndarray]:
-    """Speed and compass direction from east/north motion components."""
-    speed, deg = uv_to_speed_dir(u, v, convention)
-    return speed.astype(np.float32), deg.astype(np.float32)
-
-
 def to_raw(source: Source, paths: list[Path], start: date, end: date) -> RawField:
     """Convert downloaded files of one source into a RawField on hourly times."""
     ds = _open(paths)
@@ -337,7 +330,7 @@ def to_raw(source: Source, paths: list[Path], start: date, end: date) -> RawFiel
             raise CopernicusError(f"ERA5 files lack {missing.size} hours, first {missing[0]}")
         idx = np.searchsorted(src_t, target)
         u, v = flat("u10")[idx], flat("v10")[idx]
-        values["wind_speed"], values["wind_direction"] = _speed_dir(u, v, "from")
+        values["wind_speed"], values["wind_direction"] = uv_to_speed_dir(u, v, "from")
         values["wind_gusts"] = flat("fg10")[idx]
         values["pressure_msl"] = flat("msl")[idx] / 100.0           # Pa -> hPa
         values["precipitation"] = flat("tp")[idx] * 1000.0          # m -> mm
@@ -356,7 +349,7 @@ def to_raw(source: Source, paths: list[Path], start: date, end: date) -> RawFiel
     elif source is CMEMS_CURRENTS:
         u = _hourly(src_t, flat("utotal"), target)
         v = _hourly(src_t, flat("vtotal"), target)
-        values["current_speed"], values["current_direction"] = _speed_dir(u, v, "to")
+        values["current_speed"], values["current_direction"] = uv_to_speed_dir(u, v, "to")
     else:
         raise ValueError(f"not a Copernicus source: {source.key}")
 

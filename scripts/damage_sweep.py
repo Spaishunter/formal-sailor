@@ -1,4 +1,4 @@
-"""Damage-model sensitivity sweep on the behaviour test maps (eval-policy, level c).
+r"""Damage-model sensitivity sweep on the behaviour test maps (eval-policy, level c).
 
 The Saildrone's damage hazard (proposal eq. (1), ``Vessel.hazard_rate``) has
 guessed parameters. For each factor f the three rates (``damage_base_per_h``,
@@ -24,7 +24,9 @@ rates of all runs. Run from the repository root:
         --maps maze,storm_window,wind_channel,storm_maze,turn_back \
         --factors 0.25,0.5,1,2,4 --out data/results/eval/damage_sweep --workers 5
 
-    python scripts/damage_sweep.py --policy data/results/diag/maze         --param damage_gust_limit_mps --values 16,19,22,26,30,34         --out data/results/eval/damage_sweep_gust_limit --workers 5
+    python scripts/damage_sweep.py --policy data/results/diag/maze \
+        --param damage_gust_limit_mps --values 16,19,22,26,30,34 \
+        --out data/results/eval/damage_sweep_gust_limit --workers 5
 
 ``--summarize-only`` rebuilds the CSV files from the finished runs.
 """
@@ -69,8 +71,9 @@ def scaled(vessel: str, f: float) -> dict[str, float]:
     return {PARAM: f} if PARAM else {k: float(getattr(base, k)) * f for k in SCALED}
 
 
-def write_config(base_cfg: dict, maps: list[str], f: float, policy: Path, out: Path) -> Path:
-    """The eval config of factor ``f`` and its map scenarios; returns the config path."""
+def write_config(base_cfg: dict, maps: list[str], f: float, out: Path) -> Path:
+    """The eval config of setting ``f`` and its map scenarios; returns the config path.
+    The agents are not in the config: ``agent_flags`` gives them to eval-policy."""
     chosen = [m for m in base_cfg["maps"] if m["id"] in maps]
     missing = set(maps) - {m["id"] for m in chosen}
     if missing:
@@ -85,13 +88,8 @@ def write_config(base_cfg: dict, maps: list[str], f: float, policy: Path, out: P
         p.parent.mkdir(parents=True, exist_ok=True)
         p.write_text(json.dumps(sc, indent=2), encoding="utf-8")
         cfg_maps.append({**m, "source": str(Path(m["source"]).resolve()), "scenario": str(p.resolve())})
-    baselines = []
-    if not is_nominal(f):
-        true = scaled("saildrone", f)
-        baselines.append({"name": "rh-nominal", "policy": str(policy.resolve()),
-                          "settings": {"damage": {}, "true_damage": true}})
-    baselines += [{"name": c, "controller": c} for c in CONTROLLERS]
-    cfg = {"maps": cfg_maps, "baselines": baselines, "metrics": base_cfg.get("metrics"),
+    cfg = {"maps": cfg_maps, "forecast_per_seed": bool(base_cfg.get("forecast_per_seed", False)),
+           "metrics": base_cfg.get("metrics"),
            "report": {**(base_cfg.get("report") or {}),
                       "title": f"{label(f).capitalize()} (planner with the true and the nominal damage model)"}}
     p = out / "configs" / f"{tag(f)}.yaml"
@@ -99,6 +97,16 @@ def write_config(base_cfg: dict, maps: list[str], f: float, policy: Path, out: P
     p.write_text("# written by scripts/damage_sweep.py\n" + yaml.safe_dump(cfg, sort_keys=False),
                  encoding="utf-8")
     return p
+
+
+def agent_flags(f: float, policy: Path) -> list[str]:
+    """eval-policy flags of the agents: the planner with the nominal model as
+    ``rh-nominal`` (unless ``f`` is the nominal setting) and the controllers."""
+    flags = []
+    if not is_nominal(f):
+        settings = {"damage": {}, "true_damage": scaled("saildrone", f)}
+        flags += ["--compare", f"rh-nominal={policy}", "--settings", f"rh-nominal={json.dumps(settings)}"]
+    return flags + ["--baselines", ",".join(CONTROLLERS)]
 
 
 def summarize(out: Path, factors: list[float]) -> pl.DataFrame:
@@ -149,10 +157,11 @@ def main(argv: list[str] | None = None) -> int:
         from simulator.evaluation.cli import main as eval_policy
         base_cfg = yaml.safe_load(a.base_config.read_text(encoding="utf-8"))
         for f in factors:
-            cfg = write_config(base_cfg, maps, f, a.policy, a.out)
+            cfg = write_config(base_cfg, maps, f, a.out)
             print(f"== {label(f)}: {cfg}", flush=True)
             rc = eval_policy(["--policy", str(a.policy), "--config", str(cfg), "--out",
-                              str(a.out / "runs" / tag(f)), "--workers", str(a.workers), "--no-report"])
+                              str(a.out / "runs" / tag(f)), "--preset", "all", "--workers",
+                              str(a.workers), "--no-report", *agent_flags(f, a.policy)])
             if rc:
                 print(f"eval-policy failed for {label(f)} (exit {rc})", file=sys.stderr)
                 return rc

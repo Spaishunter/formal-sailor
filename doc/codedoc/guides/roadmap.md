@@ -38,7 +38,7 @@ The forecast layer and storm cells are not used by the proposal and are optional
 
 Archived forecasts for the same grid and dates at several lead times, so the drone can act on a real forecast that is then scored against what actually happened.
 
-- **Wind: done (first version).** `sailor-map forecasts MAP` ([mapbuilder.forecasts](../mapbuilder/mapbuilder.forecasts.md)) fetches GFS wind speed, direction and gusts from the Open-Meteo Previous Runs API into `<map>_forecasts.nc` with a `lead_day` dimension; [rhplan.forecast](../rhplan/rhplan.forecast.md) `ArchivedForecast` reads it (`"kind": "archive"`). First use: Hurricane Erin, `data/scenarios/rh_virgin_islands_erin_gfs.json`.
+- **Wind: done (first version).** `sailor-map forecasts MAP` ([mapbuilder.forecasts](../mapbuilder/mapbuilder.forecasts.md)) fetches GFS wind speed, direction and gusts from the Open-Meteo Previous Runs API into `<map>_forecasts.nc` with a `lead_day` dimension; [planners.utils.forecast](../planners-utils/planners.utils.forecast.md) `ArchivedForecast` reads it (`"kind": "archive"`). First use: Hurricane Erin, `data/scenarios/rh_virgin_islands_erin_gfs.json`.
 - **Waves and currents: not available.** The marine API has no archived runs (nulls for `_previous_dayN`, [open-meteo › Forecast APIs](../reference/open-meteo.md#forecast-apis)); they stay recorded weather + synthetic errors, as the updated proposal says.
 - Still to do: fit the error sizes of `ForecastSpec` (waves, currents) from the wind archive; ECMWF wind forecasts if Open-Meteo archives gusts for `ecmwf_ifs025` later (GFS differs from the ECMWF recorded weather, [mapbuilder.forecasts › Gotchas](../mapbuilder/mapbuilder.forecasts.md#gotchas)).
 

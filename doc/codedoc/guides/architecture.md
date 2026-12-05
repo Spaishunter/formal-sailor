@@ -13,12 +13,17 @@ pyproject.toml          package metadata, dependencies, entry points, pytest con
 src/simulator/          the simulator (import name `simulator`)
   mapbuilder/           component 1: map builder, `sailor-map`
   engine/               environment, vessels, simulation loop, batch copies of the physics
+  mapgen/               map generators without network: synthetic maps, testmaps/ (one module per map, `eval-maps`), paths/ (expected best paths)
   viewer/               interactive viewer and `sailor-sim` command
   utils/                helpers shared by the simulator and the planners: angles, maps, statistics, process pools, JSON, figures
   evaluation/           policy evaluation against baselines over maps x seeds, PDF report, `eval-policy`
 src/planners/           the planners (import name `planners`), built on the simulator
   planner/              MDP abstraction, synthesis, monitor, evaluation, `sailor-plan`
   rhplan/               receding-horizon planner (updated proposal), `sailor-rhplan`
+    base/               the planner over the reachable states: window MDP, synthesis, policy, mission loop
+    extensions/         coarse states, exact LP, Pareto sweep, BRUE, benchmarks
+  baselines/            Policy (parent of every policy) and the baseline policies; shared by both planners
+  utils/                reusable parts of the planners: forecasts, geometry over the water cells
 tests/                  pytest suite, network mocked
 doc/codedoc/            these notes (plain Markdown, one sub folder per package)
 doc/reports/            course reports
@@ -30,17 +35,19 @@ data/                   gitignored except scenarios/
   results/              local only: planner results (report.md, figures, summary.json, models); eval/ for eval-policy
 ```
 
-Notes per package: [mapbuilder](../mapbuilder/mapbuilder.md), [engine](../engine/engine.md), [viewer.app](../viewer/viewer.app.md), [utils](../utils/utils.md), [evaluation](../evaluation/evaluation.md), [planner](../planner/planner.md), [rhplan](../rhplan/rhplan.md); tests in [testing](../reference/testing.md), scenarios in [planner.scenario](../planner/planner.scenario.md).
+Notes per package: [mapbuilder](../mapbuilder/mapbuilder.md), [engine](../engine/engine.md), [viewer.app](../viewer/viewer.app.md), [utils](../utils/utils.md), [evaluation](../evaluation/evaluation.md), [planner](../planner/planner.md), [rhplan](../rhplan/rhplan.md), [baselines](../baselines/baselines.md), [planners.utils](../planners-utils/planners.utils.md); tests in [testing](../reference/testing.md), scenarios in [planner.scenario](../planner/planner.scenario.md).
 
 ## Two packages
 
-The simulator (`simulator`: map builder, engine, viewer, utils, evaluation) and the planners (`planners`: `planner`, `rhplan`) are separate top-level packages with a one-way dependency:
+The simulator (`simulator`: map builder, engine, viewer, utils, evaluation) and the planners (`planners`: `planner`, `rhplan`, `baselines`, `utils`) are separate top-level packages with a one-way dependency:
 
 ```mermaid
 flowchart LR
     subgraph planners
         planner
         rhplan
+        baselines
+        putils[utils]
     end
     subgraph simulator
         mapbuilder
@@ -50,6 +57,10 @@ flowchart LR
         evaluation
     end
     rhplan --> planner
+    rhplan --> baselines
+    planner --> baselines
+    rhplan --> putils
+    baselines --> putils
     planners --> simulator
     viewer -. entry points .-> planners
     evaluation -. entry points .-> planners
@@ -57,6 +68,7 @@ flowchart LR
 
 - `planners` imports `simulator`; `simulator` never imports `planners`. `tests/test_layout.py` checks this.
 - Code that more than one planner needs, or that is not about planning at all, goes into the simulator: the batch physics in [engine.batch](../engine/engine.batch.md) and [engine.batch_torch](../engine/engine.batch_torch.md), generic helpers in [utils](../utils/utils.md). `rhplan` still builds on the original planner's scenario (`planner.scenario`).
+- Code both planners need that is about policies goes into `planners/baselines/`: the parent class `Policy` and the baseline policies ([baselines](../baselines/baselines.md)). Reusable parts that are not policies (forecasts, geometry over the water cells) go into `planners/utils/` ([planners.utils](../planners-utils/planners.utils.md)). Every policy is a child of `Policy`; a planner's own policies (`RHPolicy`, `BRUEPolicy`, `PlannerPolicy`) are too, so there is one copy of each baseline rule.
 - The viewer sails a planner's policy without importing it: each planner registers a policy source under the entry-point group `sailor_sim.policies` in `pyproject.toml` ([viewer.policies](../viewer/viewer.policies.md)). `eval-policy` loads policies the same way ([evaluation](../evaluation/evaluation.md)), so a planner that the viewer can sail can also be evaluated. A new planner adds a `view.py` and one entry point line; after changing entry points, reinstall (`uv pip install --python .venv -e ".[dev]"`).
 
 ## Data flow between components
@@ -75,7 +87,7 @@ flowchart LR
     DS --> MDP
 ```
 
-The **map dataset** is the contract between the map builder and everything after it. Its format is documented in [dataset-format](../reference/dataset-format.md), and every component reads it with `load_map` ([mapbuilder.build › load_map](../mapbuilder/mapbuilder.build.md#load_map)). The planned components only read the dataset, so they don't depend on Open-Meteo or the network.
+The **map dataset** is the contract between the map builder and everything after it. Its format is documented in [dataset-format](../reference/dataset-format.md), and every component reads it with `load_map` ([utils.maps › load_map](../utils/utils.maps.md)). The planned components only read the dataset, so they don't depend on Open-Meteo or the network.
 
 ## Design decisions
 

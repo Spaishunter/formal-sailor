@@ -11,7 +11,6 @@
 
 from __future__ import annotations
 
-import json
 import math
 import time
 from collections import deque
@@ -287,6 +286,3 @@ def eta_minutes(weight: float, budget: dict[str, float]) -> float:
     per_hour = budget.get("hour", math.inf)
     return max((weight / per_min) - 1, 0) + max((weight / per_hour) - 1, 0) * 60
 
-
-def dumps(obj) -> str:
-    return json.dumps(obj, sort_keys=True, default=str)

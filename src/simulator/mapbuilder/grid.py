@@ -17,6 +17,8 @@ from functools import cached_property
 import numpy as np
 from pyproj import CRS, Transformer
 
+from ..utils.maps import centred_axis
+
 
 @dataclass(frozen=True)
 class GridSpec:
@@ -34,6 +36,20 @@ class GridSpec:
             raise ValueError(f"cell size must be positive, got {self.cell_km} km")
         if self.size < 1:
             raise ValueError(f"map size N must be >= 1, got {self.size}")
+
+    @classmethod
+    def from_attrs(cls, attrs, *, cell_km: float | None = None, size: int | None = None,
+                   centre: tuple[float, float] | None = None) -> GridSpec:
+        """The grid of a map, from its attributes (the inverse of ``as_attrs``).
+        ``cell_km`` and ``size`` replace the attributes' values; ``centre`` (lat, lon)
+        stands in when the map has none. KeyError when a value is missing."""
+        if centre is not None and "grid_centre_lat" not in attrs:
+            lat, lon = centre
+        else:
+            lat, lon = attrs["grid_centre_lat"], attrs["grid_centre_lon"]
+        return cls(float(lat), float(lon),
+                   float(attrs["grid_cell_km"] if cell_km is None else cell_km),
+                   int(attrs["grid_size"] if size is None else size))
 
     # --- projection -------------------------------------------------------
     @property
@@ -73,7 +89,7 @@ class GridSpec:
     @cached_property
     def x_km(self) -> np.ndarray:
         """Cell-centre x coordinates (km), shape [N]."""
-        return (np.arange(self.size) - (self.size - 1) / 2.0) * self.cell_km
+        return centred_axis(self.size, self.cell_km)
 
     @property
     def y_km(self) -> np.ndarray:

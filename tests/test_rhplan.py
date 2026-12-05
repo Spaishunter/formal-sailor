@@ -10,17 +10,20 @@ import pytest
 import scipy.sparse as sp
 
 from simulator.engine import VESSELS
-from simulator.engine.environment import Environment, synthetic_season
+from simulator.engine.environment import Environment
+from simulator.mapgen.synthetic import synthetic_season
 from simulator.engine.batch import BatchSim
-from planners.rhplan.abstraction import WindowModel, build_window, checkpoint_bits
-from planners.rhplan.config import ForecastSpec, RHScenario
-from planners.rhplan.forecast import (PerfectForecast, SyntheticForecast, forecast_truth,
-                                      make_forecaster)
-from planners.rhplan.runner import (ModelStore, RHPlanner, RHPolicyController,
-                                    ThresholdController, WaypointController, run_mission,
-                                    run_mission_mdp)
-from planners.rhplan.synth import (INF, Progress, almost_sure_safe, forward_eval, solve_lagrange,
-                                   solve_lp, solve_safety, synthesize)
+from planners.utils.forecast import (ForecastSpec, PerfectForecast, SyntheticForecast,
+                                         forecast_truth, make_forecaster)
+from planners.baselines.waypoint import ThresholdPolicy, WaypointPolicy
+from planners.rhplan.base.abstraction import WindowModel, build_window, checkpoint_bits
+from planners.rhplan.base.config import RHScenario
+from planners.rhplan.base.planner import ModelStore, RHPlanner
+from planners.rhplan.base.policy import RHPolicy
+from planners.rhplan.base.runner import run_mission, run_mission_mdp
+from planners.rhplan.base.synth import (INF, Progress, almost_sure_safe, forward_eval, solve_lagrange,
+                                        solve_safety, synthesize)
+from planners.rhplan.extensions.lp import solve_lp
 
 
 # --- batch simulator: hazard integration and visited cells -----------------------------------
@@ -121,7 +124,7 @@ def small(season):
 
 
 def test_window_rows_are_distributions_and_checkpoints_are_marked(small):
-    m = small["store"].get(small["env"].times[48])
+    m = small["store"].get(small["env"].times[48], small["rs"].base)
     assert m.horizon == small["sc"].window_steps
     for T in m.T + m.T0:
         np.testing.assert_allclose(np.asarray(T.sum(axis=1)).ravel(), 1.0, atol=1e-9)
@@ -135,7 +138,7 @@ def test_window_rows_are_distributions_and_checkpoints_are_marked(small):
 
 
 def test_window_model_save_load(small, tmp_path):
-    m = small["store"].get(small["env"].times[48])
+    m = small["store"].get(small["env"].times[48], small["rs"].base)
     m.save(tmp_path / "w.npz")
     m2 = WindowModel.load(tmp_path / "w.npz")
     assert m2.horizon == m.horizon and m2.n_cp == m.n_cp and m2.issue == m.issue
@@ -315,7 +318,7 @@ def test_progress_counter_and_terminal_value(small):
 def test_controllers_and_levels_run(small):
     env, rs, sc, store, pl = (small[k] for k in ("env", "rs", "sc", "store", "planner"))
     when = env.times[24 * 3]
-    for ctl in (RHPolicyController(), WaypointController(), ThresholdController()):
+    for ctl in (RHPolicy(), WaypointPolicy(), ThresholdPolicy()):
         r = run_mission(env, rs, sc, ctl, store, pl, when, seed=2)
         assert r.outcome in ("success", "lost", "aborted", "timeout")
         assert 0 <= r.k_final <= 2
@@ -325,6 +328,29 @@ def test_controllers_and_levels_run(small):
             assert len(r.windows) == int(np.floor(r.hours / sc.replan_hours - 1e-9)) + 1 or r.success
     a = run_mission_mdp(rs, sc, store, pl, when, seed=2)
     assert a.outcome in ("success", "lost", "aborted", "timeout")
+
+
+def test_runner_records_where_the_plans_expect_the_drone(small):
+    from planners.rhplan.base.runner import RHMissionRunner
+    env, rs, sc, store, pl = (small[k] for k in ("env", "rs", "sc", "store", "planner"))
+    when = env.times[24 * 3]
+    off = RHMissionRunner(env, rs, sc, RHPolicy(), store, pl, when, seed=2)
+    while off.step():
+        pass
+    assert off.planned_states() is None                             # off unless asked for
+    run = RHMissionRunner(env, rs, sc, RHPolicy(record_plans=True), store, pl, when, seed=2)
+    while run.step():
+        pass
+    rows = run.planned_states()
+    assert rows and {r["hours"] for r in rows} == {w["step"] * sc.step_hours for w in run.ctx.windows}
+    assert all(1e-3 <= r["p"] <= 1 + 1e-9 and rs.index[r["iy"], r["ix"]] >= 0 for r in rows)
+    base = rs.cells[rs.base]
+    assert any(r["hours"] == 0 and (r["iy"], r["ix"]) == tuple(base) and r["p"] > 0.99 for r in rows)  # departs there
+    # the cell marginals of the forward pass: alive or done mass, which is 1 - Pr(lost so far)
+    plan = run.controller.plan
+    ev = forward_eval(store.get(plan.issue, plan.s0[2]), pl.prog, plan, cells=True)
+    assert ev["cells"].shape[1] == rs.n_cells
+    assert abs(ev["cells"][-1].sum() - (1 - ev["lost"])) < 1e-6
 
 
 def test_mission_tasks_split_level_a_by_run_and_b_c_by_controller():
@@ -365,7 +391,7 @@ def test_spawned_workers_give_the_serial_missions(small, monkeypatch):
 
 def test_carry_budget_shrinks_the_window_bound(small):
     sc = small["sc"].replace(budget="carry", delta=0.05)
-    ctl = RHPolicyController()
+    ctl = RHPolicy()
     ctl.spent = 0.04
     assert ctl.window_delta(sc) == pytest.approx(0.01)
 
@@ -503,8 +529,8 @@ def test_land_margin_counts_paths_near_the_coast_as_grounded(season):
 def test_land_margin_keeps_the_planner_off_the_coast(small):
     env, rs, sc = small["env"], small["rs"], small["sc"]
     off = RHScenario(**{**sc.__dict__, "land_margin_km": 0.0})
-    m_on = small["store"].get(env.times[48])
-    m_off = ModelStore(small["store"].fc, rs, off).get(env.times[48])
+    m_on = small["store"].get(env.times[48], rs.base)
+    m_off = ModelStore(small["store"].fc, rs, off).get(env.times[48], rs.base)
     assert m_on.meta["land_margin_km"] == pytest.approx(env.cell_km / (2 * sc.samples_side))
     lost_on = sum(T[:, m_on.lost_col].sum() for T in m_on.T)
     lost_off = sum(T[:, m_off.lost_col].sum() for T in m_off.T)
@@ -514,14 +540,14 @@ def test_land_margin_keeps_the_planner_off_the_coast(small):
 def test_viewer_sails_a_receding_horizon_mission(small):
     import matplotlib
     matplotlib.use("Agg")
-    from planners.rhplan.runner import RHMissionRunner
+    from planners.rhplan.base.runner import RHMissionRunner
     from simulator.viewer.app import RETURN_RISK, Viewer
     env, rs, sc, store, pl = (small[k] for k in ("env", "rs", "sc", "store", "planner"))
-    r = RHMissionRunner(env, rs, sc, RHPolicyController(), store, pl, env.times[72], seed=1)
+    r = RHMissionRunner(env, rs, sc, RHPolicy(), store, pl, env.times[72], seed=1)
     for _ in range(400):
         r.step()
     v = Viewer(r.sim, runner=r, restart=lambda: RHMissionRunner(
-        env, rs, sc, RHPolicyController(), store, pl, env.times[72], seed=1))
+        env, rs, sc, RHPolicy(), store, pl, env.times[72], seed=1))
     assert RETURN_RISK in v.fields
     v.field = RETURN_RISK
     v.update(0, advance=False)
@@ -533,15 +559,15 @@ def test_viewer_sails_a_receding_horizon_mission(small):
 def test_multi_viewer_sails_the_planner_and_baselines_side_by_side(small):
     import matplotlib
     matplotlib.use("Agg")
-    from planners.rhplan.runner import RHMissionRunner, ThresholdController, WaypointController
+    from planners.rhplan.base.runner import RHMissionRunner
     from simulator.viewer.multi import MultiViewer
     env, rs, sc, store, pl = (small[k] for k in ("env", "rs", "sc", "store", "planner"))
 
     def factory(make):
         return lambda: RHMissionRunner(env, rs, sc, make(), store, pl, env.times[72], seed=1)
-    v = MultiViewer([("rh-policy", factory(RHPolicyController), None),
-                     ("waypoint", factory(WaypointController), None),
-                     ("threshold", factory(ThresholdController), None)])
+    v = MultiViewer([("rh-policy", factory(RHPolicy)),
+                     ("waypoint", factory(WaypointPolicy)),
+                     ("threshold", factory(ThresholdPolicy))])
     for _ in range(3):
         v.update(None)
     blocks = v._blocks()
@@ -549,14 +575,18 @@ def test_multi_viewer_sails_the_planner_and_baselines_side_by_side(small):
 
 
 # --- reachable states only ----------------------------------------------------------------
-def test_reachable_only_model_gives_the_same_plan(small, season):
-    from planners.rhplan.abstraction import reachable_cells
-    from planners.rhplan.synth import synthesize
+def test_reachable_model_gives_the_plan_of_the_model_over_all_cells(small, season, monkeypatch):
+    from planners.rhplan.base import abstraction
+    from planners.rhplan.base.abstraction import reachable_cells
     env, rs = small["env"], small["rs"]
     sc = small["sc"].replace(step_hours=1, window_days=0.5, replan_hours=6)
     fc = make_forecaster(season, sc.forecast).issue(env.times[48], (sc.window_steps + 1))
-    full = build_window(fc, rs, sc, with_zero=False)
     part = build_window(fc, rs, sc, with_zero=False, origin=rs.base)
+    # the model over all cells: every cell counted as reachable
+    monkeypatch.setattr(abstraction, "reachable_cells",
+                        lambda *a: (np.ones_like(reachable_cells(*a)[0]), reachable_cells(*a)[1]))
+    full = build_window(fc, rs, sc, with_zero=False, origin=rs.base)
+    monkeypatch.undo()
     assert part.meta["rollouts"] < full.meta["rollouts"]
     for T in part.T:
         np.testing.assert_allclose(np.asarray(T.sum(axis=1)).ravel(), 1.0, atol=1e-9)
@@ -614,12 +644,13 @@ def test_late_steps_keep_the_executed_part_and_cover_the_window(small, season):
     env, rs = small["env"], small["rs"]                           # 1 day, replan after 12 h
     sc = small["sc"].replace(step_hours=3)                        # 3 h steps, late steps 3 or 6 h
     fc = make_forecaster(season, sc.forecast).issue(env.times[48], sc.window_hours + sc.step_hours)
-    base = build_window(fc, rs, sc, with_zero=True)
-    same = build_window(fc, rs, sc.replace(late_step_hours=(3,)), with_zero=True)
+    base = build_window(fc, rs, sc, with_zero=True, origin=rs.base)
+    same = build_window(fc, rs, sc.replace(late_step_hours=(3,)), with_zero=True, origin=rs.base)
     for A, B in zip(base.T + base.T0, same.T + same.T0):          # 3 h late steps: the same model
         assert abs(A - B).max() == 0
     for dt in (None, 600.0):
-        late = build_window(fc, rs, sc.replace(late_step_hours=(6,), late_est_dt_s=dt), with_zero=True)
+        late = build_window(fc, rs, sc.replace(late_step_hours=(6,), late_est_dt_s=dt), with_zero=True,
+                            origin=rs.base)
         assert late.horizon == 6 and late.meta["step_hours_list"] == [3, 3, 3, 3, 6, 6]
         assert late.meta["late_est_dt_s"] == dt
         for t in range(sc.replan_steps):                           # the executed part is unchanged
@@ -635,7 +666,7 @@ def test_late_steps_keep_the_executed_part_and_cover_the_window(small, season):
 
 
 def test_step_discounts_scale_with_the_step_length():
-    from planners.rhplan.synth import step_discounts
+    from planners.rhplan.base.synth import step_discounts
     m, prog = line_window(H=6)
     np.testing.assert_allclose(step_discounts(m, 0.9), 0.9)
     m.meta["step_hours_list"] = [m.step_hours] * 3 + [2 * m.step_hours] * 3
@@ -665,7 +696,7 @@ def wide():
 
 def test_coarse_groups_are_connected_ring_sectors_that_grow(wide):
     from scipy import ndimage
-    from planners.rhplan.abstraction import coarse_groups
+    from planners.rhplan.extensions.coarse import coarse_groups
     env, rs, sc = wide["env"], wide["rs"], wide["sc"].replace(coarsen=True)
     C = rs.n_cells
     cx, cy = env.x_km[rs.cells[:, 1]], env.y_km[rs.cells[:, 0]]
@@ -693,7 +724,7 @@ def test_coarse_groups_are_connected_ring_sectors_that_grow(wide):
 
 
 def test_coarse_window_shares_rows_after_the_switch_and_is_fine_before(wide):
-    from planners.rhplan.abstraction import coarse_groups
+    from planners.rhplan.extensions.coarse import coarse_groups
     env, rs, fc = wide["env"], wide["rs"], wide["fc"]
     sc = wide["sc"]
     fine = build_window(fc, rs, sc, with_zero=True, origin=rs.base)
@@ -751,7 +782,7 @@ def test_coarse_settings_are_checked_and_key_the_store(wide, season):
 
 def test_store_keys_reachable_models_by_cell(small, season):
     env, rs = small["env"], small["rs"]
-    sc = small["sc"].replace(reachable_only=True)
+    sc = small["sc"]
     store = ModelStore(make_forecaster(season, sc.forecast), rs, sc)
     m1 = store.get(env.times[48], rs.base)
     assert m1.meta["origin"] == rs.base and store.get(env.times[48], rs.base) is m1
@@ -769,26 +800,27 @@ def test_store_keeps_its_model_when_another_process_saved_it(small, season, tmp_
         Path(target).write_bytes(b"saved by another worker")
         raise PermissionError(5, "Access is denied")
     monkeypatch.setattr(Path, "replace", busy)
-    m = store.get(env.times[48])
+    m = store.get(env.times[48], rs.base)
     assert m.T and not list(store.dir.glob("*.tmp.npz"))
-    assert store.get(env.times[48]) is m
+    assert store.get(env.times[48], rs.base) is m
 
 # --- the naive tacking sailor -------------------------------------------------------------
 def _naive_runner(ds, base, cps, **kw):
-    from planners.rhplan.runner import NaiveController, RHMissionRunner
+    from planners.baselines.course import NaivePolicy
+    from planners.rhplan.base.runner import RHMissionRunner
     env = Environment(ds)
     sc = RHScenario(base_xy_km=base, checkpoints=cps, window_days=1, max_days=2, n_headings=8,
                     forecast=ForecastSpec(kind="perfect"))
     rs = sc.resolve(env)
     store = ModelStore(PerfectForecast(ds), rs, sc)
-    ctl = NaiveController(**kw)
+    ctl = NaivePolicy(**kw)
     r = RHMissionRunner(env, rs, sc, ctl, store, RHPlanner(store, rs, sc, env.cell_km),
                         env.times[0], seed=0, keep_track=True)
     return r, ctl
 
 
 def test_naive_tacks_upwind_on_a_timer():
-    from simulator.engine.environment import synthetic_map
+    from simulator.mapgen.synthetic import synthetic_map
     ds = synthetic_map(size=30, hours=48, wind_from_deg=0.0)
     r, ctl = _naive_runner(ds, (2.5, -42.5), ((2.5, 42.5),), tack_hours=2.0)
     sides, switches = [], []
@@ -804,7 +836,7 @@ def test_naive_tacks_upwind_on_a_timer():
 
 
 def test_naive_sails_around_an_island():
-    from simulator.engine.environment import synthetic_map
+    from simulator.mapgen.synthetic import synthetic_map
     ds = synthetic_map(size=30, hours=72, wind_from_deg=0.0)
     env = Environment(ds)
     # island: x in (-47.5, -27.5), |y| < 10; the straight line from the base to the
@@ -819,7 +851,7 @@ def test_naive_sails_around_an_island():
 
 # --- published comparison policies: isochrone routing, Jaulin-Le Bars line following ----
 def _ctl_runner(ds, base, cps, ctl):
-    from planners.rhplan.runner import RHMissionRunner
+    from planners.rhplan.base.runner import RHMissionRunner
     env = Environment(ds)
     sc = RHScenario(base_xy_km=base, checkpoints=cps, window_days=1, max_days=2, n_headings=8,
                     forecast=ForecastSpec(kind="perfect"))
@@ -830,7 +862,7 @@ def _ctl_runner(ds, base, cps, ctl):
 
 
 def test_line_following_law_matches_the_paper():
-    from planners.rhplan.routing import line_following_heading as lf
+    from planners.baselines.routing import line_following_heading as lf
     a, b = (0.0, 0.0), (0.0, 100.0)                  # line to the north
     # wind from the north: close-hauled, q decides the tack
     h, q = lf((0.0, 10.0), a, b, 0.0, r=5.0, zeta_deg=50.0, q=1)
@@ -848,8 +880,8 @@ def test_line_following_law_matches_the_paper():
 
 def test_isochrone_route_stays_on_water_and_is_fastest_on_the_forecast():
     from simulator.engine import VESSELS
-    from simulator.engine.environment import synthetic_map
-    from planners.rhplan.routing import Grid, isochrone_route, speed_table
+    from simulator.mapgen.synthetic import synthetic_map
+    from planners.baselines.routing import Grid, isochrone_route, speed_table
     ds = synthetic_map(size=30, hours=48, wind_from_deg=0.0)
     env = Environment(ds)
     sc = RHScenario(base_xy_km=(-37.5, -42.5), checkpoints=((-37.5, 42.5),), forecast=ForecastSpec(kind="perfect"))
@@ -867,10 +899,10 @@ def test_isochrone_route_stays_on_water_and_is_fastest_on_the_forecast():
 
 
 def test_isochrone_and_line_following_sail_around_an_island_upwind():
-    from simulator.engine.environment import synthetic_map
-    from planners.rhplan.routing import IsochroneController, LineFollowingController
+    from simulator.mapgen.synthetic import synthetic_map
+    from planners.baselines.routing import IsochronePolicy, LineFollowingPolicy
     ds = synthetic_map(size=30, hours=72, wind_from_deg=0.0)
-    for ctl in (IsochroneController(), LineFollowingController()):
+    for ctl in (IsochronePolicy(), LineFollowingPolicy()):
         # island at x in (-47.5, -27.5), |y| < 10, straight across it and against the wind
         r = _ctl_runner(ds, (-37.5, -42.5), ((-37.5, 42.5),), ctl)
         while r.step():
@@ -885,7 +917,7 @@ def test_polar_file_is_the_vessel_polar_in_knots():
     import io
     import math
     wr = pytest.importorskip("weatherrouting")
-    from planners.rhplan.external import MPS_TO_KN, polar_text
+    from planners.baselines.external import MPS_TO_KN, polar_text
     v = VESSELS["saildrone"](heading_deg=0.0)
     polar = wr.Polar("", f=io.StringIO(polar_text(VESSELS["saildrone"])))
     for tws in (3.0, 7.0, 12.0):                     # m/s
@@ -895,8 +927,8 @@ def test_polar_file_is_the_vessel_polar_in_knots():
 
 
 def test_forecast_wind_is_where_it_comes_from_in_mps():
-    from simulator.engine.environment import synthetic_map
-    from planners.rhplan.external import ForecastWind, MapGeo
+    from simulator.mapgen.synthetic import synthetic_map
+    from planners.baselines.external import ForecastWind, MapGeo
     env = Environment(synthetic_map(size=30, hours=24, wind_from_deg=0.0))
     geo = MapGeo(env)
     lat, lon = geo.latlon(12.5, -7.5)
@@ -910,7 +942,7 @@ def test_forecast_wind_is_where_it_comes_from_in_mps():
 
 def test_missing_weatherrouting_gives_the_install_hint(monkeypatch):
     import sys
-    from planners.rhplan import external
+    from planners.baselines import external
     from planners.rhplan.pipeline import DEFAULT_CONTROLLERS, check_controllers
     monkeypatch.setitem(sys.modules, "weatherrouting", None)          # import fails
     assert not external.available()
@@ -923,10 +955,10 @@ def test_missing_weatherrouting_gives_the_install_hint(monkeypatch):
 
 def test_gweatherrouting_sails_around_an_island_upwind():
     pytest.importorskip("weatherrouting")
-    from simulator.engine.environment import synthetic_map
-    from planners.rhplan.external import GWeatherRoutingController
+    from simulator.mapgen.synthetic import synthetic_map
+    from planners.baselines.external import GWeatherRoutingPolicy
     ds = synthetic_map(size=30, hours=72, wind_from_deg=0.0)
-    ctl = GWeatherRoutingController()
+    ctl = GWeatherRoutingPolicy()
     # island at x in (-47.5, -27.5), |y| < 10, straight across it and against the wind
     r = _ctl_runner(ds, (-37.5, -42.5), ((-37.5, 42.5),), ctl)
     r.step()
@@ -943,9 +975,9 @@ def test_gweatherrouting_sails_around_an_island_upwind():
 
 def test_gweatherrouting_replans_on_each_forecast_and_checkpoint():
     pytest.importorskip("weatherrouting")
-    from simulator.engine.environment import synthetic_map
-    from planners.rhplan.external import GWeatherRoutingController
-    from planners.rhplan.runner import RHMissionRunner
+    from simulator.mapgen.synthetic import synthetic_map
+    from planners.baselines.external import GWeatherRoutingPolicy
+    from planners.rhplan.base.runner import RHMissionRunner
     ds = synthetic_map(size=30, hours=48, wind_from_deg=90.0)
     env = Environment(ds)
     sc = RHScenario(base_xy_km=(22.5, -22.5), checkpoints=((22.5, 2.5), (2.5, 2.5)), step_hours=3,
@@ -953,10 +985,10 @@ def test_gweatherrouting_replans_on_each_forecast_and_checkpoint():
                     forecast=ForecastSpec(kind="perfect"))
     rs = sc.resolve(env)
     store = ModelStore(PerfectForecast(ds), rs, sc)
-    ctl = GWeatherRoutingController()
+    ctl = GWeatherRoutingPolicy()
     calls = []
-    route = ctl._route
-    ctl._route = lambda ctx, sim, s: (calls.append((s.k, str(ctx.issue))), route(ctx, sim, s))
+    route = ctl.plan_route
+    ctl.plan_route = lambda ctx, sim, s: (calls.append((s.k, str(ctx.issue))), route(ctx, sim, s))[1]
     r = RHMissionRunner(env, rs, sc, ctl, store, RHPlanner(store, rs, sc, env.cell_km),
                         env.times[0], seed=0)
     while r.step():
@@ -973,9 +1005,9 @@ def _no_opencpn(monkeypatch):
 
 
 def test_grib1_round_trip_is_the_forecast_wind(tmp_path):
-    from simulator.engine.environment import synthetic_map
-    from planners.rhplan.external import MapGeo
-    from planners.rhplan.opencpn import _ibm, read_grib1, write_grib1
+    from simulator.mapgen.synthetic import synthetic_map
+    from planners.baselines.external import MapGeo
+    from planners.baselines.opencpn import _ibm, read_grib1, write_grib1
     for v in (3.7, -3.7, 1234.5, -0.01):                  # reference value: decodes to <= v
         assert v - 1e-4 * abs(v) <= _ibm(v)[1] <= v
     ds = synthetic_map(size=20, hours=6, wind_from_deg=90.0)
@@ -1000,7 +1032,7 @@ def test_grib1_round_trip_is_the_forecast_wind(tmp_path):
 
 
 def test_opencpn_is_optional_and_refused_with_the_setup_hint(monkeypatch, tmp_path):
-    from planners.rhplan import opencpn
+    from planners.baselines import opencpn
     from planners.rhplan.cli import main
     from planners.rhplan.pipeline import DEFAULT_CONTROLLERS, check_controllers
     _no_opencpn(monkeypatch)
@@ -1009,7 +1041,7 @@ def test_opencpn_is_optional_and_refused_with_the_setup_hint(monkeypatch, tmp_pa
     with pytest.raises(RuntimeError, match="OPENCPN_HOME"):
         check_controllers(["rh-policy", "opencpn"])
     with pytest.raises(RuntimeError, match="OPENCPN_HOME"):
-        opencpn.OpenCPNController()
+        opencpn.OpenCPNPolicy()
     check_controllers(DEFAULT_CONTROLLERS)
     with pytest.raises(SystemExit) as e:                   # stops before it reads the map
         main(["run", str(tmp_path / "no-map.nc"), "--scenario", "none.json", "--out",
@@ -1029,7 +1061,7 @@ def test_opencpn_is_optional_and_refused_with_the_setup_hint(monkeypatch, tmp_pa
 
 def test_opencpn_headless_scenario_and_command(monkeypatch, tmp_path):
     import json
-    from planners.rhplan.opencpn import headless_command, leg_scenario, write_boat
+    from planners.baselines.opencpn import headless_command, leg_scenario, write_boat
     boat = write_boat(VESSELS["saildrone"], tmp_path)
     assert (tmp_path / "vessel.pol").read_text().startswith("TWA\\TWS\t0\t2")
     assert 'FileName="' + str(tmp_path / "vessel.pol") + '"' in boat.read_text()
@@ -1073,9 +1105,9 @@ class _FakeOpenCPN:
 
 
 def test_opencpn_route_reads_the_plugin_result():
-    from simulator.engine.environment import synthetic_map
-    from planners.rhplan.external import MapGeo
-    from planners.rhplan.opencpn import opencpn_route
+    from simulator.mapgen.synthetic import synthetic_map
+    from planners.baselines.external import MapGeo
+    from planners.baselines.opencpn import opencpn_route
     env = Environment(synthetic_map(size=30, hours=24))
     geo = MapGeo(env)
     t0 = env.times[0]
@@ -1090,15 +1122,15 @@ def test_opencpn_route_reads_the_plugin_result():
     assert not ok and np.allclose(xy, [(20.0, -40.0), (20.0, 40.0)])
 
 
-def test_opencpn_controller_sails_the_plugin_route(monkeypatch, tmp_path):
+def test_opencpn_policy_sails_the_plugin_route(monkeypatch, tmp_path):
     from pathlib import Path
-    from simulator.engine.environment import synthetic_map
-    from planners.rhplan import opencpn
+    from simulator.mapgen.synthetic import synthetic_map
+    from planners.baselines import opencpn
     (tmp_path / "opencpn.exe").write_bytes(b"")
     (tmp_path / "sailor-profile").mkdir()
     (tmp_path / "sailor-profile" / "opencpn.ini").write_text("")
     _no_opencpn(monkeypatch)
-    ctl = opencpn.OpenCPNController(home=tmp_path)
+    ctl = opencpn.OpenCPNPolicy(home=tmp_path)
     fake = ctl.ocpn = _FakeOpenCPN()
     ds = synthetic_map(size=30, hours=72, wind_from_deg=90.0)
     r = _ctl_runner(ds, (20.0, -40.0), ((20.0, 40.0),), ctl)
@@ -1156,8 +1188,8 @@ def test_damage_overrides_change_the_model_and_its_cache_key(small, season):
     harsh = sc.replace(damage={"damage_gust_coeff": 1.0, "damage_gust_limit_mps": 5.0,
                                "damage_base_per_h": 1e-3})
     fc = make_forecaster(season, sc.forecast).issue(env.times[48], sc.window_hours + sc.step_hours)
-    m0 = build_window(fc, rs, sc, with_zero=False, horizon=4)
-    m1 = build_window(fc, rs, harsh, with_zero=False, horizon=4)
+    m0 = build_window(fc, rs, sc, with_zero=False, horizon=4, origin=rs.base)
+    m1 = build_window(fc, rs, harsh, with_zero=False, horizon=4, origin=rs.base)
     assert m1.meta["lambda0"] == 1e-3
     assert sum(m1.meta["mean_events"]) > 10 * sum(m0.meta["mean_events"])
     lost = lambda m: float(np.mean([m.T[t][:, m.lost_col].sum() for t in range(m.horizon)]))
@@ -1168,10 +1200,10 @@ def test_damage_overrides_change_the_model_and_its_cache_key(small, season):
 
 
 def test_mission_runner_sails_the_true_damage_model(small):
-    from planners.rhplan.runner import RHMissionRunner
+    from planners.rhplan.base.runner import RHMissionRunner
     env, rs, sc = small["env"], small["rs"], small["sc"]
     wrong = sc.replace(true_damage={"damage_gust_coeff": 0.5})
-    r = RHMissionRunner(env, rs, wrong, WaypointController(), small["store"], small["planner"],
+    r = RHMissionRunner(env, rs, wrong, WaypointPolicy(), small["store"], small["planner"],
                         env.times[48], seed=0)
     assert type(r.sim.vessel).damage_gust_coeff == 0.5
     assert wrong.model_vessel().damage_gust_coeff == 0.01

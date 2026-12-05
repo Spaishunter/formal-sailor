@@ -15,7 +15,7 @@ The vessel base class, its single output type, and the interchangeable control s
 |---|---|---|
 | pointing angle (closest to the wind) | `polar_speed` | `pointing_angle_deg` |
 | speed by angle to wind, waves and current | `polar_speed`, `wave_factor`, `target_speed` | `polar_twa_deg`, `polar_ratio`, `max_speed_mps`, `wave_drag_per_m`, `swell_drag_per_m`, `min_wave_factor` |
-| damage probability | `hazard_rate`, `damage_probability`, `apply_damage`, `damage_factor` | `damage_*` attributes |
+| damage probability | `hazard_grid`, `hazard_rate`, `damage_probability`, `apply_damage`, `damage_factor` | `damage_*` attributes |
 | controls: rudder or pointing direction | `controls`, `get_control`, `_set_control_raw`, `turn` | the control mixin |
 | manual control area in the viewer | `buttons` | the control specs, plus extras in the concrete vessel |
 
@@ -47,6 +47,7 @@ Abstract base. `Vessel(heading_deg=0.0)` starts at speed 0 and damage 0.
 | `target_speed(sample, heading_deg)` | `polar_speed × wave_factor × damage_factor`, or 0 when disabled |
 | `true_wind_angle(sample, heading=None)` | signed TWA: + wind on starboard, − on port |
 | `hazard_rate(sample, heading_deg=None)` | damage events per hour `λ = damage_base_per_h + damage_gust_coeff·(gusts − damage_gust_limit_mps)₊² + damage_wave_coeff·(1 + damage_beam_coeff·sin²ψ)·(Hs − damage_wave_limit_m)₊²`, ψ = angle between the heading (default: the current one) and the direction the waves come from. `damage_beam_coeff` (β) defaults to 0 |
+| `Vessel.hazard_grid(gusts, waves=0, beam=0, base=True)` | classmethod: the same λ on arrays of any shape, with `beam` = sin²ψ (1 = beam seas, the worst heading); NaN gusts or waves count as calm, `base=False` drops the base rate. The one place the damage formula is written: `hazard_rate` calls it, and so do the viewer's damage risk ([viewer.app](../viewer/viewer.app.md)), the report's hazard maps ([evaluation.reportlib](../evaluation/evaluation.reportlib.md)) and the best-path search's keep-away grid ([mapgen.paths.search](../mapgen/mapgen.paths.search.md)) |
 | `damage_probability(sample, dt_s, heading_deg=None)` | `1 − exp(−λ·dt/3600)` |
 | `apply_damage()` | adds `damage_per_event`, capped at 1 |
 | `damage_factor()` | `1 − damage_speed_loss·damage` |
@@ -70,6 +71,7 @@ Abstract base. `Vessel(heading_deg=0.0)` starts at speed 0 and damage 0.
 - A vessel inside the no-go cone has a target speed of 0 and only drifts with the current. Leeway and windage are not modelled.
 - With `RudderControl` any non-zero rudder means circles: there is no autopilot to hold a course.
 - Class attributes are `ClassVar`s. Override them in subclasses, not per instance.
+- A new damage model goes into `hazard_grid` (every grid user follows) and into the batch copies ([engine.batch](engine.batch.md), [engine.batch_torch](engine.batch_torch.md)), which keep their own on purpose. `hazard_grid` uses `np.fmax` rather than `nan_to_num`, which made the per-step `hazard_rate` six times slower.
 
 ## Tests
 

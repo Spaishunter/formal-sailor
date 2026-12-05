@@ -8,17 +8,20 @@ import pytest
 import scipy.sparse as sp
 
 from simulator.engine.environment import Environment
+from planners.utils.forecast import make_forecaster
 from planners.rhplan import figures
-from planners.rhplan.abstraction import WindowModel
-from planners.rhplan.benchmark import (
+from planners.rhplan.base.abstraction import WindowModel
+from planners.rhplan.base.planner import ModelStore, RHPlanner
+from planners.rhplan.base.runner import run_mission
+from planners.rhplan.base.synth import Progress, forward_eval, solve_lagrange, synthesize
+from planners.rhplan.extensions.benchmark import (
     evaluate_benchmark,
     make_channel_benchmark,
     make_storm_barrier_benchmark,
 )
-from planners.rhplan.brue import BRUEController, brue_plan
-from planners.rhplan.forecast import make_forecaster
-from planners.rhplan.runner import ModelStore, RHPlanner, run_mission
-from planners.rhplan.synth import Progress, forward_eval, pareto_sweep, solve_lagrange, solve_lp, synthesize
+from planners.rhplan.extensions.brue import BRUEPolicy, brue_plan
+from planners.rhplan.extensions.lp import solve_lp
+from planners.rhplan.extensions.pareto import pareto_sweep
 
 
 def _fork_window(H: int = 4, p_risk: float = 0.2) -> tuple[WindowModel, Progress]:
@@ -53,6 +56,7 @@ def _fork_window(H: int = 4, p_risk: float = 0.2) -> tuple[WindowModel, Progress
     return m, Progress(1, np.array([[0, 1], [1, 1]]), term, 0)
 
 
+@pytest.mark.slow                  # four benchmark runs: run with pytest -m slow
 def test_benchmarks_follow_known_optimal_routes():
     ch = evaluate_benchmark("channel")
     assert ch["level_c"]["rh-policy"]["success"]
@@ -137,7 +141,7 @@ def test_weighted_objective_and_pareto_front(tmp_path):
     assert out_png.exists() and out_png.stat().st_size > 0
 
 
-def test_brue_picks_optimal_action_and_runs_controller():
+def test_brue_picks_optimal_action_and_runs_its_policy():
     m, prog = _fork_window(H=4, p_risk=0.2)
     s0 = (0, 0, 0)
     opt_a = int(solve_lagrange(m, prog, mu=2.0, gamma=0.95).policy[0, 0, 0, 0])
@@ -151,7 +155,7 @@ def test_brue_picks_optimal_action_and_runs_controller():
     rs = sc.resolve(env)
     store = ModelStore(make_forecaster(ds, sc.forecast), rs, sc)
     planner = RHPlanner(store, rs, sc, env.cell_km)
-    res = run_mission(env, rs, sc, BRUEController(n_samples=250, mu=10.0, seed=0),
+    res = run_mission(env, rs, sc, BRUEPolicy(n_samples=250, mu=10.0, seed=0),
                       store, planner, env.times[0], seed=0)
     assert res.controller == "brue" and res.outcome in ("success", "timeout", "aborted", "lost")
 

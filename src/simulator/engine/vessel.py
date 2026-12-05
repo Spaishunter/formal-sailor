@@ -15,6 +15,7 @@ and integrates the position (``simulation.py``).
 
 from __future__ import annotations
 
+import math
 from abc import ABC, abstractmethod
 from collections.abc import Callable
 from dataclasses import dataclass
@@ -220,17 +221,23 @@ class Vessel(ABC):
         return (self.polar_speed(twa, sample.wind_speed)
                 * self.wave_factor(sample, heading_deg) * self.damage_factor())
 
+    @classmethod
+    def hazard_grid(cls, gusts, waves=0.0, beam=0.0, base: bool = True):
+        """Damage events per hour on arrays of any shape: the one damage model, also
+        behind ``hazard_rate`` (the batch copies in ``engine.batch`` mirror it). ``beam``
+        is sin² of the angle between the waves and the heading (1 = beam seas, the worst
+        heading); NaN gusts or waves count as calm; ``base=False`` leaves out the base rate."""
+        gust_excess = np.fmax(np.subtract(gusts, cls.damage_gust_limit_mps), 0.0)   # fmax: NaN -> 0
+        wave_excess = np.fmax(np.subtract(waves, cls.damage_wave_limit_m), 0.0)
+        return ((cls.damage_base_per_h if base else 0.0) + cls.damage_gust_coeff * gust_excess ** 2
+                + cls.damage_wave_coeff * (1.0 + cls.damage_beam_coeff * beam) * wave_excess ** 2)
+
     def hazard_rate(self, sample: EnvSample, heading_deg: float | None = None) -> float:
         """Damage events per hour at these conditions and this heading."""
         h = self.heading_deg if heading_deg is None else heading_deg
-        gust_excess = max(0.0, sample.wind_gusts - self.damage_gust_limit_mps)
-        wave = sample.wave_height if np.isfinite(sample.wave_height) else 0.0
-        wave_excess = max(0.0, wave - self.damage_wave_limit_m)
-        beam = 0.0
-        if self.damage_beam_coeff and wave_excess > 0:
-            beam = self.damage_beam_coeff * np.sin(np.radians(sample.wave_from_deg - h)) ** 2
-        return float(self.damage_base_per_h + self.damage_gust_coeff * gust_excess ** 2
-                     + self.damage_wave_coeff * (1.0 + beam) * wave_excess ** 2)
+        beam = (math.sin(math.radians(sample.wave_from_deg - h)) ** 2
+                if self.damage_beam_coeff and math.isfinite(sample.wave_from_deg) else 0.0)
+        return float(self.hazard_grid(sample.wind_gusts, sample.wave_height, beam))
 
     def damage_probability(self, sample: EnvSample, dt_s: float,
                            heading_deg: float | None = None) -> float:
