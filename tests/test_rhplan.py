@@ -331,6 +331,23 @@ def test_controllers_and_levels_run(small):
     assert a.outcome in ("success", "lost", "aborted", "timeout")
 
 
+
+def test_windows_record_whether_they_made_progress(small):
+    """Level a draws every step from the window MDP the plan was made on, so
+    pr_progress_exec is the exact probability of the observed ``progressed``."""
+    env, rs, sc, store, pl = (small[k] for k in ("env", "rs", "sc", "store", "planner"))
+    when = env.times[24 * 3]
+    ws = [w for seed in range(60) for w in run_mission_mdp(rs, sc, store, pl, when, seed=seed).windows]
+    assert all(isinstance(w["progressed"], bool) for w in ws)
+    p = np.array([w["pr_progress_exec"] for w in ws])
+    hit = np.array([w["progressed"] for w in ws], float)
+    assert np.all((0.0 <= p) & (p <= 1.0))
+    assert abs((hit - p).sum()) <= 4.0 * np.sqrt((p * (1 - p)).sum() + 1.0)
+    r = run_mission(env, rs, sc, RHPolicy(), store, pl, when, seed=2)
+    assert r.windows and all(isinstance(w["progressed"], bool) for w in r.windows)
+    if r.outcome == "lost":
+        assert r.windows[-1]["progressed"] is False
+
 def test_runner_records_where_the_plans_expect_the_drone(small):
     from planners.rhplan.base.runner import RHMissionRunner
     env, rs, sc, store, pl = (small[k] for k in ("env", "rs", "sc", "store", "planner"))

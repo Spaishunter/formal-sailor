@@ -90,6 +90,17 @@ python scripts/damage_sweep.py --policy data/results/diag/maze --param damage_gu
 
 The test-map storms gust 32-36 m/s, far beyond the nominal 22 m/s limit, and their waves stay below 2 m, so the sweep tests storm avoidance, not borderline weather, and not the wave terms.
 
+### Per-leg progress calibration
+
+A long mission is a chain of legs, one per replan, and each window predicts its leg: `pr_progress_exec`, the probability that by the next replan the drone is alive and past the window's checkpoint or in its progress state. The missions record whether it happened (`progressed` in `windows.csv`, [rhplan.base.synth › Progress states](../rhplan/rhplan.base.synth.md#progress-states)). `scripts/progress_calibration.py` runs `sailor-rhplan run` (`rh-policy`, levels a and c) on the test maps with short legs (`--replan-hours`, default 6 h; `--mode`, default `subgoal`) and compares the two. Output: `<out>/<map>/` (one run per map), `<out>/calibration.csv` (per level and probability bin: legs, mean predicted, observed fraction), `<out>/legs.csv` (per level: legs, predicted and observed totals, Brier score, and z = (observed − predicted) / √Σ p(1 − p)) and `<out>/calibration.png`; `--analyze-only` rebuilds them.
+
+```bash
+python scripts/progress_calibration.py --maps maze,reef_current,storm_window,turn_back \
+    --replan-hours 6 --mode subgoal --out data/results/eval/legs --workers 5
+```
+
+With these settings (5 level-a runs per start, 3 starts per map): level a, 375 legs, 191.2 predicted against 185 observed (z = −1.5); level c, 83 legs, 39.3 against 36 (z = −1.7). Both are within noise. Level a samples the window MDP the plan was made on, so it checks the computation; level c adds forecast error and leans slightly optimistic, as expected, but 83 legs cannot tell more.
+
 ## Gotchas
 
 - DataFrames are polars throughout (no pandas). Rollout workers are **spawned**, not forked: polars' thread pool in the parent does not survive fork, and a forked pool deadlocks ([utils.parallel](../utils/utils.parallel.md)).

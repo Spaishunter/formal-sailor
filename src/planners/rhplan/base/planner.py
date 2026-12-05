@@ -131,10 +131,16 @@ class RHPlanner:
 
     def with_progress(self, model: WindowModel, plan: WindowPlan) -> WindowPlan:
         """``plan`` with ``pr_progress``: Pr(the window's progress state, or the next
-        checkpoint, by its end), whatever ``progress_mode`` the plan maximised."""
-        goal = self.prog.subgoal(plan.s0[0], plan.s0[2], self.sc.subgoal_leg_km)
+        checkpoint, by its end), whatever ``progress_mode`` the plan maximised; and
+        ``pr_progress_exec``, the same by the next replan (what a mission observes)."""
+        goal = self.goal(plan.s0)
         plan.pr_progress = pr_progress(model, self.prog, plan, goal)
+        plan.pr_progress_exec = pr_progress(model, self.prog, plan, goal, self.sc.replan_steps)
         return plan
+
+    def goal(self, s0: tuple[int, int, int]) -> np.ndarray:
+        """The progress state of a window from s0 = (k, d, c): bool [C]."""
+        return self.prog.subgoal(s0[0], s0[2], self.sc.subgoal_leg_km)
 
     def plan(self, when, s0: tuple[int, int, int], delta: float) -> WindowPlan:
         model = self.store.get(when, s0[2])

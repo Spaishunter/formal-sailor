@@ -128,13 +128,14 @@ SUBGOAL_VALUE = 0.5
 SUBGOAL_SHAPING = 0.1
 
 
-def pr_progress(model: WindowModel, prog: Progress, plan: WindowPlan, goal: np.ndarray) -> float:
-    """Pr(the drone is in the progress state ``goal`` or past checkpoint k0 at the end of
-    the window, alive), under the plan (aborted plans: pi_safe)."""
+def pr_progress(model: WindowModel, prog: Progress, plan: WindowPlan, goal: np.ndarray,
+                steps: int | None = None) -> float:
+    """Pr(the drone is in the progress state ``goal`` or past checkpoint k0 after ``steps``
+    steps (default: the end of the window), alive), under the plan (aborted plans: pi_safe)."""
     k0 = plan.s0[0]
     if k0 >= prog.n_cp:
         return 1.0
-    dist = forward_eval(model, prog, plan)["dist"]               # [n_k, D, C]
+    dist = forward_eval(model, prog, plan, steps)["dist"]        # [n_k, D, C]
     return float(dist[k0 + 1:].sum() + dist[k0][:, goal].sum())
 
 
@@ -157,6 +158,7 @@ class WindowPlan:
     expected_steps: float = 0.0                 # E[active steps] within the window
     pr_lost_exec: float = 0.0                   # Pr(lost) during the executed part
     pr_progress: float | None = None            # Pr(progress state or next checkpoint by the window's end)
+    pr_progress_exec: float | None = None       # the same by the end of the executed part (the next replan)
     method: str = "lagrange"
     info: dict = field(default_factory=dict)
 
