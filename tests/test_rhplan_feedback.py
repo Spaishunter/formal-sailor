@@ -56,6 +56,7 @@ def _fork_window(H: int = 4, p_risk: float = 0.2) -> tuple[WindowModel, Progress
     return m, Progress(1, np.array([[0, 1], [1, 1]]), term, 0)
 
 
+@pytest.mark.slow                  # four benchmark runs: run with pytest -m slow
 def test_benchmarks_follow_known_optimal_routes():
     ch = evaluate_benchmark("channel")
     assert ch["level_c"]["rh-policy"]["success"]

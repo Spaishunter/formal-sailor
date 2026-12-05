@@ -64,6 +64,12 @@ class RHScenario:
     #: window cost the same in total unless this grows with the step length
     late_est_dt_s: float | None = None
     est_dt_s: float = 300.0             # simulator step of the rollouts
+    #: naive navigation (``navigation.py``): the heading actions become pointers
+    #: that this controller sails (class or short name: TackingController /
+    #: tacking, DirectController / direct, VMGController / vmg, LineController
+    #: / line), in the rollouts and in the executed missions alike; "" =
+    #: headings held
+    naive_navigation: str = ""
     base_repair: bool = True            # the base cell is a harbour that repairs
     # --- objective and risk -------------------------------------------------------
     delta: float = 0.05                 # loss bound per window (or per mission, "carry")
@@ -131,6 +137,11 @@ class RHScenario:
     def headings_deg(self) -> np.ndarray:
         return np.arange(self.n_headings) * 360.0 / self.n_headings
 
+    def navigation(self):
+        """The naive navigation controller (``navigation.Controllers``), or None."""
+        from ..extensions.navigation import make_navigation
+        return make_navigation(self.naive_navigation)
+
     @property
     def plan_delta(self) -> float:
         return self.delta if self.synth_delta is None else self.synth_delta
@@ -162,6 +173,9 @@ class RHScenario:
             raise ValueError("the window after the executed part must split into whole late steps")
         if len(self.checkpoints) > 10:
             raise ValueError("at most 10 checkpoints (visits are stored as a bit mask)")
+        if self.naive_navigation:
+            from ..extensions.navigation import make_navigation
+            make_navigation(self.naive_navigation)          # raises for an unknown name
 
     # --- I/O -----------------------------------------------------------------------
     @classmethod

@@ -12,6 +12,16 @@ import time
 
 import numpy as np
 
+def _navigation_arg(p: argparse.ArgumentParser) -> None:
+    from .extensions.navigation import DEFAULT_NAVIGATION, NAVIGATION
+    names = ", ".join(f"{n} ({c.name})" for n, c in NAVIGATION.items())
+    p.add_argument("--naive_navigation", "--naive-navigation", dest="naive_navigation", nargs="?",
+                   const=DEFAULT_NAVIGATION, default=None, metavar="CONTROLLER",
+                   help="the policy's heading actions become pointers that a naive controller "
+                        f"sails (tacks or sails close-hauled when the wind turns): {names}; "
+                        f"without a name {DEFAULT_NAVIGATION} (scenario key naive_navigation)")
+
+
 DEVICE_HELP = ("rollouts for the window MDPs: numpy (CPU), or a PyTorch device: auto, cuda, xpu, mps, "
                "cpu (default: auto if PyTorch and a GPU are present, else numpy)")
 
@@ -29,6 +39,7 @@ def main(argv: list[str] | None = None) -> int:
     p.add_argument("--device", default=None, help=DEVICE_HELP)
     p.add_argument("--coarsen", action="store_true",
                    help="coarse states after the executed part (scenario key coarsen)")
+    _navigation_arg(p)
 
     r = sub.add_parser("run", help="missions at levels a, b, c; metrics, figures, report")
     r.add_argument("map")
@@ -47,6 +58,7 @@ def main(argv: list[str] | None = None) -> int:
     r.add_argument("--mdp-runs", type=int, default=20, help="level a runs per start time")
     r.add_argument("--max-missions", type=int, default=None, help="evenly thin the start times")
     r.add_argument("--device", default=None, help=DEVICE_HELP)
+    _navigation_arg(r)
 
     b = sub.add_parser("bench", help="run single-goal known-optimal synthetic benchmarks")
     b.add_argument("--out", required=True)
@@ -61,11 +73,18 @@ def main(argv: list[str] | None = None) -> int:
     pa.add_argument("--out", required=True)
     pa.add_argument("--delta", type=float, default=None)
     pa.add_argument("--device", default=None, help=DEVICE_HELP)
+    _navigation_arg(pa)
 
     r.add_argument("--coarsen", action="store_true",
                    help="coarse states after the executed part (scenario key coarsen)")
 
     a = ap.parse_args(argv)
+    if getattr(a, "naive_navigation", None) is not None:
+        from .extensions.navigation import make_navigation
+        try:
+            make_navigation(a.naive_navigation)
+        except ValueError as e:
+            ap.error(str(e))
     if a.cmd == "run":
         from .pipeline import check_controllers
         controllers = tuple(c.strip() for c in a.controllers.split(",") if c.strip())
@@ -94,8 +113,11 @@ def main(argv: list[str] | None = None) -> int:
     from .base.config import RHScenario
     ds = load_map(a.map)
     sc = RHScenario.load(a.scenario)
-    if a.coarsen:
+    if getattr(a, "coarsen", False):
         sc = sc.replace(coarsen=True)
+    if getattr(a, "naive_navigation", None) is not None:
+        sc = sc.replace(naive_navigation=a.naive_navigation)
+        print(f"naive navigation: {sc.navigation()!r}")
 
     if a.cmd == "pareto":
         import csv

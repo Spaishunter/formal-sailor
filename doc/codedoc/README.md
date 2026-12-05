@@ -148,6 +148,7 @@ Each module of `src/simulator/mapbuilder/` has a note named after its import pat
 - [rhplan.extensions.pareto](rhplan/rhplan.extensions.pareto.md): the risk / time / value Pareto sweep
 - [rhplan.extensions.brue](rhplan/rhplan.extensions.brue.md): optional online simple-regret MCTS planner (`BRUE`, `BRUE(α)`)
 - [rhplan.extensions.benchmark](rhplan/rhplan.extensions.benchmark.md): single-goal known-optimal synthetic benchmarks
+- [rhplan.extensions.navigation](rhplan/rhplan.extensions.navigation.md): naive navigation: the policy's heading actions as pointers that a naive controller (`Controllers`: `DirectController`, `TackingController`, `VMGController`, `LineController`) sails, in the rollouts and in execution (`--naive_navigation`)
 
 Front end:
 

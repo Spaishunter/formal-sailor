@@ -76,6 +76,7 @@ flowchart LR
 | **Reachable states only**, always: each window MDP over the states reachable from the drone's cell under a speed bound | same plan (tested), 4× fewer rollouts on the 2000 km map. It is the base version; the former model over all cells (one shared by all missions) and its switch `reachable_only` are gone ([rhplan.base.abstraction › Reachable states only](rhplan.base.abstraction.md#reachable-states-only)) |
 | **Coarse states after the executed part** (`coarsen`): log-polar groups of open-water cells around the drone share one row from `coarse_after_hours` on | the later steps of a window are never executed, only valued; fewer rollouts (55 % on the demo at the default growth), at the price of a lumping error in the values ([rhplan.extensions.coarse](rhplan.extensions.coarse.md)); off by default |
 | **Longer steps after the executed part** (`late_step_hours`, `late_est_dt_s`): e.g. 3 h steps for the executed day, then 6 h, then 12 h | fewer time steps to value the days that never run; half the memory and synthesis time, a 40 % cheaper build with a 600 s engine step, at the price of headings held for longer ([rhplan.base.abstraction › Longer steps after the executed part](rhplan.base.abstraction.md#longer-steps-after-the-executed-part)); off by default |
+| **Naive navigation** (`naive_navigation`, `--naive_navigation [CONTROLLER]`): the heading actions become pointers that a naive controller sails every engine step, in the rollouts and in execution; off by default | a held heading stalls in the no-go cone when the wind turns, for the rest of the step; the controller beats or sails close-hauled instead, and the MDP predicts it ([rhplan.extensions.navigation](rhplan.extensions.navigation.md)) |
 | **Naive baseline** (`NaivePolicy`): straight at the checkpoint, timed tacks, steers clear of land | a comparison that sails sensibly without any planning ([baselines](../baselines/baselines.md)) |
 | **GPU rollouts** (PyTorch: CUDA, Intel XPU or Apple MPS) | the window MDP is rebuilt every day; 6.6 × faster on an M1 Pro ([engine.batch_torch](../engine/engine.batch_torch.md)) |
 | Motion rollouts are **deterministic** (`samples_side`² evenly spread start points per cell) | the physics has no randomness besides damage; spread start points give the distribution over end cells reproducibly |
@@ -102,6 +103,7 @@ flowchart LR
 - [rhplan.extensions.lp](rhplan.extensions.lp.md): `solve_lp`, the exact LP
 - [rhplan.extensions.pareto](rhplan.extensions.pareto.md): `pareto_sweep`
 - [rhplan.extensions.brue](rhplan.extensions.brue.md): optional online simple-regret minimization planner (`brue_plan`, `BRUEPolicy`)
+- [rhplan.extensions.navigation](rhplan.extensions.navigation.md): `Controllers` and its naive pointer controllers (`DirectController`, `TackingController`, `VMGController`, `LineController`), `make_navigation`
 - [rhplan.extensions.benchmark](rhplan.extensions.benchmark.md): single-goal known-optimal synthetic maps (`channel`, `storm_barrier`, `moving_front`, `upwind`)
 
 Front end:

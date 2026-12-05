@@ -9,7 +9,9 @@ rules as ``engine.simulation`` (tested in ``tests/test_planner.py``):
   components;
 - vessel: speed polar with no-go cone, wave and swell drag, damage factor,
   first-order speed lag; the heading is held exactly (a heading autopilot that
-  is already on course), or follows the wind when waiting;
+  is already on course), or follows the wind when waiting; with ``steer`` the
+  heading is a pointer that a navigation controller turns into a heading
+  every step (``planners.rhplan.extensions.navigation``);
 - damage: one Bernoulli roll per step with the vessel's hazard rate, including
   the beam-sea factor; none inside the base cell, where damage is repaired;
 - waiting inside the base cell is moored (no drift), and a particle that
@@ -136,7 +138,8 @@ class BatchSim:
     def run(self, t0_s, x0_km, y0_km, heading_deg, damage0, duration_s: float,
             rng: np.random.Generator | None, speed0=None, roll_damage: bool = True,
             cell_bits: np.ndarray | None = None, edge_margin_km: float = 0.0,
-            land_margin_km: float = 0.0, margin_exempt: np.ndarray | None = None) -> BatchResult:
+            land_margin_km: float = 0.0, margin_exempt: np.ndarray | None = None,
+            steer=None) -> BatchResult:
         """Run N particles for ``duration_s``. ``heading_deg`` NaN means wait
         (point into the wind; moored in the base cell). ``speed0`` None starts
         each particle at its target speed (already under way).
@@ -151,7 +154,13 @@ class BatchSim:
         that close to the map edge (a conservative geofence for abstractions).
         ``land_margin_km`` > 0 likewise counts a particle as GROUNDED once it
         comes that close to a cell that is not water, except inside the
-        ``margin_exempt`` cells (bool [y, x]); see ``near_land_raster``."""
+        ``margin_exempt`` cells (bool [y, x]); see ``near_land_raster``.
+        ``steer`` (a navigation controller: ``start(t_s, x_km, y_km) -> state``,
+        ``steer(pointer, wind_from, t_s, x_km, y_km, state, vessel) -> (heading,
+        state)``)
+        makes ``heading_deg`` a pointer: every step the controller turns it
+        into the heading from the wind at the particle (no import of the
+        planners: any object with these two methods works)."""
         t = np.asarray(t0_s, dtype=float).copy()
         x = np.asarray(x0_km, dtype=float).copy()
         y = np.asarray(y0_km, dtype=float).copy()
@@ -178,12 +187,20 @@ class BatchSim:
         bits = None
         if cell_bits is not None:
             bits = np.asarray(cell_bits)[iy, ix].astype(np.int64)
+        nav = steer.start(t.copy(), x.copy(), y.copy()) if steer is not None else None
         for _ in range(n_steps):
             if act.size == 0:
                 break
             s = self._sample(t[act], iy[act], ix[act])
             wind_from = bearing_deg(s["wind_from_e"], s["wind_from_n"])
-            heading = np.where(wait[act], wind_from, hd[act])
+            if nav is None:
+                heading = np.where(wait[act], wind_from, hd[act])
+            else:
+                h_nav, st = steer.steer(hd[act], wind_from, t[act], x[act], y[act],
+                                        {k: a[act] for k, a in nav.items()}, self.v)
+                for k, a in st.items():
+                    nav[k][act] = a
+                heading = np.where(wait[act], wind_from, h_nav)
             d = damage[act]
             target = self._target_speed(s, heading, d)
             if speed is None:

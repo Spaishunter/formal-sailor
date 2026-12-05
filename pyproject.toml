@@ -47,4 +47,5 @@ packages = ["src/simulator", "src/planners"]
 
 [tool.pytest.ini_options]
 testpaths = ["tests"]
-addopts = "-ra"
+addopts = "-ra -m 'not slow'"   # the slow tests: pytest -m slow; everything: pytest -m ""
+markers = ["slow: expected-best-path searches, Quarto and benchmark runs (minutes); skipped unless -m slow"]

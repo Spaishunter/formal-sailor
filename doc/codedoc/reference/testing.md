@@ -9,13 +9,15 @@ Back to [index](../README.md).
 ## Running
 
 ```bash
-.venv/bin/pytest                                   # whole suite (~4 s)
+.venv/bin/pytest                                   # the fast tests (the default skips the slow ones)
+.venv/bin/pytest -m slow                           # only the slow ones (~6 min)
+.venv/bin/pytest -m ""                             # everything
 .venv/bin/pytest tests/test_interp.py              # one file
 .venv/bin/pytest tests/test_build.py::test_second_build_makes_zero_network_calls   # one test
 .venv/bin/pytest -k wrap                           # by name
 ```
 
-pytest is configured in `pyproject.toml` (`testpaths = ["tests"]`).
+pytest is configured in `pyproject.toml` (`testpaths = ["tests"]`). `addopts` skips the tests marked `@pytest.mark.slow` (the expected-best-path searches of `test_testmaps.py`, the Quarto render in `test_evaluation.py`, the benchmark runs in `test_rhplan_feedback.py`; together about 6 of the 8.5 minutes of the whole suite): `-m slow` runs only them, `-m ""` everything. Mark a new test `slow` when it takes more than about 10 s, and run `-m slow` before a merge.
 
 ## Rule: no real network
 
@@ -47,6 +49,7 @@ The tests never call Open-Meteo. `responses` intercepts every HTTP request, and 
 | `test_copernicus.py` | [mapbuilder.copernicus](../mapbuilder/mapbuilder.copernicus.md) with fake CDS and Copernicus Marine clients (no network): values, units, caching, zip merge, month split, coverage errors |
 | `test_engine.py` | [engine.environment](../engine/engine.environment.md), [engine.vessel](../engine/engine.vessel.md), [engine.simulation](../engine/engine.simulation.md) on `synthetic_map` data (no build, no network) |
 | `test_viewer.py` | [viewer.app](../viewer/viewer.app.md) key handling and [viewer.cli](../viewer/viewer.cli.md), headless under Agg |
+| `test_navigation.py` | [rhplan.extensions.navigation](../rhplan/rhplan.extensions.navigation.md): the pointer controllers (never into the no-go cone, close-hauled, tacking timer, VMG table, the line controller against the Jaulin & Le Bars law and its corridor tacks, names), `steer` in [engine.batch](../engine/engine.batch.md) (keeps sailing when the wind turns into the pointer; `None` is the held heading) and in [engine.batch_torch](../engine/engine.batch_torch.md) against numpy, the scenario key and cache key, a policy mission on pointers, the `--naive_navigation` flag |
 | `test_rhplan.py` | [rhplan](../rhplan/rhplan.md): hazard integration and visited cells in [engine.batch](../engine/engine.batch.md), the edge geofence, the land margin (numpy, torch, and the window model), [engine.batch_torch](../engine/engine.batch_torch.md) against numpy (CPU exact, CUDA / Intel XPU / Apple MPS if present), device selection and precision, forecasters (a shorter forecast is the first part of a longer one, so level b replays the planner's forecast), window-model invariants, the reachable-only model against the full one, longer late steps (schedule and checks, the executed part unchanged, the discount per step length), coarse states (connected log-polar groups, shared rows after the switch, the fine model before it, settings and store keys), the naive sailor (timed tacks, around an island), the Jaulin & Le Bars law against the paper, isochrone routes and both published controllers around an island upwind, the third-party routers ([baselines.external](../baselines/baselines.external.md): the `.pol` file read by `weatherrouting`, wind units, GWeatherRouting around the island and its re-routing, skipped without the package; [baselines.opencpn](../baselines/baselines.opencpn.md): GRIB1 round trip, headless scenario and command, result parsing and a mission with a stand-in for OpenCPN, refusal without it), the solver against an independent dense reference on a hand-built line, LP vs Lagrangian, abort, shield, almost-sure region, controllers and level a, mission tasks and spawned workers against the serial missions (the Windows path), the viewer on a receding-horizon mission, `sailor-rhplan plan` |
 | `test_layout.py` | the package split: `simulator` never imports `planners`, both planners registered as [viewer.policies](../viewer/viewer.policies.md) sources and recognising their folders, and [utils](../utils/utils.md) angles, `wilson`, `period_mask` |
 | `test_evaluation.py` | [evaluation](../evaluation/evaluation.md): config validation with field paths, built-in and decorator-registered metrics, intervals and paired tests, map checksums, the agent flags, the whole `eval-policy` pipeline on a tiny synthetic map with a test policy source (1 and 2 workers, injected crash, `--skip-run` reproducibility, baseline reuse, exit status), the baseline cache shared between evaluations and policies, the last checkpoint counted, best and second-best marks, the PDF render with notes kept (skipped without quarto) |

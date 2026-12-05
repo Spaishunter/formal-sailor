@@ -258,6 +258,7 @@ def build_window(forecast: xr.Dataset, rs: ResolvedScenario, sc: RHScenario,
             from simulator.engine.batch_torch import TorchBatchSim
             sims[float(dt)] = TorchBatchSim(env, vessel, rs.water, base_cell, float(dt), device=device)
     sim = sims[float(est_dt[0])]
+    nav = sc.navigation()               # None: headings held; else the actions are pointers
     bits = checkpoint_bits(rs)
     s = sc.samples_side
     margin = env.cell_km / 2 if sc.edge_margin_km is None else sc.edge_margin_km
@@ -304,7 +305,7 @@ def build_window(forecast: xr.Dataset, rs: ResolvedScenario, sc: RHScenario,
                        start_s[tt], cx[cc] + ox[jj], cy[cc] + oy[jj], heading[aa],
                        dd * vessel.damage_per_event, dur_s[t_lo], None, roll_damage=False,
                        cell_bits=bits, edge_margin_km=margin, land_margin_km=land_margin,
-                       margin_exempt=exempt)
+                       margin_exempt=exempt, steer=nav)
 
     fine_rows = np.arange(n_rows)
     batch, b_lo, b_hi = None, 0, 0
@@ -374,6 +375,7 @@ def build_window(forecast: xr.Dataset, rs: ResolvedScenario, sc: RHScenario,
                 samples=S, est_dt_s=sc.est_dt_s, window_steps=H,
                 step_hours_list=durs_h.tolist(),
                 late_est_dt_s=sc.late_est_dt_s if late else None,
+                navigation=None if nav is None else nav.settings(),
                 geometric_loss=np.round(geo_lost, 6).tolist(),
                 mean_events=np.round(mean_haz, 8).tolist(),
                 forecast=forecast.attrs.get("forecast_kind", ""),

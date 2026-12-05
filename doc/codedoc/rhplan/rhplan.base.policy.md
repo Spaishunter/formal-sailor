@@ -19,7 +19,7 @@ The receding-horizon planner's policies: children of `Policy` ([baselines.base](
 
 - `replan(ctx, s)`: makes the window plan from s0 = (k, d, max(c, 0)); the first aborted plan sets `aborted` and logs `abort: <reason>`; every plan is logged in `ctx.windows` (issue, δ_w, μ, Pr(mis), Pr(lost), `pr_lost_exec`, lowest loss, abort, value).
 - `decide(ctx, s)`: `choose`, counting in `monitor_steps` the boundaries outside R_δ (where the shield makes the plan follow π_safe).
-- `act(ctx, sim, s)`: at a boundary, sails the chosen heading or waits (heaves to); outside the MDP cells it waits; between boundaries it keeps waiting into the wind.
+- `act(ctx, sim, s)`: at a boundary, sails the chosen heading or waits (heaves to); outside the MDP cells it waits; between boundaries it keeps waiting into the wind. With the scenario's `naive_navigation` the chosen heading is a pointer that the scenario's controller ([rhplan.extensions.navigation](rhplan.extensions.navigation.md)) sails: fresh controller state at the boundary, steered again at every decision (`mode` `pointer`, `action` `pointer P deg -> heading H deg (name)`); `navigation(sc)` caches the controller.
 
 ### RHPolicy
 
@@ -35,7 +35,7 @@ The online planner `BRUEPolicy` is the other child of `MDPPolicy` ([rhplan.exten
 
 ## Tests
 
-`test_controllers_and_levels_run`, `test_runner_records_where_the_plans_expect_the_drone`, `test_carry_budget_shrinks_the_window_bound`. See [testing](../reference/testing.md).
+`test_controllers_and_levels_run`, `test_runner_records_where_the_plans_expect_the_drone`, `test_carry_budget_shrinks_the_window_bound`; `test_policy_sails_pointers_with_the_controller` (`tests/test_navigation.py`). See [testing](../reference/testing.md).
 
 ## Related
 

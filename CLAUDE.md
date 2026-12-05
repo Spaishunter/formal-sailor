@@ -37,7 +37,8 @@ Never commit, push or create a new branch unless the user explicitly asks for th
 
 ```bash
 uv pip install --python .venv -e ".[dev]"   # or pip install -e ".[dev]" inside .venv (Python >= 3.11)
-.venv/bin/pytest                            # all tests; the network is always mocked
+.venv/bin/pytest                            # the fast tests (default skips -m slow); the network is always mocked
+.venv/bin/pytest -m slow                    # the slow ones (best-path searches, Quarto, benchmarks; ~6 min); -m "" runs all
 .venv/bin/pytest tests/test_build.py::test_second_build_makes_zero_network_calls   # one test
 sailor-map build --start 2025-03-01 --end 2025-03-14 --lat 26.5 --lon -91.0 --cell-km 5 --size 30 [--dry-run]
 sailor-map build ... --provider copernicus   # bulk ERA5 + Copernicus Marine; needs ".[copernicus]" and credentials

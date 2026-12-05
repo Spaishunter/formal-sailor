@@ -37,6 +37,7 @@ Frozen dataclass; `RHScenario.load(path)`, `from_dict` (rejects unknown keys, ig
 | `late_step_hours` | () | longer window steps after the executed part: one length in hours per following day (multiples of `step_hours` that divide 24), the last repeats; `(6, 12)` = day 2 in 6 h steps, day 3 on in 12 h steps ([rhplan.base.abstraction › Longer steps after the executed part](rhplan.base.abstraction.md#longer-steps-after-the-executed-part)) |
 | `late_est_dt_s` | None | rollout engine step on the late steps; None = `est_dt_s`. Only this makes the build cheaper: longer steps alone cost the same engine steps in total |
 | `est_dt_s` | 300 | simulator step of the rollouts (the evaluation uses `dt_s`) |
+| `naive_navigation` | `""` | naive navigation ([rhplan.extensions.navigation](rhplan.extensions.navigation.md)): the heading actions become pointers that this controller sails, in the rollouts and in execution: `TackingController` / `tacking`, `DirectController` / `direct`, `VMGController` / `vmg`, `LineController` / `line`; `""` = headings held. Checked by `check()`; part of the model cache key when set |
 | `base_repair` | true | the base cell is a harbour that moors and repairs |
 | `delta` | 0.05 | loss bound |
 | `synth_delta` | None | bound used for synthesis (safety margin); None = `delta`; `plan_delta` |
@@ -51,7 +52,7 @@ Frozen dataclass; `RHScenario.load(path)`, `from_dict` (rejects unknown keys, ig
 | `start_every_h` | 24 | spacing of mission starts; a multiple of `replan_hours` |
 | `vessel`, `dt_s` | `saildrone`, 60 | vessel and evaluation step |
 
-Derived: `window_hours`, `step_schedule` (the length of every window step in hours), `step_starts_hours` (their start hours and the window end), `window_steps` (= `len(step_schedule)`), `replan_steps`, `coarse_after_steps` (the first step that starts at or after `coarse_after_hours`), `max_steps`, `headings_deg`, `plan_delta`.
+Derived: `window_hours`, `step_schedule` (the length of every window step in hours), `step_starts_hours` (their start hours and the window end), `window_steps` (= `len(step_schedule)`), `replan_steps`, `coarse_after_steps` (the first step that starts at or after `coarse_after_hours`), `max_steps`, `headings_deg`, `plan_delta`, `navigation()` (the `naive_navigation` controller or None).
 
 Every window MDP is built over the states reachable from the drone's cell, so models are per (issue, cell) ([rhplan.base.abstraction › Reachable states only](rhplan.base.abstraction.md#reachable-states-only)). The former key `reachable_only` is accepted with a warning and ignored.
 

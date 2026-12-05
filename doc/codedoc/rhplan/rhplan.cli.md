@@ -22,6 +22,12 @@ The `sailor-rhplan` command.
 
 `--coarsen` switches on `coarsen` for this call without editing the scenario ([rhplan.extensions.coarse › Coarse states after the executed part](rhplan.extensions.coarse.md)).
 
+`--naive_navigation [CONTROLLER]` (also `--naive-navigation`; on `plan`, `run` and `pareto`) sets `naive_navigation` for this call: the policy's heading actions become pointers that a naive controller sails ([rhplan.extensions.navigation](rhplan.extensions.navigation.md)). `CONTROLLER` is a class name or short name: `TackingController` (`tacking`, the default without a name), `DirectController` (`direct`), `VMGController` (`vmg`), `LineController` (`line`: line following, tacks only when more than `corridor_km` off the line). An unknown name ends the command with exit code 2 before the map is read. Put it after the map: the value is optional, so `--naive_navigation MAP` would take the map path as the name.
+
+```bash
+sailor-rhplan run data/maps/synthetic_season.nc --scenario data/scenarios/rh_synthetic.json --out data/results/rh_synthetic_nav --naive_navigation TackingController --workers 6
+```
+
 `--controllers` also takes the opt-in third-party routers `gweatherrouting` (needs `pip install -e ".[routing]"`, [baselines.external](../baselines/baselines.external.md)) and `opencpn` (needs OpenCPN, `OPENCPN_HOME` and `OPENCPN_PROFILE`, [baselines.opencpn](../baselines/baselines.opencpn.md)). `brue`, the online MCTS planner ([rhplan.extensions.brue](rhplan.extensions.brue.md)), is opt-in too and needs no setup. The list is checked before the map is read (`check_controllers`): an unknown name, or a third-party router that is not set up, ends the command with the hint and exit code 2.
 
 ```bash
@@ -36,7 +42,7 @@ To watch the planner sail: `sailor-sim view MAP --policy <run folder>` ([viewer.
 
 ## Tests
 
-`test_cli_plan`; `test_opencpn_is_optional_and_refused_with_the_setup_hint` (`run --controllers opencpn` without OpenCPN). See [testing](../reference/testing.md).
+`test_cli_plan`; `test_cli_flag_sets_the_controller_and_refuses_unknown_names` (`tests/test_navigation.py`); `test_opencpn_is_optional_and_refused_with_the_setup_hint` (`run --controllers opencpn` without OpenCPN). See [testing](../reference/testing.md).
 
 ## Related
 
