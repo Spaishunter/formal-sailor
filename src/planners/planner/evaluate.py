@@ -18,7 +18,8 @@ from simulator.engine.environment import Environment
 from simulator.utils.parallel import pmap, shared
 from simulator.utils.stats import (by_level_and_controller, lost_reasons, start_weeks,  # noqa: F401
                                    week_bootstrap, wilson)  # wilson, week_bootstrap: re-exported
-from .execute import Controller, run_mission
+from ..baselines.base import Policy
+from .execute import run_mission
 from .scenario import ResolvedScenario
 from .solve import Mission
 from .weather import WeatherChain, chain_weather, weather_states
@@ -33,7 +34,7 @@ class EvalSetup:
     levels: np.ndarray
     train: np.ndarray
     chain: WeatherChain
-    controllers: list[Controller]
+    controllers: list[Policy]
     decision_s: float = 600.0
 
 

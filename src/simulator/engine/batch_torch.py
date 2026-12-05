@@ -1,6 +1,6 @@
 """GPU copy of ``BatchSim`` (PyTorch: CUDA, Intel XPU, Apple MPS, or CPU).
 
-Building a window MDP (``rhplan.abstraction``) is about a million rollouts of
+Building a window MDP (``rhplan.base.abstraction``) is about a million rollouts of
 one step each, every day of a mission. ``TorchBatchSim.run`` does the same as
 ``BatchSim.run(roll_damage=False)`` -- motion with the hazard integrated along
 each path, visited-cell bits, the edge margin -- with every particle on the

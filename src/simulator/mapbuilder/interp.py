@@ -19,8 +19,7 @@ from dataclasses import dataclass
 
 import numpy as np
 
-# re-exported: callers import them from here
-from ..utils.angles import bearing_deg, direction_to_uv, to_components  # noqa: F401
+from ..utils.angles import bearing_deg, to_components
 from scipy.spatial import Delaunay, cKDTree
 from scipy.sparse import csr_matrix
 
@@ -69,12 +68,7 @@ class Interpolator:
         m = np.ones_like(deg) if magnitude is None else np.asarray(magnitude, float)
         # Calm (zero-magnitude) nodes carry no direction information.
         east, north = to_components(deg, m)
-        return components_to_direction(self.scalar(east), self.scalar(north))
-
-
-def components_to_direction(east: np.ndarray, north: np.ndarray) -> np.ndarray:
-    """Compass direction of east/north components; NaN where either is NaN."""
-    return bearing_deg(east, north)
+        return bearing_deg(self.scalar(east), self.scalar(north))
 
 
 @dataclass

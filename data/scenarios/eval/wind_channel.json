@@ -1,5 +1,5 @@
 {
-  "comment": "eval-maps test map 'wind_channel': following the good wind: a winding 30 km strip of 9 m/s without any hazard, between danger areas and light air, a different shape for each departure. Expected: stay in the strip round its bends; the straight line takes days and crosses danger areas.",
+  "comment": "eval-maps test map 'wind_channel': trading time for risk: a winding 30 km strip of 7 m/s without any hazard; away from it the wind and the gusts grow steadily (gusts 27 to 36 m/s), so a deeper cut of a bend is shorter and faster but riskier; a different strip for each departure. Expected: cut the bends only as deep as the loss bound of 0.05 allows: departures 1, 2 (deep arcs): trim the bend a little; departure 3 (S): cut both bends, about 3 h faster than the strip; the straight line loses the drone most of the time.",
   "name": "test map wind_channel",
   "base_xy_km": [
     -57.5,

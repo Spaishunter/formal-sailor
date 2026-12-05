@@ -16,7 +16,6 @@
 from __future__ import annotations
 
 import csv
-import json
 import time
 from collections.abc import Callable
 from pathlib import Path
@@ -25,27 +24,23 @@ import numpy as np
 import xarray as xr
 
 from simulator.engine.environment import Environment
-from simulator.utils.jsonio import to_json
+from simulator.utils.jsonio import to_json, write_json
 from simulator.utils.parallel import pmap, shared
 from simulator.utils.stats import by_level_and_controller, lost_reasons, start_weeks, week_bootstrap, wilson
-from simulator.utils.timeutil import period_mask
+from simulator.utils.timeutil import minute_str, period_mask
+from ..baselines import POLICIES
+from ..utils.forecast import forecast_truth, make_forecaster
 from . import figures
-from .abstraction import build_window
-from .config import RHScenario
-from .forecast import forecast_truth, make_forecaster
-from .runner import (ModelStore, NaiveController, RHPlanner, RHPolicyController,
-                     ThresholdController, WaypointController, run_mission, run_mission_mdp)
-from .external import GWeatherRoutingController
-from .opencpn import OpenCPNController
-from .routing import IsochroneController, LineFollowingController
-from .brue import BRUEController
-from .synth import almost_sure_safe, forward_eval
+from .base.abstraction import build_window, n_damage_levels
+from .base.config import RHScenario
+from .base.planner import ModelStore, RHPlanner
+from .base.policy import RHPolicy
+from .base.runner import run_mission, run_mission_mdp
+from .base.synth import almost_sure_safe, forward_eval, synthesize
+from .extensions import brue  # noqa: F401  (registers "brue")
 
-CONTROLLERS = {"rh-policy": RHPolicyController, "waypoint": WaypointController,
-               "threshold": ThresholdController, "naive": NaiveController,
-               "isochrone": IsochroneController, "line-following": LineFollowingController,
-               "gweatherrouting": GWeatherRoutingController, "opencpn": OpenCPNController,
-               "brue": BRUEController}
+#: the policies ``--controllers`` can name: the planner's own and the baselines
+CONTROLLERS = POLICIES
 #: the controllers ``run_rh_pipeline`` and ``sailor-rhplan run`` use by default. The
 #: third-party routers are opt-in: ``gweatherrouting`` needs an optional package and is
 #: ~30x slower per route than ``isochrone``; ``opencpn`` needs an OpenCPN install
@@ -54,25 +49,17 @@ DEFAULT_CONTROLLERS = ("rh-policy", "waypoint", "threshold", "naive", "isochrone
 
 
 def check_controllers(controllers) -> None:
-    """Fail before any work on an unknown controller name, or on a third-party
+    """Fail before any work on an unknown policy name, or on a third-party
     router whose package or program is missing (with the setup hint)."""
     unknown = [c for c in controllers if c not in CONTROLLERS]
     if unknown:
         raise ValueError(f"unknown controller(s) {unknown}; known: {', '.join(CONTROLLERS)}")
-    if "gweatherrouting" in controllers:
-        from .external import _require
-        _require()
-    if "opencpn" in controllers:
-        from .opencpn import SETUP_HINT, OpenCPN, find_opencpn
-        exe = find_opencpn()
-        if exe is None:
-            raise RuntimeError(SETUP_HINT)
-        OpenCPN(exe)                          # raises if the profile is not set up
+    for c in controllers:
+        CONTROLLERS[c].require()
 
 
 def store_damage_levels(sc: RHScenario) -> int:
     from simulator.engine import VESSELS
-    from .abstraction import n_damage_levels
     return n_damage_levels(VESSELS[sc.vessel])
 
 
@@ -99,13 +86,6 @@ def issue_times(env: Environment, sc: RHScenario, starts: list[int]) -> list:
 
 
 # --- workers -----------------------------------------------------------------------------
-def _build(when) -> float:
-    st = shared["store"]
-    t = time.time()
-    st.get(when)
-    return time.time() - t
-
-
 def mission_tasks(levels: str, starts: list[int], controllers, mdp_runs: int) -> list[tuple]:
     """One task per mission: (level, start index, start hour, part), where part is
     the run number at level a and the controller name at levels b and c. Small
@@ -129,7 +109,7 @@ def _missions(task: tuple[str, int, int, int | str]) -> list[dict]:
         return [dict(res.as_row(), level="a", run=i, rep=r, _windows=res.windows)]
     env = g["env"] if level == "c" else g["env_b"]
     name = part
-    ctl = CONTROLLERS[name]() if name != "rh-policy" else RHPolicyController(seed=i)
+    ctl = CONTROLLERS[name]() if name != "rh-policy" else RHPolicy(seed=i)
     res = run_mission(env, rs, sc, ctl, g["store"], g["planner"], g["env"].times[h], seed=i,
                       keep_track=(i == g["track_run"]))
     row = dict(res.as_row(), level=level, run=i, rep=0, _windows=res.windows)
@@ -208,35 +188,24 @@ def run_rh_pipeline(ds: xr.Dataset, sc: RHScenario, out_dir: str | Path, workers
                                    cell_km=env.cell_km, water_cells=rs.n_cells),
                          product_states_per_step=int(rs.n_cells * planner.prog.n_k
                                                      * store_damage_levels(sc)),
-                         starts=[str(env.times[h])[:16] for h in starts])
+                         starts=[minute_str(env.times[h]) for h in starts])
 
-    # --- window MDPs, one per forecast ----------------------------------------------------
-    t0 = time.time()
-    shared.update(store=store)
-    # on a GPU the models are built in this process (one device context, no fork)
-    # with reachable_only or coarsen the models depend on the drone's cell: built during the missions
-    secs = [0.0] if sc.per_cell_models else pmap(
-        _build, issues, 1 if device != "numpy" else workers, log, f"window MDPs ({device})")
-    timings["models"] = time.time() - t0
-    summary["model_build_s"] = dict(mean=float(np.mean(secs)), max=float(np.max(secs)),
-                                    n=len(secs), device=device)
-    log(f"window MDPs: {len(issues)} in {timings['models']:.0f} s "
-        f"(≈{np.mean(secs):.1f} s each when built)")
+    # window MDPs depend on the drone's cell (reachable states only): ModelStore builds
+    # them during the missions, once per (issue time, cell), and caches them on disk
 
     # --- one window in detail (figures, checks) -----------------------------------------------
     t0 = time.time()
     first = env.times[starts[0]]
     fc_first = store.forecast(first)
-    model0 = build_window(fc_first, rs, sc, with_zero=True, device=device)
+    model0 = build_window(fc_first, rs, sc, with_zero=True, device=device, origin=rs.base)
     s0 = (planner.prog.start_k, 0, rs.base)
-    from .synth import synthesize
     plan0 = synthesize(model0, planner.prog, s0, sc.plan_delta, sc.time_discount,
                        exec_steps=sc.replan_steps)
     fe = forward_eval(model0, planner.prog, plan0)
     AS = almost_sure_safe(model0)
     R = plan0.V_safe >= 1 - sc.plan_delta
     summary["first_window"] = dict(
-        issue=str(first)[:16], mu=plan0.mu, aborted=plan0.aborted, pr_mis=plan0.pr_mis,
+        issue=minute_str(first), mu=plan0.mu, aborted=plan0.aborted, pr_mis=plan0.pr_mis,
         pr_lost=plan0.pr_lost, value=plan0.value, forward_mis=fe["mission"],
         forward_lost=fe["lost"], v_safe_s0=float(plan0.V_safe[0, 0, rs.base]),
         R_delta_share=[float(R[0, d].mean()) for d in range(R.shape[1])],
@@ -262,6 +231,10 @@ def run_rh_pipeline(ds: xr.Dataset, sc: RHScenario, out_dir: str | Path, workers
     tasks = mission_tasks(levels, starts, list(controllers), mdp_runs)
     rows = [r for rs_ in pmap(_missions, tasks, workers, log, "missions") for r in rs_]
     timings["missions"] = time.time() - t0
+    summary["window_models"] = dict(
+        n=len(list(store.dir.glob("*_c*.npz"))) if store.dir is not None else 0,
+        first_build_s=float(model0.meta["seconds"]), device=device,
+        first_rollout_share=model0.meta["rollouts"] / max(model0.meta["rollouts_full"], 1))
     tracks = {}
     for r in rows:
         tr = r.pop("_track", None)
@@ -297,7 +270,7 @@ def run_rh_pipeline(ds: xr.Dataset, sc: RHScenario, out_dir: str | Path, workers
     timings["tradeoff"] = time.time() - t0
 
     # --- outputs ---------------------------------------------------------------------------------
-    figures.tracks(out / "tracks.png", env, rs, sc, tracks, str(env.times[starts[0]])[:16])
+    figures.tracks(out / "tracks.png", env, rs, sc, tracks, minute_str(env.times[starts[0]]))
     if trade:
         figures.tradeoff(out / "tradeoff.png", trade)
     cols = list(rows[0].keys())
@@ -312,7 +285,7 @@ def run_rh_pipeline(ds: xr.Dataset, sc: RHScenario, out_dir: str | Path, workers
             w.writerows(windows)
     timings["total"] = time.time() - t_all
     summary["timings_s"] = {k: round(v, 1) for k, v in timings.items()}
-    (out / "summary.json").write_text(json.dumps(summary, indent=1, default=to_json), encoding="utf-8")
+    write_json(out / "summary.json", summary, indent=1, default=to_json)
     (out / "report.md").write_text(_report(summary, sc, ds), encoding="utf-8")
     log(f"done in {timings['total']:.0f} s -> {out}")
     for s in summary["metrics"]:
@@ -393,8 +366,10 @@ def _report(s: dict, sc: RHScenario, ds: xr.Dataset) -> str:
                      f"{_ci(t['lost_ci'])} | {_pct(t.get('pred_lost'))} | {_pct(t['aborted'])} | "
                      f"{_num(t['hours_median'], '.0f')} |")
         L += ["", "![trade-off](tradeoff.png)", ""]
-    L += ["## Cost", "", f"Window MDP build: {s['model_build_s']['mean']:.1f} s on average "
-          f"({s['model_build_s']['n']} forecasts). Timings (s): "
+    wm = s["window_models"]
+    L += ["## Cost", "", f"Window MDPs over the reachable states: {wm['n']} built (one per issue "
+          f"time and drone cell); the first in {wm['first_build_s']:.1f} s with "
+          f"{wm['first_rollout_share']:.0%} of the rollouts of a model over all cells. Timings (s): "
           + ", ".join(f"{k} {v}" for k, v in s["timings_s"].items()), "",
           "Weather: Open-Meteo (CC BY 4.0) where the map was built from it; "
           f"{ds.attrs.get('attribution', '')}"]

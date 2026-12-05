@@ -54,7 +54,7 @@ The default cache file is `data/cache/open_meteo.sqlite` (chosen in [mapbuilder.
 
 ### Small helpers
 
-`summarize_stamps(stamps)` gives the earliest..latest timestamp. `eta_minutes(weight, budget)` is a rough lower bound on the pacing time shown in the build plan. `dumps(obj)` serialises to sorted JSON.
+`summarize_stamps(stamps)` gives the earliest..latest timestamp. `eta_minutes(weight, budget)` is a rough lower bound on the pacing time shown in the build plan.
 
 ## Gotchas
 

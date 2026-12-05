@@ -18,11 +18,11 @@ Makes `sailor-rhplan run` output folders viewable: the receding-horizon planner 
 | Member | Value |
 |---|---|
 | `name` | `"sailor-rhplan"` |
-| `comparisons` | `waypoint`, `threshold`, `naive` ([rhplan.runner › Baselines](rhplan.runner.md#baselines)), `isochrone`, `line-following` ([rhplan.routing](rhplan.routing.md)); plus `gweatherrouting` when `weatherrouting` is installed ([rhplan.external](rhplan.external.md)) and `opencpn` when OpenCPN and its profile are set up ([rhplan.opencpn](rhplan.opencpn.md)). A property, checked each time it is read |
+| `comparisons` | the registered baselines whose `available()` is true ([baselines](../baselines/baselines.md)): `waypoint`, `threshold`, `naive`, `isochrone`, `line-following`; plus `gweatherrouting` when `weatherrouting` is installed and `opencpn` when OpenCPN and its profile are set up. A property, checked each time it is read |
 | `forecast_seed` | with `RunOptions.forecast_seed`, a `synthetic` forecast (or an `archive`'s synthetic fallback) gets that seed, for the planner and its comparison controllers alike |
 | `comparisons_scenario_only` | True: the controllers read the forecasts and the map, never the window MDPs ([viewer.policies](../viewer/viewer.policies.md)) |
 | `matches(folder)` | `summary.json` whose scenario has `window_days` |
-| `runner_factory(folder, env, opts, controller=None)` | a factory of `RHMissionRunner`s sailing `RHPolicyController` or, with `controller`, that comparison policy; no state names |
+| `runner_factory(folder, env, opts, controller=None)` | a factory of `RHMissionRunner`s sailing `RHPolicy` (recording its plans with `opts.record_plans`) or, with `controller`, that comparison policy (`make_policy`; a `ValueError` for a name not in `comparisons`) |
 
 ## How it works
 
@@ -34,4 +34,4 @@ The scenario comes from `opts.scenario` or from `summary.json`. A `ModelStore` r
 
 ## Related
 
-[viewer.cli](../viewer/viewer.cli.md), [rhplan.runner](rhplan.runner.md), [planner.view](../planner/planner.view.md).
+[viewer.cli](../viewer/viewer.cli.md), [rhplan.base.runner](rhplan.base.runner.md), [planner.view](../planner/planner.view.md).

@@ -25,12 +25,15 @@ a simplified MDP and test a provably safe policy against it.
 src/simulator/          the simulator (import name `simulator`)
   mapbuilder/           component 1: builds map datasets, `sailor-map` command
   engine/               environment, vessels, simulation loop, batch/GPU copies of the physics
+  mapgen/               map generators, no network: synthetic maps, test maps (`eval-maps`), best paths
   viewer/               interactive viewer and `sailor-sim` command
   utils/                helpers shared by the simulator and the planners (angles, process pools, statistics, ...)
   evaluation/           policy evaluation and PDF report, `eval-policy` command
 src/planners/           the planners (import name `planners`); they use the simulator, never the reverse
   planner/              MDP abstraction, synthesis, evaluation, `sailor-plan` command
-  rhplan/               receding-horizon planner of the updated proposal, `sailor-rhplan` command
+  rhplan/               receding-horizon planner of the updated proposal, `sailor-rhplan` command (base/, extensions/)
+  baselines/            policy parent class and baseline policies, shared by the planners
+  utils/                reusable parts of the planners: forecasts, geometry
 tests/                  pytest suite (network always mocked)
 doc/codedoc/            code documentation (Markdown, one sub folder per package)
 doc/reports/            course reports
@@ -85,7 +88,8 @@ cached in `data/cache/`.
 From Python:
 
 ```python
-from simulator.mapbuilder.build import build_map, load_map
+from simulator.mapbuilder.build import build_map
+from simulator.utils.maps import load_map
 
 ds = build_map("2025-03-01", "2025-03-14", lat=26.5, lon=-91.0, cell_km=5, size=30)
 ds = load_map("data/maps/map_+26.50_-91.00_5km_N30_20250301-20250314_1h.nc")
@@ -156,13 +160,23 @@ return constraint, evaluates it against two baselines and writes
 
 ```bash
 uv pip install --python .venv -e ".[eval]"     # the PDF also needs quarto (https://quarto.org) and LaTeX (quarto install tinytex)
-eval-policy --policy data/results/rh_synthetic --config data/scenarios/eval_synthetic.yaml --workers 6
+eval-policy --policy data/results/coarse_test/fine --config data/scenarios/eval_maps.yaml --baselines waypoint,isochrone,naive --workers 6
+scripts/eval_policies.sh            # every receding-horizon configuration on eval_maps.yaml, one run each (dev)
+scripts/eval_policies.sh full       # the same with 10 runs per policy and map
+bash data/results/eval/eval_maps-dev/watch.sh two_gaps 0   # watch a run in the viewer
 ```
 
-The YAML config lists the maps (with sha256), seeds, start times, baselines
-and metrics. Trajectories and metrics go to `data/results/eval/<config name>/`,
-the PDF report (overview, every map with its routes, appendix) to
-`doc/reports/policyreport/<config name>.pdf`. Write notes in
+The YAML config lists what to evaluate on: the maps (with sha256), seeds,
+start times and metrics (`data/scenarios/eval_maps.yaml`: the test maps and
+Melissa). The flags choose who sails: `--policy`, more policy configurations
+with `--compare NAME=FOLDER` and `--settings "NAME={window_days: 5}"`, and the
+comparison controllers with `--baselines` (or `all`), and `--preset` how many
+runs: `dev` (default) one per agent and map, `full` ten (the departures in
+turn, a new seed each). Every run can be re-sailed in the viewer with all agents
+side by side: `bash <output folder>/watch.sh MAP_ID RUN`. Trajectories and metrics
+go to `data/results/eval/<config name>-<policy folder>/`, the PDF report
+(overview, every map with its routes, appendix) to
+`doc/reports/policyreport/<that folder name>.pdf`. Write notes in
 `report/notes/overview.qmd` and `report/notes/map-<map id>.qmd` of the output
 folder; each appears in the section it is about. Rerun with `--skip-run` to
 regenerate the PDF. Baselines are sailed once and cached in
@@ -171,10 +185,10 @@ regenerate the PDF. Baselines are sailed once and cached in
 
 `eval-maps` writes eight synthetic maps that each test one sailing behaviour
 (route choice from the forecast, risk, storm timing, beating upwind, keeping off
-a reef, following good wind, slaloming between storms, turning back on news)
+a reef, cutting bends as far as the loss bound allows, slaloming between storms, turning back on news)
 with their scenarios and `data/scenarios/eval_testmaps.yaml`, a development
-benchmark of one departure and 5 seeds per map. `eval-maps --play all` shows
-every map with its expected best path; see [evaluation.testmaps](doc/codedoc/evaluation/evaluation.testmaps.md).
+benchmark: every departure of a map and seeds 0..9 (`--preset dev` sails one run per map). `eval-maps --play all` shows
+every map with its expected best path; see [mapgen.testmaps](doc/codedoc/mapgen/mapgen.testmaps.md).
 
 ## Documentation
 

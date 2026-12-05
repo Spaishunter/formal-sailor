@@ -6,7 +6,8 @@ import argparse
 import sys
 from pathlib import Path
 
-from ..engine import VESSELS, Environment, Simulation, synthetic_map
+from ..engine import VESSELS, Environment, Simulation
+from ..mapgen.synthetic import synthetic_map
 from .policies import RunOptions, find_source, sources
 
 
@@ -27,7 +28,7 @@ def _make_sim(args) -> Simulation:
     if args.synthetic:
         ds = synthetic_map()
     elif args.map:
-        from ..mapbuilder.build import load_map
+        from ..utils.maps import load_map
         ds = load_map(args.map)
     else:
         raise SystemExit("give a map file or --synthetic")
@@ -70,6 +71,13 @@ def main(argv: list[str] | None = None) -> int:
                         "routing, Jaulin-Le Bars line following) on the same mission, side by side")
     v.add_argument("--scenario", type=Path,
                    help="with --policy: scenario JSON (default: the one stored with the policy)")
+    v.add_argument("--eval", type=Path, metavar="OUT",
+                   help="an eval-policy output folder: re-sail one of its runs, every agent side by "
+                        "side with its scenario, start and seeds (no map argument needed; see "
+                        "OUT/watch.sh)")
+    v.add_argument("--eval-map", metavar="ID", help="with --eval: the map id (default: the first)")
+    v.add_argument("--eval-run", type=int, default=0, metavar="N",
+                   help="with --eval: the run on that map, 0 = the one --preset dev sails")
 
     r = sub.add_parser("run", help="headless run holding the initial heading")
     _add_common(r)
@@ -79,7 +87,16 @@ def main(argv: list[str] | None = None) -> int:
     runner = names = None
     policies = getattr(args, "policy", None) or []
     baselines = getattr(args, "baselines", False)
+    watched = getattr(args, "eval", None)
     try:
+        if watched is not None:
+            if policies or baselines or args.map or args.synthetic:
+                raise ValueError("--eval takes the map and the agents from the evaluation; "
+                                 "leave out the map, --synthetic, --policy and --baselines")
+            from ..evaluation.folder import EvalFolder
+            from ..evaluation.watch import Watch
+            title, multi = Watch(EvalFolder(watched)).runners(args.eval_map, args.eval_run, sources())
+            print(f"{watched}: {title}; agents {', '.join(n for n, _ in multi)}")
         registered = sources() if policies else []
         found = [(p, find_source(p, registered)) for p in policies]
         with_comparisons = [(p, s) for p, s in found if s.comparisons]
@@ -87,16 +104,18 @@ def main(argv: list[str] | None = None) -> int:
             print("error: --baselines needs a --policy folder of a planner with comparison "
                   "policies (sailor-rhplan run)", file=sys.stderr)
             return 2
-        if len(policies) > 1 or baselines:
+        if watched is not None:
+            pass
+        elif len(policies) > 1 or baselines:
             env = _load_policy_env(args)
-            multi = [(p.name, *s.runner_factory(p, env, _options(args))) for p, s in found]
+            multi = [(p.name, s.runner_factory(p, env, _options(args))) for p, s in found]
             if baselines:
                 p, s = with_comparisons[0]
-                multi += [(c, *s.runner_factory(p, env, _options(args), c))
+                multi += [(c, s.runner_factory(p, env, _options(args), c))
                           for c in s.comparisons]
         elif policies:
             p, s = found[0]
-            new_runner, names = s.runner_factory(p, _load_policy_env(args), _options(args))
+            new_runner = s.runner_factory(p, _load_policy_env(args), _options(args))
             runner = new_runner()
             sim = runner.sim
         else:
@@ -125,7 +144,7 @@ def main(argv: list[str] | None = None) -> int:
         print(f"error: unknown overlay(s) {sorted(unknown)}; known: {list(OVERLAYS)}",
               file=sys.stderr)
         return 2
-    if len(policies) > 1 or baselines:
+    if watched is not None or len(policies) > 1 or baselines:
         from .multi import MultiViewer
         viewer = MultiViewer(multi, field=args.field)
         for _ in range(args.steps):
@@ -136,7 +155,7 @@ def main(argv: list[str] | None = None) -> int:
         for _ in range(args.steps):
             if not runner.step():
                 break
-        viewer = Viewer(sim, field=args.field, speed_index=4, runner=runner, state_names=names,
+        viewer = Viewer(sim, field=args.field, speed_index=4, runner=runner,
                         restart=new_runner, label=f"policy {policies[0].name}", overlays=overlays)
     else:
         sim.run(args.steps)

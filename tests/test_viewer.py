@@ -13,8 +13,8 @@ import matplotlib.pyplot as plt  # noqa: E402
 import numpy as np  # noqa: E402
 import pytest  # noqa: E402
 
-from simulator.engine import (Environment, Saildrone, SaildroneRudder,  # noqa: E402
-                              Simulation, synthetic_map)
+from simulator.engine import Environment, Saildrone, SaildroneRudder, Simulation  # noqa: E402
+from simulator.mapgen.synthetic import synthetic_map  # noqa: E402
 from simulator.viewer.app import FIELDS, OVERLAYS, SPEEDS, Viewer  # noqa: E402
 from simulator.viewer.cli import main  # noqa: E402
 

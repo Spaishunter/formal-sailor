@@ -9,8 +9,12 @@ registering a ``PolicySource`` under the entry-point group
 
 ``sailor-sim view MAP --policy FOLDER`` asks every registered source whether it
 ``matches`` the folder and lets the one that does build the mission runners.
-A runner is duck-typed: ``step() -> bool``, ``sim``, ``done``, ``k``,
-``mission``, ``rs``, ``state``, ``controller``, ``result`` (see
+A runner is duck-typed: ``step() -> bool``, ``sim``, ``done``, ``k``, ``hours``,
+``mission`` (``n_cp``), ``rs`` (``scenario.checkpoints``, ``base_cell``, ...),
+``controller`` and ``result`` (``outcome``, ``mission``, ``hours``, ``lost_reason``).
+What the viewer shows about the planner comes from the runner too, never from its
+internals: ``info_lines()``, ``brief_lines()`` and the risk background
+(``risk_map()``, ``risk_key()``, ``risk_legend()``), all optional (see
 ``doc/codedoc/viewer/viewer.policies.md``).
 """
 
@@ -35,6 +39,9 @@ class RunOptions:
     seed: int = 0
     #: seed of the planner's synthetic forecast errors; None = the scenario's
     forecast_seed: int | None = None
+    #: ask the runner to record where its plans expect the drone (``planned_states()``);
+    #: costs one extra forward pass per plan, so only ``eval-policy`` asks
+    record_plans: bool = False
 
 
 class PolicySource(Protocol):
@@ -49,11 +56,9 @@ class PolicySource(Protocol):
         """Whether ``folder`` is an output folder of this planner."""
 
     def runner_factory(self, folder: Path, env: Environment, opts: RunOptions,
-                       controller: str | None = None
-                       ) -> tuple[Callable[[], Any], list[str] | None]:
-        """(factory of fresh mission runners, weather state names or None).
-        ``controller`` = one of ``comparisons`` sails that controller instead
-        of the folder's policy."""
+                       controller: str | None = None) -> Callable[[], Any]:
+        """A factory of fresh mission runners. ``controller`` = one of
+        ``comparisons`` sails that controller instead of the folder's policy."""
 
 
 def sources() -> list[PolicySource]:

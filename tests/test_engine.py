@@ -8,8 +8,9 @@ import numpy as np
 import pytest
 
 from simulator.engine import (VESSELS, Environment, HeadingControl, Saildrone,
-                              SaildroneRudder, Simulation, Status, Vessel, synthetic_map)
+                              SaildroneRudder, Simulation, Status, Vessel)
 from simulator.engine.vessel import wrap180
+from simulator.mapgen.synthetic import synthetic_map
 
 
 @pytest.fixture
@@ -202,6 +203,15 @@ def test_beam_reach_reaches_polar_speed(env):
     assert v.speed_mps == pytest.approx(v.polar_speed(90, 6), rel=1e-3)
     assert sim.cog_deg == pytest.approx(90)
     assert sim.y_km == pytest.approx(0.0, abs=1e-9)
+
+
+def test_track_records_the_true_wind_angle(env):
+    e = Environment(calm(env.ds, wind=6, wind_from=0.0))
+    sim = Simulation(e, Saildrone(heading_deg=20), start_xy=(5, 0), dt_s=60)   # 20 deg: in the no-go cone
+    sim.run(5)
+    assert np.isnan(sim.track[0].twa_deg)                       # no step before the start
+    assert [p.twa_deg for p in sim.track[1:]] == pytest.approx([-20.0] * 5)    # wind on the port bow
+    assert sim.vessel.speed_mps == 0.0
 
 
 def test_grounding_and_out_of_bounds(env):

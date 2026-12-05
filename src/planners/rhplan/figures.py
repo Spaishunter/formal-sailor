@@ -11,8 +11,9 @@ import numpy as np  # noqa: E402
 
 from simulator.engine.environment import Environment  # noqa: E402
 from simulator.utils.maps import map_extent  # noqa: E402
+from simulator.utils.plotting import action_arrows, cell_grid, credit, draw_land, save_figure  # noqa: E402
+from simulator.utils.timeutil import minute_str  # noqa: E402
 from ..planner.scenario import ResolvedScenario  # noqa: E402
-from simulator.utils.plotting import action_arrows, cell_grid, credit, draw_land  # noqa: E402
 
 
 def _decorate(ax, env: Environment, rs: ResolvedScenario, sc=None):
@@ -31,8 +32,7 @@ def _decorate(ax, env: Environment, rs: ResolvedScenario, sc=None):
 def _save(fig, path, env: Environment):
     credit(fig, env, left=True)
     fig.tight_layout(rect=(0, 0.02, 1, 1))
-    fig.savefig(path, dpi=110)
-    plt.close(fig)
+    save_figure(fig, path)
 
 
 def value_maps(path, env, rs, V0: np.ndarray, delta: float, issue) -> None:
@@ -49,10 +49,8 @@ def value_maps(path, env, rs, V0: np.ndarray, delta: float, issue) -> None:
         _decorate(ax, env, rs)
         ax.set_title(f"V_safe, damage level {d}", fontsize=9)
     fig.colorbar(im, ax=axes[0].tolist(), shrink=0.8)
-    fig.suptitle(f"Safety values at issue {str(issue)[:16]} (white: 1 − δ)", fontsize=10)
-    credit(fig, env, left=True)
-    fig.savefig(path, dpi=110)
-    plt.close(fig)
+    fig.suptitle(f"Safety values at issue {minute_str(issue)} (white: 1 − δ)", fontsize=10)
+    save_figure(fig, path, env, left=True)
 
 
 def regions(path, env, rs, R0: np.ndarray, AS0: np.ndarray, issue) -> None:
@@ -70,7 +68,7 @@ def regions(path, env, rs, R0: np.ndarray, AS0: np.ndarray, issue) -> None:
     handles = [matplotlib.patches.Patch(color=cmap(i), label=lb) for i, lb in
                enumerate(["neither", "R_δ only", "R_δ and almost-sure", "almost-sure only"])]
     fig.legend(handles=handles, loc="lower right", fontsize=7, ncol=4)
-    fig.suptitle(f"Risk-bounded region R_δ vs almost-sure safe region, {str(issue)[:16]}",
+    fig.suptitle(f"Risk-bounded region R_δ vs almost-sure safe region, {minute_str(issue)}",
                  fontsize=10)
     _save(fig, path, env)
 
@@ -94,7 +92,7 @@ def policy(path, env, rs, sc, plan, prog, issue) -> None:
         ax.plot(x[~mv], y[~mv], ".", color="0.3", ms=3)
         _decorate(ax, env, rs)
         ax.set_title(f"next checkpoint {k + 1}", fontsize=9)
-    fig.suptitle(f"Policy at the first step, damage 0, {str(issue)[:16]} (red: monitor)",
+    fig.suptitle(f"Policy at the first step, damage 0, {minute_str(issue)} (red: monitor)",
                  fontsize=10)
     _save(fig, path, env)
 
@@ -126,8 +124,7 @@ def tradeoff(path, trade: list[dict]) -> None:
     ax[1].set_ylabel("median mission hours (successes)")
     fig.suptitle(f"Trade-off over δ (level {trade[0]['level']})", fontsize=10)
     fig.tight_layout()
-    fig.savefig(path, dpi=110)
-    plt.close(fig)
+    save_figure(fig, path)
 
 
 def pareto(path, points: list[dict], delta: float | None = None, title: str = "Pareto front") -> None:
@@ -166,5 +163,4 @@ def pareto(path, points: list[dict], delta: float | None = None, title: str = "P
         a.grid(alpha=0.25)
     fig.suptitle(title + note, fontsize=10)
     fig.tight_layout()
-    fig.savefig(path, dpi=110)
-    plt.close(fig)
+    save_figure(fig, path)

@@ -24,6 +24,7 @@ from simulator.engine import VESSELS
 from simulator.engine.environment import Environment
 from simulator.engine.vessel import Vessel
 from simulator.engine.batch import ALIVE, BatchSim
+from ..utils.sparse import csr_arrays, csr_from
 from .scenario import ResolvedScenario
 from .weather import WeatherChain, block_starts
 
@@ -71,25 +72,17 @@ class TransitionModel:
                       step_hours=self.step_hours, P_W=self.P_W, observed=self.observed,
                       meta=np.array(repr(self.meta)))
         for w, m in enumerate(self.T):
-            arrays.update({f"T{w}_data": m.data, f"T{w}_indices": m.indices,
-                           f"T{w}_indptr": m.indptr, f"T{w}_shape": np.array(m.shape)})
-        if self.support is not None:
-            for w, m in enumerate(self.support):
-                arrays.update({f"S{w}_indices": m.indices, f"S{w}_indptr": m.indptr,
-                               f"S{w}_shape": np.array(m.shape)})
+            arrays.update(csr_arrays(f"T{w}", m))
+        for w, m in enumerate(self.support or []):
+            arrays.update(csr_arrays(f"S{w}", m, values=False))
         np.savez_compressed(path, **arrays)
 
     @classmethod
     def load(cls, path) -> TransitionModel:
         z = np.load(path, allow_pickle=False)
         nw = int(z["P_W"].shape[0])
-        T = [sp.csr_matrix((z[f"T{w}_data"], z[f"T{w}_indices"], z[f"T{w}_indptr"]),
-                           shape=tuple(z[f"T{w}_shape"])) for w in range(nw)]
-        support = None
-        if "S0_indices" in z:
-            support = [sp.csr_matrix((np.ones(z[f"S{w}_indices"].size, bool), z[f"S{w}_indices"],
-                                      z[f"S{w}_indptr"]), shape=tuple(z[f"S{w}_shape"]))
-                       for w in range(nw)]
+        T = [csr_from(z, f"T{w}") for w in range(nw)]
+        support = [csr_from(z, f"S{w}") for w in range(nw)] if "S0_indices" in z else None
         import ast
         return cls(int(z["n_cells"]), int(z["base"]), z["headings_deg"], int(z["step_hours"]),
                    z["P_W"], T, z["observed"], support, ast.literal_eval(str(z["meta"])))

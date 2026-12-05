@@ -9,11 +9,18 @@ Part of [utils](utils.md).
 
 ## Purpose
 
-Write results that contain numpy values as JSON (`summary.json` of both planners).
+JSON files: reading and writing them (UTF-8 always, so Windows' codepage never applies), results that contain numpy values (`summary.json` of both planners), and stable hashes of JSON values for cache keys.
 
 ## Public API
 
-`to_json(o)`, the `default=` of `json.dump(s)`:
+| Function | Does |
+|---|---|
+| `read_json(path)` | the JSON value in a UTF-8 file |
+| `write_json(path, obj, indent=2, sort_keys=False, default=None, end="")` | `obj` as UTF-8 JSON (the `json.dumps` options; `default=to_json` for numpy values), followed by `end` |
+| `stable_hash(obj, n=None, algo="sha256", default=None)` | hex digest of `obj` as JSON with sorted keys, cut to `n` characters |
+| `to_json(o)` | the `default=` of `json.dump(s)`, below |
+
+`to_json`:
 
 | Input | Output |
 |---|---|
@@ -24,6 +31,7 @@ Write results that contain numpy values as JSON (`summary.json` of both planners
 ## Gotchas
 
 - `datetime64` deliberately goes through `str` (ISO text). `.item()` would turn nanosecond times into integers.
+- `stable_hash` keys caches on disk: the window-model store ([rhplan.base.planner](../rhplan/rhplan.base.planner.md), `sha1`, 10), the episode cache ([evaluation.rollouts](../evaluation/evaluation.rollouts.md), 20), the config hash ([evaluation.config](../evaluation/evaluation.config.md)) and the Copernicus downloads ([mapbuilder.copernicus](../mapbuilder/mapbuilder.copernicus.md), `sha1`, 12). Changing the algorithm, the length or the JSON options invalidates those caches.
 - Before the move, the original planner's version wrote numpy bools as the strings `"True"`/`"False"`; they are now JSON `true`/`false`. Nothing reads these fields back.
 
 ## Tests
@@ -32,4 +40,4 @@ Write results that contain numpy values as JSON (`summary.json` of both planners
 
 ## Related
 
-[planner.pipeline](../planner/planner.pipeline.md) · [rhplan.pipeline](../rhplan/rhplan.pipeline.md)
+[planner.pipeline](../planner/planner.pipeline.md) · [rhplan.pipeline](../rhplan/rhplan.pipeline.md) · [evaluation.folder](../evaluation/evaluation.folder.md)

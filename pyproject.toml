@@ -35,7 +35,7 @@ sailor-sim = "simulator.viewer.cli:main"
 sailor-plan = "planners.planner.cli:main"
 sailor-rhplan = "planners.rhplan.cli:main"
 eval-policy = "simulator.evaluation.cli:main"
-eval-maps = "simulator.evaluation.testmaps:main"
+eval-maps = "simulator.mapgen.testmaps.cli:main"
 
 # planners whose output folders `sailor-sim view --policy` can sail (simulator.viewer.policies)
 [project.entry-points."sailor_sim.policies"]

@@ -76,7 +76,7 @@ def main(argv: list[str] | None = None) -> int:
 
     if a.cmd == "bench":
         from pathlib import Path
-        from .benchmark import BENCHMARKS, evaluate_benchmark
+        from .extensions.benchmark import BENCHMARKS, evaluate_benchmark
         kinds = list(BENCHMARKS) if a.kind == "all" else [a.kind]
         for k in kinds:
             s = evaluate_benchmark(k, out_dir=Path(a.out) / k, with_pareto=a.pareto)
@@ -91,7 +91,7 @@ def main(argv: list[str] | None = None) -> int:
     print(f"window MDP rollouts on: {device}")
 
     from simulator.utils.maps import load_map
-    from .config import RHScenario
+    from .base.config import RHScenario
     ds = load_map(a.map)
     sc = RHScenario.load(a.scenario)
     if a.coarsen:
@@ -101,15 +101,15 @@ def main(argv: list[str] | None = None) -> int:
         import csv
         from pathlib import Path
         from simulator.engine.environment import Environment
+        from ..utils.forecast import make_forecaster
         from . import figures
-        from .forecast import make_forecaster
-        from .runner import ModelStore, RHPlanner
-        from .synth import pareto_sweep
+        from .base.planner import ModelStore, RHPlanner
+        from .extensions.pareto import pareto_sweep
         env = Environment(ds)
         rs = sc.resolve(env)
         store = ModelStore(make_forecaster(ds, sc.forecast), rs, sc, device=device)
         pl = RHPlanner(store, rs, sc, env.cell_km)
-        model = store.get(np.datetime64(a.issue, "ns"))
+        model = store.get(np.datetime64(a.issue, "ns"), rs.base)
         pts = pareto_sweep(model, pl.prog, (pl.prog.start_k, 0, rs.base),
                            gamma=sc.time_discount, step_hours=sc.step_hours)
         out_dir = Path(a.out)
@@ -126,9 +126,10 @@ def main(argv: list[str] | None = None) -> int:
 
     if a.cmd == "plan":
         from simulator.engine.environment import Environment
-        from .forecast import make_forecaster
-        from .runner import ModelStore, RHPlanner
-        from .synth import almost_sure_safe, forward_eval, solve_lp
+        from ..utils.forecast import make_forecaster
+        from .base.planner import ModelStore, RHPlanner
+        from .base.synth import almost_sure_safe, forward_eval
+        from .extensions.lp import solve_lp
         env = Environment(ds)
         rs = sc.resolve(env)
         for n in rs.notes:
@@ -140,7 +141,7 @@ def main(argv: list[str] | None = None) -> int:
         model = store.get(when, rs.base)
         mt = model.meta
         print(f"window MDP: {model.horizon} steps, {rs.n_cells} cells, {mt['rollouts']:,} rollouts "
-              f"({mt['rollouts'] / mt['rollouts_full']:.0%} of the full model), "
+              f"({mt['rollouts'] / mt['rollouts_full']:.0%} of a model over all cells), "
               f"built in {time.time() - t:.1f} s")
         if mt.get("coarse_after_steps") is not None:
             print(f"coarse from step {mt['coarse_after_steps']}: states per step {mt['groups']}")

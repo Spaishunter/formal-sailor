@@ -4,7 +4,7 @@ tags: [codedoc, reference, dataset]
 
 # Map dataset format
 
-Back to [index](../README.md). Produced by [mapbuilder.build › build_map](../mapbuilder/mapbuilder.build.md#build_map) and read with [mapbuilder.build › load_map](../mapbuilder/mapbuilder.build.md#load_map). Format version **2** (`FORMAT_VERSION`).
+Back to [index](../README.md). Produced by [mapbuilder.build › build_map](../mapbuilder/mapbuilder.build.md#build_map) and read with [utils.maps › load_map](../utils/utils.maps.md). Format version **2** (`FORMAT_VERSION`).
 
 Version history: **2** added the global `provider` attribute. Maps from the Copernicus provider ([mapbuilder.copernicus](../mapbuilder/mapbuilder.copernicus.md)) have no `weather_code`, and their attribution and licence differ. **1** is the original Open-Meteo layout; version 1 files have no `provider` attribute, so treat them as `open-meteo`.
 
@@ -15,7 +15,7 @@ This is the contract between the map builder and every later component ([archite
 One NetCDF4 file per map, written with h5netcdf, with float variables compressed (zlib). The default name is `data/maps/map_{lat:+.2f}_{lon:+.2f}_{cell}km_N{size}_{start}-{end}_{step}h.nc`, with `_copernicus` before `.nc` for Copernicus maps. A 30 × 30, 14-day, hourly map is about 14 MB.
 
 ```python
-from simulator.mapbuilder.build import load_map
+from simulator.utils.maps import load_map
 ds = load_map("data/maps/map_+26.50_-91.00_5km_N30_20250301-20250314_1h.nc")
 ds.wind_speed.isel(time=0)          # [y, x]
 ds.land_mask.values                 # bool [y, x]

@@ -17,7 +17,7 @@ Entry points:
 
 ```python
 from simulator.engine import Environment, Saildrone, Simulation
-from simulator.mapbuilder.build import load_map
+from simulator.utils.maps import load_map
 
 env = Environment(load_map("data/maps/<map>.nc"))
 sim = Simulation(env, Saildrone(heading_deg=90), start_xy=(0, 0), dt_s=60, seed=1)
@@ -71,7 +71,7 @@ The engine reads only the dataset; it never imports the fetch code or touches th
 
 ## Modules
 
-- [engine.environment](engine.environment.md): `Environment`, `EnvSample`, `synthetic_map`
+- [engine.environment](engine.environment.md): `Environment`, `EnvSample` (made-up maps: [mapgen.synthetic](../mapgen/mapgen.synthetic.md))
 - [engine.vessel](engine.vessel.md): `Vessel`, `VesselOutput`, `ControlSpec`, `ControlButton`, `HeadingControl`, `RudderControl`
 - [engine.saildrone](engine.saildrone.md): the Saildrone demo vessels
 - [engine.simulation](engine.simulation.md): `Simulation`, `Status`, `TrackPoint`, the base cell

@@ -32,7 +32,7 @@ The figure has 2 × 2 panels, in projected km with equal aspect:
 - Land cells are drawn on top in brown.
 - The colour scale is fixed from 0 to the 99.5th percentile over all time steps, so animation frames are comparable.
 - About 15 arrows are drawn per side.
-- The title shows the time (UTC), the centre, the grid size, and the data credit for the map's `provider`: Open-Meteo, or Copernicus (C3S ERA5 and Copernicus Marine).
+- The title shows the time (UTC), the centre, the grid size, and the map's own `attribution` (Open-Meteo, or C3S ERA5 and Copernicus Marine), wrapped at 110 characters (`utils.plotting.attribution`, [utils.plotting](../utils/utils.plotting.md)).
 
 The module forces the `Agg` backend, so it works without a display.
 

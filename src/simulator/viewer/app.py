@@ -18,7 +18,7 @@ Every vessel button with a ``key`` also works from the keyboard. Global keys:
             the planner's return risk 1 - V_ret)
     r       restart the run (needs a ``restart`` function)
 
-With a ``MissionRunner`` (``planner.execute``, or ``rhplan.runner.RHMissionRunner``)
+With a ``MissionRunner`` (``planner.execute``, or ``rhplan.base.runner.RHMissionRunner``)
 the runner's controller, e.g. the synthesised policy, sails the drone instead
 of the keyboard, and the viewer draws the base, the checkpoints and the mission
 state.
@@ -37,6 +37,7 @@ from matplotlib.patches import Polygon, Rectangle, Wedge
 from matplotlib.widgets import Button, CheckButtons, RadioButtons, Slider
 
 from ..engine.simulation import Simulation
+from ..utils.plotting import credit
 
 SPEEDS = (1, 2, 5, 10, 20, 60)          # simulation steps per frame
 FIELDS = ("wind", "waves", "current", "risk", "none")
@@ -77,31 +78,15 @@ def _rotate(points: np.ndarray, heading_deg: float) -> np.ndarray:
 class Viewer:
     def __init__(self, sim: Simulation, field: str = "wind", speed_index: int = 2,
                  overlays: dict[str, bool] | None = None, runner=None,
-                 state_names: list[str] | None = None, restart=None, label: str = ""):
-        self.label = label              # shown first in the title, e.g. the policy folder
-        self.restart = restart          # () -> new Simulation, or new MissionRunner in policy mode
-        self.restarts = 0
-        self.runner = runner
-        self.state_names = state_names
-        self.sim = sim = runner.sim if runner is not None else sim
-        self.env = sim.env
-        if field not in self.fields:
-            raise ValueError(f"field must be one of {self.fields}")
-        self.field = field
-        self._before_current = "wind" if field == "current" else field
-        self._before_risk = "wind" if field in RISK_FIELDS else field
-        self.speed_index = speed_index
-        self.paused = False
-        self.zoomed = False
+                 restart=None, label: str = ""):
+        self._init_state(runner.sim if runner is not None else sim, field, speed_index,
+                         runner, restart, label)
+        sim = self.sim
         self.overlays = dict(OVERLAYS)
         for name, on in (overlays or {}).items():
             if name not in OVERLAYS:
                 raise KeyError(f"unknown overlay {name!r}; known: {list(OVERLAYS)}")
             self.overlays[name] = on
-        self._shown_ti = -1
-        self._shown_field = ""
-        self._shown_key = None
-        self._risk_ti = -1
         self._syncing = False
 
         # in policy mode the controller steers: no vessel keys or buttons
@@ -112,9 +97,8 @@ class Viewer:
         self._grid = None
         try:
             from ..mapbuilder.grid import GridSpec
-            a = self.env.ds.attrs
-            self._grid = GridSpec(float(a["grid_centre_lat"]), float(a["grid_centre_lon"]),
-                                  self.env.cell_km, self.env.x_km.size)
+            self._grid = GridSpec.from_attrs(self.env.ds.attrs, cell_km=self.env.cell_km,
+                                             size=self.env.x_km.size)
         except (KeyError, ValueError):
             pass
 
@@ -123,52 +107,51 @@ class Viewer:
         self._apply_overlays()
         self.update(0, advance=False)
 
+    def _init_state(self, sim: Simulation, field: str, speed_index: int, runner=None,
+                    restart=None, label: str = "") -> None:
+        """The state ``Viewer`` and ``MultiViewer`` share: the simulation shown, the
+        background field, the speed, pause and zoom, and what is drawn already."""
+        self.label = label              # shown first in the title, e.g. the policy folder
+        self.restart = restart          # () -> new Simulation, or new MissionRunner in policy mode
+        self.restarts = 0
+        self.runner = runner
+        self.sim = sim
+        self.env = sim.env
+        if field not in self.fields:
+            raise ValueError(f"field must be one of {self.fields}")
+        self.field = field
+        self._before_current = "wind" if field == "current" else field
+        self._before_risk = "wind" if field in RISK_FIELDS else field
+        self.speed_index = speed_index
+        self.paused = False
+        self.zoomed = False
+        self._shown_ti, self._shown_field, self._shown_key = -1, "", None
+        self._risk_ti = -1
+
     # --- fields ---------------------------------------------------------------
     @property
     def fields(self) -> tuple[str, ...]:
-        if self.runner is not None and (hasattr(self.runner.controller, "V_ret")
-                                        or hasattr(self.runner, "risk_map")):
+        if self.runner is not None and hasattr(self.runner, "risk_map"):
             return FIELDS + (RETURN_RISK,)
         return FIELDS
 
     def damage_risk(self, ti: int) -> np.ndarray:
         """Probability of a damage event within one hour in every cell, for beam
         seas (the worst heading), from the vessel's hazard model. NaN on land."""
-        e, v = self.env, self.sim.vessel
-        gust = np.maximum(0.0, np.nan_to_num(e.wind_gusts[ti]) - v.damage_gust_limit_mps)
-        wave = np.maximum(0.0, np.nan_to_num(e.wave_height[ti]) - v.damage_wave_limit_m)
-        rate = (v.damage_base_per_h + v.damage_gust_coeff * gust ** 2
-                + v.damage_wave_coeff * (1.0 + v.damage_beam_coeff) * wave ** 2)
-        out = 1.0 - np.exp(-rate)
+        e = self.env
+        out = 1.0 - np.exp(-self.sim.vessel.hazard_grid(e.wind_gusts[ti], e.wave_height[ti], beam=1.0))
         out[e.land] = np.nan
         return out
 
     def return_risk(self) -> np.ndarray:
-        """1 - V_ret*(t, w, d, c) on the grid for the drone's current step,
-        weather state and damage: the planner's probability of not getting home
-        from each cell. NaN outside the MDP cells. A runner with ``risk_map()``
-        (the receding-horizon planner, ``rhplan.runner.RHMissionRunner``)
-        supplies its own map: 1 - V_safe of the current window."""
-        r = self.runner
-        if hasattr(r, "risk_map"):
-            m = r.risk_map()
-            return np.full(self.env.land.shape, np.nan) if m is None else m
-        st = r.state(False)
-        V = r.controller.V_ret
-        t = min(st.t_step, V.shape[0] - 1)
-        idx = r.rs.index
-        out = np.full(idx.shape, np.nan)
-        ok = idx >= 0
-        out[ok] = 1.0 - V[t, st.w, st.d, idx[ok]]
-        return out
+        """The policy's risk map on the grid (the runner's ``risk_map()``, e.g. the
+        planner's 1 - V_ret or the receding-horizon planner's 1 - V_safe); NaN
+        outside the MDP cells, all NaN while the runner has none."""
+        m = self.runner.risk_map()
+        return np.full(self.env.land.shape, np.nan) if m is None else m
 
     def _field_key(self, ti: int):
-        if self.field == RETURN_RISK:
-            if hasattr(self.runner, "risk_key"):
-                return (self.field, self.runner.risk_key())
-            st = self.runner.state(False)
-            return (self.field, st.t_step, st.w, st.d)
-        return (self.field, ti)
+        return (self.field, self.runner.risk_key()) if self.field == RETURN_RISK else (self.field, ti)
 
     def _field_values(self, ti: int) -> tuple[np.ndarray, np.ndarray, np.ndarray]:
         """(magnitude, east, north) of the arrows: downwind / wave travel / current flow."""
@@ -199,13 +182,9 @@ class Viewer:
             hi = max(float(np.nanmax([np.nanmax(self.damage_risk(i))
                                       for i in range(0, e.times.size, 6)])), 1e-3)
             return hi, f"damage probability per hour, beam seas ({v.name})", "Reds"
-        if self.field == RETURN_RISK and hasattr(self.runner, "risk_threshold"):
-            d = self.runner.risk_threshold
-            return (2 * d, f"loss risk 1 - V_safe (bound δ = {d:.2g} mid-scale: R_δ edge)", "Reds")
         if self.field == RETURN_RISK:
-            thr = 1.0 - self.runner.controller.p
-            return (2 * thr, f"return risk 1 - V_ret (monitor threshold {thr:.2g} mid-scale)",
-                    "Reds")
+            thr, label = self.runner.risk_legend()
+            return 2 * thr, label, "Reds"
         return 1.0, "", "Greys"
 
     # --- layout -----------------------------------------------------------------
@@ -216,30 +195,16 @@ class Viewer:
         ax.set_aspect("equal")
         ax.set_xlabel("x (km east of centre)")
         ax.set_ylabel("y (km north of centre)")
-        mag, _, _ = self._field_values(0)
-        self.mesh = ax.pcolormesh(e.x_km, e.y_km, mag, shading="nearest")
-        self.cbar = self.fig.colorbar(self.mesh, ax=ax, fraction=0.04, pad=0.01)
-
+        self._draw_map(ax)
         self.risk_mesh = ax.pcolormesh(e.x_km, e.y_km, np.ma.masked_all(e.land.shape),
                                        shading="nearest", cmap="Reds", vmin=0, vmax=0.1,
                                        alpha=0.55, zorder=2)
-        land = np.ma.masked_where(~e.land, np.ones_like(e.land, float))
-        self.land_mesh = ax.pcolormesh(e.x_km, e.y_km, land, shading="nearest",
-                                       cmap=ListedColormap(["#b08b5a"]), zorder=2)
         h = e.half_extent_km
         edges = np.linspace(-h, h, e.x_km.size + 1)
         segs = ([[(x, -h), (x, h)] for x in edges] + [[(-h, y), (h, y)] for y in edges])
         self.grid_lines = LineCollection(segs, colors="black", linewidths=0.3, alpha=0.4,
                                          zorder=2)
         ax.add_collection(self.grid_lines)
-
-        step = max(1, e.x_km.size // 15)
-        self._qsl = (slice(None, None, step), slice(None, None, step))
-        qx, qy = np.meshgrid(e.x_km[self._qsl[1]], e.y_km[self._qsl[0]])
-        self.quiver = ax.quiver(qx, qy, np.zeros_like(qx), np.zeros_like(qy),
-                                color="white", alpha=0.7, zorder=3, pivot="middle",
-                                angles="xy", scale_units="xy",
-                                scale=1.0 / (0.6 * step * e.cell_km))
 
         self.track_line = Line2D([], [], color="#ff5050", lw=1.5, zorder=4)
         ax.add_line(self.track_line)
@@ -252,8 +217,8 @@ class Viewer:
         self.boat = Polygon(np.zeros((4, 2)), closed=True, facecolor="orange",
                             edgecolor="black", zorder=6)
         ax.add_patch(self.boat)
-        if self.runner is not None:
-            self._build_mission()
+        if self.runner is not None:              # accepted cells: red, then coloured by progress
+            self.cp_patches = self._draw_mission(self.runner.rs, face="red", text="white")
 
         p = self.ax_polar = self.fig.add_axes((0.585, 0.58, 0.17, 0.30), projection="polar")
         p.set_theta_zero_location("N")
@@ -272,7 +237,6 @@ class Viewer:
                                       family="monospace", fontsize=8,
                                       transform=self.ax_info.transAxes)
         self.title = self.fig.suptitle("", fontsize=12)
-        self.fig.text(0.99, 0.01, self.env.attribution, ha="right", fontsize=7, color="grey")
         self.fig.canvas.mpl_connect("key_press_event", self.on_key)
         if self.label:
             try:
@@ -280,27 +244,67 @@ class Viewer:
             except AttributeError:                       # no window manager (Agg)
                 pass
 
-    def _build_mission(self) -> None:
-        """Base cell and checkpoint cells of the runner's scenario."""
-        e, rs = self.env, self.runner.rs
+    def _draw_map(self, ax) -> None:
+        """The background field (``mesh``, ``cbar``), land (``land_mesh``), the field
+        arrows (``quiver``) and the map's attribution: what every viewer shows."""
+        e = self.env
+        mag, _, _ = self._field_values(0)
+        self.mesh = ax.pcolormesh(e.x_km, e.y_km, mag, shading="nearest")
+        self.cbar = self.fig.colorbar(self.mesh, ax=ax, fraction=0.04, pad=0.01)
+        land = np.ma.masked_where(~e.land, np.ones_like(e.land, float))
+        self.land_mesh = ax.pcolormesh(e.x_km, e.y_km, land, shading="nearest",
+                                       cmap=ListedColormap(["#b08b5a"]), zorder=2)
+        step = max(1, e.x_km.size // 15)
+        self._qsl = (slice(None, None, step), slice(None, None, step))
+        qx, qy = np.meshgrid(e.x_km[self._qsl[1]], e.y_km[self._qsl[0]])
+        self.quiver = ax.quiver(qx, qy, np.zeros_like(qx), np.zeros_like(qy),
+                                color="white", alpha=0.7, zorder=3, pivot="middle",
+                                angles="xy", scale_units="xy",
+                                scale=1.0 / (0.6 * step * e.cell_km))
+        credit(self.fig, e)
+
+    def _draw_mission(self, rs, face: str, text: str) -> list[list[Rectangle]]:
+        """The base cell and the accepted cells of each checkpoint of ``rs`` (a resolved
+        scenario); returns the cells per checkpoint."""
+        e, ax = self.env, self.ax
         iy, ix = rs.base_cell
         h = e.cell_km / 2
-        self.ax.add_patch(Rectangle((e.x_km[ix] - h, e.y_km[iy] - h), 2 * h, 2 * h, fill=False,
-                                    edgecolor="black", lw=2, zorder=5))
-        self.ax.text(e.x_km[ix], e.y_km[iy] - h, "base", ha="center", va="top", fontsize=8,
-                     zorder=5)
-        sc = rs.scenario
-        self.cp_patches = []                 # per checkpoint: the accepted cells
-        for n, cp in enumerate(sc.checkpoints):
+        ax.add_patch(Rectangle((e.x_km[ix] - h, e.y_km[iy] - h), 2 * h, 2 * h, fill=False,
+                               edgecolor="black", lw=2, zorder=5))
+        ax.text(e.x_km[ix], e.y_km[iy] - h, "base", ha="center", va="top", fontsize=8, zorder=5)
+        patches = []
+        for n, cp in enumerate(rs.scenario.checkpoints):
             cells = []
             for iy, ix in rs.cells[rs.checkpoint_cells[n]]:
                 r = Rectangle((e.x_km[ix] - h, e.y_km[iy] - h), 2 * h, 2 * h, lw=1.2,
-                              facecolor="red", edgecolor="red", alpha=0.35, zorder=4)
-                self.ax.add_patch(r)
+                              facecolor=face, edgecolor=face if face != "white" else "black",
+                              alpha=0.35, zorder=4)
+                ax.add_patch(r)
                 cells.append(r)
-            self.ax.text(cp.x_km, cp.y_km, str(n + 1), ha="center", va="center",
-                         fontsize=10, weight="bold", color="white", zorder=5)
-            self.cp_patches.append(cells)
+            ax.text(cp.x_km, cp.y_km, str(n + 1), ha="center", va="center",
+                    fontsize=10, weight="bold", color=text, zorder=5)
+            patches.append(cells)
+        return patches
+
+    def _show_field(self, ti: int) -> None:
+        """Draw the background field and its arrows for time step ``ti`` if it changed."""
+        key = self._field_key(ti)
+        if key == self._shown_key and self._shown_ti >= 0:
+            return
+        mag, ue, vn = self._field_values(ti)
+        if self.field != self._shown_field:
+            vmax, label, cmap = self._field_scale()
+            self.mesh.set_cmap(cmap)
+            self.mesh.set_clim(0, vmax if np.isfinite(vmax) and vmax > 0 else 1)
+            self.cbar.set_label(label)
+            self._apply_overlays()
+        self.mesh.set_array(np.ma.masked_invalid(mag))
+        if self._arrows():
+            with np.errstate(invalid="ignore", divide="ignore"):
+                norm = np.hypot(ue, vn)
+                ue, vn = ue / norm, vn / norm
+            self.quiver.set_UVC(np.nan_to_num(ue[self._qsl]), np.nan_to_num(vn[self._qsl]))
+        self._shown_ti, self._shown_field, self._shown_key = ti, self.field, key
 
     def _update_mission(self) -> None:
         k, m = self.runner.k, self.runner.mission
@@ -523,22 +527,7 @@ class Viewer:
         s = sim.sample()
 
         ti = e.time_index(sim.t_s)
-        key = self._field_key(ti)
-        if key != self._shown_key or self._shown_ti < 0:
-            mag, ue, vn = self._field_values(ti)
-            if self.field != self._shown_field:
-                vmax, label, cmap = self._field_scale()
-                self.mesh.set_cmap(cmap)
-                self.mesh.set_clim(0, vmax if np.isfinite(vmax) and vmax > 0 else 1)
-                self.cbar.set_label(label)
-                self._apply_overlays()
-            self.mesh.set_array(np.ma.masked_invalid(mag))
-            if self._arrows():
-                with np.errstate(invalid="ignore", divide="ignore"):
-                    norm = np.hypot(ue, vn)
-                    ue, vn = ue / norm, vn / norm
-                self.quiver.set_UVC(np.nan_to_num(ue[self._qsl]), np.nan_to_num(vn[self._qsl]))
-            self._shown_ti, self._shown_field, self._shown_key = ti, self.field, key
+        self._show_field(ti)
         if self.overlays["damage risk"] and ti != self._risk_ti:
             risk = self.damage_risk(ti)
             self.risk_mesh.set_array(np.ma.masked_where(~(risk >= RISK_MIN_PER_H), risk))
@@ -663,30 +652,8 @@ class Viewer:
         r = self.runner
         if hasattr(r, "info_lines"):
             return r.info_lines()
-        m, sc = r.mission, r.rs.scenario
-        st = r.state(False)
-        name = (self.state_names[st.w] if self.state_names and st.w < len(self.state_names)
-                else str(st.w))
-        if r.k < m.n_cp:
-            cp = sc.checkpoints[r.k]
-            goal = f"checkpoint {r.k + 1}/{m.n_cp} in {cp.open_h:g}-{cp.close_h:g} h"
-        elif r.k == m.n_cp:
-            goal = "all visited: return to base"
-        else:
-            goal = "window missed: return to base"
-        lines = [f"{'mission time':<15}{r.hours:7.1f} h   MDP step {st.t_step}",
-                 f"{'goal':<15}{goal}",
-                 f"{'weather state':<15}{name}"]
-        ctl = r.controller
-        if hasattr(ctl, "v_ret"):
-            mon = "return policy" if ctl.below else "mission policy"
-            lines += [f"{'policy action':<15}{ctl.action or '-'}",
-                      f"{'V_ret monitor':<15}{ctl.v_ret:7.3f}  (p = {ctl.p:g}) -> {mon}"]
-            if r.result.predicted is not None:
-                pm, pr = r.result.predicted
-                lines.append(f"{'predicted':<15}Pr(mis) {pm:.3f}  Pr(ret) {pr:.3f}")
-        lines += [f" t+{t:5.1f} h  {msg[:38]}" for t, msg in r.ctx.log[-3:]]
-        return lines
+        return [f"{'mission time':<15}{r.hours:7.1f} h",
+                f"{'checkpoints':<15}{min(r.k, r.mission.n_cp)}/{r.mission.n_cp}"]
 
     def show(self) -> None:
         from matplotlib.animation import FuncAnimation

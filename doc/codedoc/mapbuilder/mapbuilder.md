@@ -12,7 +12,7 @@ Back to [index](../README.md) · see also [architecture](../guides/architecture.
 Takes a date range, a centre coordinate, a cell size and a map size N, and produces one self-contained dataset: an N × N grid of square cells with a land/water mask and time series of wind, weather, waves, swell and ocean currents. The field reference is in [dataset-format](../reference/dataset-format.md).
 
 Entry points:
-- Python: `build_map(...)` and `load_map(path)` in [mapbuilder.build](mapbuilder.build.md)
+- Python: `build_map(...)` in [mapbuilder.build](mapbuilder.build.md); read a map with `load_map(path)` from [utils.maps](../utils/utils.maps.md)
 - CLI: `sailor-map build | preview | animate` in [mapbuilder.cli](mapbuilder.cli.md)
 
 Two providers deliver the data: **open-meteo** (default; point API with a call budget, [open-meteo](../reference/open-meteo.md)) and **copernicus** (bulk bounding-box downloads from ERA5 and Copernicus Marine with no per-point quota, for large maps; [mapbuilder.copernicus](mapbuilder.copernicus.md)). Both feed the same interpolation, fill and output steps.
