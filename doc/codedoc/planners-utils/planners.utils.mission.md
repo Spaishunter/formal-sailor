@@ -17,7 +17,7 @@ What the two planners' mission runners share: [planner.execute › MissionRunner
 
 | Member | Does |
 |---|---|
-| `_start(env, rs, sc, start_time, seed, decision_s, keep_track, base_cell, moored) -> Simulation` | the `Simulation` of a `sc.vessel` in the centre of `rs.base_cell` (`base_cell` is the simulation's harbour, None for none; `moored` departs moored); sets `t0`, `per` (engine steps per MDP step), `every` (engine steps between decisions), `track` and `i` |
+| `_start(env, rs, sc, start_time, seed, decision_s, keep_track, base_cell, moored, vessel_cls=None) -> Simulation` | the `Simulation` of a `sc.vessel` (or of `vessel_cls`: `RHMissionRunner` passes `sc.true_vessel()`) in the centre of `rs.base_cell` (`base_cell` is the simulation's harbour, None for none; `moored` departs moored); sets `t0`, `per` (engine steps per MDP step), `every` (engine steps between decisions), `track` and `i` |
 | `hours` | mission time since departure |
 | `_advance()` | one engine step; records `(hours, x, y)` at decision steps when keeping the track |
 | `_close() -> False` | ends the mission: `hours` and `track` into `result`, `done = True` |

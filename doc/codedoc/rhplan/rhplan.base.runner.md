@@ -21,7 +21,7 @@ The receding-horizon loop: get the window MDP for the day's forecast, synthesise
 
 | Function | Meaning |
 |---|---|
-| `RHMissionRunner(env, rs, sc, controller, store, planner, start_time, seed, decision_s=600, keep_track=False)` | one mission with the policy `controller` (a `MissionRunnerBase`, [planners.utils.mission](../planners-utils/planners.utils.mission.md)), advanced by `step()` (False once over; `done`, `result`), so the viewer can draw it live ([viewer.app › Policy mode](../viewer/viewer.app.md#policy-mode)). Viewer hooks ([viewer.policies](../viewer/viewer.policies.md)): `info_lines()`, `brief_lines()` (action, ABORTED, the forecast's issue time), `risk_map()` (1 − V_safe of the current window at the drone's damage level), `risk_legend()` (δ and the label; `risk_threshold` is δ), `risk_key()`. `planned_states()`: the recorded plans as rows `hours, iy, ix, p` (p ≥ 0.001), None without `record_plans`; `eval-policy` saves them for view (e) of its report ([evaluation.reportlib](../evaluation/evaluation.reportlib.md)) |
+| `RHMissionRunner(env, rs, sc, controller, store, planner, start_time, seed, decision_s=600, keep_track=False)` | one mission with the policy `controller` (a `MissionRunnerBase`, [planners.utils.mission](../planners-utils/planners.utils.mission.md)), advanced by `step()` (False once over; `done`, `result`; the drone is `sc.true_vessel()`, so `true_damage` applies here and not in the planner's model), so the viewer can draw it live ([viewer.app › Policy mode](../viewer/viewer.app.md#policy-mode)). Viewer hooks ([viewer.policies](../viewer/viewer.policies.md)): `info_lines()`, `brief_lines()` (action, ABORTED, the forecast's issue time), `risk_map()` (1 − V_safe of the current window at the drone's damage level), `risk_legend()` (δ and the label; `risk_threshold` is δ), `risk_key()`. `planned_states()`: the recorded plans as rows `hours, iy, ix, p` (p ≥ 0.001), None without `record_plans`; `eval-policy` saves them for view (e) of its report ([evaluation.reportlib](../evaluation/evaluation.reportlib.md)) |
 | `run_mission(env, rs, sc, controller, store, planner, start_time, seed, decision_s=600, keep_track=False)` | `RHMissionRunner` run to the end, on `env`: the recorded weather (level c) or `forecast_truth` (level b) |
 | `run_mission_mdp(rs, sc, store, planner, start_time, seed)` | level (a): the same loop with `RHPolicy`, each step drawn from the window MDP the plan was made on |
 
@@ -38,7 +38,7 @@ The drone departs moored in the base cell (with `base_repair`) at `start_time`; 
 
 ## Tests
 
-`test_controllers_and_levels_run`, `test_runner_records_where_the_plans_expect_the_drone`, `test_carry_budget_shrinks_the_window_bound`. See [testing](../reference/testing.md).
+`test_controllers_and_levels_run`, `test_runner_records_where_the_plans_expect_the_drone`, `test_carry_budget_shrinks_the_window_bound`, `test_mission_runner_sails_the_true_damage_model`. See [testing](../reference/testing.md).
 
 ## Related
 

@@ -110,8 +110,10 @@ class RHMissionRunner(MissionRunnerBase):
                  controller: Policy, store: ModelStore, planner: RHPlanner | None,
                  start_time, seed: int = 0, decision_s: float = 600.0, keep_track: bool = False):
         self.env, self.rs, self.sc, self.controller = env, rs, sc, controller
+        # the drone sails the true damage model (sc.true_damage); the planner's is sc.damage
         sim = self._start(env, rs, sc, start_time, seed, decision_s, keep_track,
-                          base_cell=rs.base_cell if sc.base_repair else None, moored=sc.base_repair)
+                          base_cell=rs.base_cell if sc.base_repair else None, moored=sc.base_repair,
+                          vessel_cls=sc.true_vessel())
         controller.reset()
         self.ctx = RHContext(rs=rs, sc=sc, planner=planner, store=store)
         self.mission = _MissionInfo(len(rs.checkpoint_cells))

@@ -51,8 +51,10 @@ Frozen dataclass; `RHScenario.load(path)`, `from_dict` (rejects unknown keys, ig
 | `test` | ("", "") | mission start dates (inclusive); "" = open end |
 | `start_every_h` | 24 | spacing of mission starts; a multiple of `replan_hours` |
 | `vessel`, `dt_s` | `saildrone`, 60 | vessel and evaluation step |
+| `damage` | {} | damage-model overrides (`DAMAGE_PARAMS`, [engine](../engine/engine.md)) for the planner's model and the simulator; {} = the vessel's own values |
+| `true_damage` | {} | overrides for the simulator only, applied on top of `damage`: the planner plans with a wrong damage model (misspecification) |
 
-Derived: `window_hours`, `step_schedule` (the length of every window step in hours), `step_starts_hours` (their start hours and the window end), `window_steps` (= `len(step_schedule)`), `replan_steps`, `coarse_after_steps` (the first step that starts at or after `coarse_after_hours`), `max_steps`, `headings_deg`, `plan_delta`, `navigation()` (the `naive_navigation` controller or None).
+Derived: `window_hours`, `step_schedule` (the length of every window step in hours), `step_starts_hours` (their start hours and the window end), `window_steps` (= `len(step_schedule)`), `replan_steps`, `coarse_after_steps` (the first step that starts at or after `coarse_after_hours`), `max_steps`, `headings_deg`, `plan_delta`, `navigation()` (the `naive_navigation` controller or None). `model_vessel()` is the vessel class the abstraction rolls out (`vessel_class(vessel, damage)`), `true_vessel()` the one the mission runner sails (`damage` updated with `true_damage`); `check()` builds both, so a bad override fails early.
 
 Every window MDP is built over the states reachable from the drone's cell, so models are per (issue, cell) ([rhplan.base.abstraction › Reachable states only](rhplan.base.abstraction.md#reachable-states-only)). The former key `reachable_only` is accepted with a warning and ignored.
 
@@ -69,7 +71,7 @@ The `forecast` field: a `ForecastSpec` of [planners.utils.forecast](../planners-
 
 ## Tests
 
-`test_scenario_round_trip`, `test_carry_budget_shrinks_the_window_bound`. See [testing](../reference/testing.md).
+`test_scenario_round_trip`, `test_carry_budget_shrinks_the_window_bound`, `test_scenario_damage_overrides_round_trip_and_split_model_from_truth`. See [testing](../reference/testing.md).
 
 ## Related
 

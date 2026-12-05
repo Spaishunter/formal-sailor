@@ -87,8 +87,24 @@ class RHScenario:
     start_every_h: int = 24             # spacing of mission starts in the test period
     vessel: str = "saildrone"
     dt_s: float = 60.0                  # simulator step of the evaluation
+    #: damage-model overrides (``simulator.engine.DAMAGE_PARAMS``) for the planner's
+    #: window MDPs and the simulator alike: the model is right, only different
+    damage: dict = field(default_factory=dict)
+    #: further overrides for the simulator only, on top of ``damage``: the planner
+    #: plans with a wrong damage model (sensitivity of the loss bound to it)
+    true_damage: dict = field(default_factory=dict)
 
     # --- derived ------------------------------------------------------------------
+    def model_vessel(self):
+        """The vessel class the planner's window MDPs are built with (``damage``)."""
+        from simulator.engine import vessel_class
+        return vessel_class(self.vessel, self.damage)
+
+    def true_vessel(self):
+        """The vessel class the simulator sails (``damage``, then ``true_damage``)."""
+        from simulator.engine import vessel_class
+        return vessel_class(self.vessel, {**self.damage, **self.true_damage})
+
     @property
     def window_hours(self) -> int:
         return int(round(self.window_days * 24))
@@ -170,6 +186,8 @@ class RHScenario:
             raise ValueError("coarse_after_hours must be a non-negative multiple of step_hours")
         if self.coarse_growth <= 0:
             raise ValueError("coarse_growth must be positive")
+        self.model_vessel()                 # unknown or negative damage parameters raise
+        self.true_vessel()
         if self.late_step_hours and sum(self.step_schedule) != self.window_hours:
             raise ValueError("the window after the executed part must split into whole late steps")
         if len(self.checkpoints) > 10:
@@ -202,6 +220,9 @@ class RHScenario:
             d["test"] = tuple(d["test"])
         if "late_step_hours" in d:
             d["late_step_hours"] = tuple(int(h) for h in d["late_step_hours"])
+        for k in ("damage", "true_damage"):
+            if k in d:
+                d[k] = {str(n): float(v) for n, v in dict(d[k]).items()}
         known = {f.name for f in fields(cls)}
         unknown = set(d) - known
         if unknown:

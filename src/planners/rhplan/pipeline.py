@@ -59,8 +59,7 @@ def check_controllers(controllers) -> None:
 
 
 def store_damage_levels(sc: RHScenario) -> int:
-    from simulator.engine import VESSELS
-    return n_damage_levels(VESSELS[sc.vessel])
+    return n_damage_levels(sc.model_vessel())
 
 
 def mission_starts(env: Environment, sc: RHScenario, max_missions: int | None = None) -> list[int]:

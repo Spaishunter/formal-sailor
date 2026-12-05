@@ -20,11 +20,12 @@ class MissionRunnerBase:
     ``step()`` (advance one engine step; False once the mission is over)."""
 
     def _start(self, env: Environment, rs, sc, start_time, seed: int, decision_s: float,
-               keep_track: bool, base_cell, moored: bool) -> Simulation:
-        """The simulation of a ``sc.vessel`` in the centre of the base cell, and the
-        counters: ``per`` engine steps per MDP step, a decision every ``every`` steps."""
+               keep_track: bool, base_cell, moored: bool, vessel_cls=None) -> Simulation:
+        """The simulation of a ``sc.vessel`` (or of ``vessel_cls``) in the centre of the
+        base cell, and the counters: ``per`` engine steps per MDP step, a decision
+        every ``every`` steps."""
         iy, ix = rs.base_cell
-        self.sim = sim = Simulation(env, VESSELS[sc.vessel](heading_deg=0.0),
+        self.sim = sim = Simulation(env, (vessel_cls or VESSELS[sc.vessel])(heading_deg=0.0),
                                     start_xy=(float(env.x_km[ix]), float(env.y_km[iy])),
                                     start_time=start_time, dt_s=sc.dt_s, seed=seed,
                                     base_cell=base_cell)

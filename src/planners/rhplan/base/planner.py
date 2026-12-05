@@ -72,6 +72,8 @@ class ModelStore:
                        if sc.coarsen else {}),
                     **(dict(late=[list(sc.late_step_hours), sc.late_est_dt_s])
                        if sc.late_step_hours else {}),
+                    # damage overrides change the model (true_damage does not: simulator only)
+                    **({"damage": dict(sorted(sc.damage.items()))} if sc.damage else {}),
                     **({"nav": sc.navigation().settings()} if sc.naive_navigation else {}),
                     # synthetic draws (also the archive's waves and currents): models
                     # built from older draws are not reused
@@ -101,7 +103,14 @@ class ModelStore:
                 # once (missions in parallel, eval-policy) each rename a complete file
                 tmp = path.with_name(f"{key}.{os.getpid()}.tmp.npz")
                 m.save(tmp)
-                tmp.replace(path)
+                try:
+                    tmp.replace(path)
+                except PermissionError:
+                    # Windows: another process saved the same model and has it open
+                    # (os.replace cannot overwrite an open file); keep ours in memory
+                    tmp.unlink(missing_ok=True)
+                    if not path.exists():
+                        raise
         self.mem[key] = m
         while len(self.mem) > self.keep:
             self.mem.popitem(last=False)
