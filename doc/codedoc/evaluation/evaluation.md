@@ -78,6 +78,18 @@ The test maps and their expected best paths live in [mapgen](../mapgen/mapgen.md
 
 Policies load through the viewer's policy registry ([viewer.policies](../viewer/viewer.policies.md)): any folder that a registered `PolicySource` recognises works, and a baseline is either another folder or one of the source's `comparisons` (for `sailor-rhplan` folders: `waypoint`, `threshold`, `naive`, `isochrone`, `line-following`). So this package never imports `planners` ([architecture › Two packages](../guides/architecture.md#two-packages)).
 
+### Damage sensitivity sweep
+
+`scripts/damage_sweep.py` runs `eval-policy` once per damage setting on the storm test maps (default `maze`, `storm_window`, `wind_channel`, `storm_maze`, `turn_back`, maps and seeds from `data/scenarios/eval_step_hours.yaml`, `--preset all`). Each setting writes its own config and map scenarios with `damage` set ([rhplan.base.config](../rhplan/rhplan.base.config.md)), so every agent sails against that "true" damage model: `policy` (the planner with the true model), `rh-nominal` (`--compare` with `--settings` `damage: {}` and `true_damage` = the setting: the planner with the nominal model, the misspecified case; left out at the nominal setting, where it is `policy`) and the comparison controllers. `--factors` multiplies the three damage rates (`damage_base_per_h`, `damage_gust_coeff`, `damage_wave_coeff`); `--param NAME --values ...` sets one parameter (e.g. `damage_gust_limit_mps`) instead. Output: `<out>/runs/<setting>/` (an ordinary `eval-policy` folder each), `<out>/summary.csv` and `<out>/per_map.csv` (success, loss and final damage per agent and setting); `--summarize-only` rebuilds them.
+
+```bash
+python scripts/damage_sweep.py --policy data/results/diag/maze --out data/results/eval/damage_sweep --workers 5
+python scripts/damage_sweep.py --policy data/results/diag/maze --param damage_gust_limit_mps \
+    --values 16,19,22,26,30,34 --out data/results/eval/damage_sweep_gust_limit --workers 5
+```
+
+The test-map storms gust 32-36 m/s, far beyond the nominal 22 m/s limit, and their waves stay below 2 m, so the sweep tests storm avoidance, not borderline weather, and not the wave terms.
+
 ## Gotchas
 
 - DataFrames are polars throughout (no pandas). Rollout workers are **spawned**, not forked: polars' thread pool in the parent does not survive fork, and a forked pool deadlocks ([utils.parallel](../utils/utils.parallel.md)).
