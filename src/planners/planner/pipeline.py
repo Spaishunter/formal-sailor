@@ -15,7 +15,6 @@
 from __future__ import annotations
 
 import csv
-import json
 import time
 from collections.abc import Callable
 from pathlib import Path
@@ -25,16 +24,16 @@ import xarray as xr
 
 from simulator.engine import VESSELS
 from simulator.engine.environment import Environment
-from simulator.utils.jsonio import to_json
+from simulator.utils.jsonio import to_json, write_json
 from . import figures
 from .estimate import TransitionModel, estimate
 from .evaluate import EvalSetup, evaluate_b, evaluate_c, summarise, test_starts
-from .execute import PolicyController, ThresholdController, WaypointController, run_mission
+from .execute import PlannerPolicy, ReturnThresholdPolicy, ReturnWaypointPolicy, run_mission
 from .scenario import Scenario
 from .solve import (Mission, almost_sure_region, forward_eval, goal_cost, simulate_mdp,
                     solve_return, synthesize_all, tradeoff)
 from .weather import LEVELS, WeatherSpace, fit_chain, weather_states
-from simulator.utils.timeutil import period_mask
+from simulator.utils.timeutil import minute_str, period_mask
 
 P_GRID = (0.8, 0.85, 0.9, 0.93, 0.95, 0.97, 0.99)
 
@@ -193,8 +192,8 @@ def run_pipeline(ds: xr.Dataset, sc: Scenario, out_dir: str | Path, samples: int
     # --- evaluation (b), (c) ------------------------------------------------------------
     rows: list[dict] = []
     if not skip_eval:
-        controllers = [PolicyController(plans, ret.V_ret, model.headings_deg, sc.p),
-                       WaypointController(), ThresholdController()]
+        controllers = [PlannerPolicy(plans, ret.V_ret, model.headings_deg, sc.p),
+                       ReturnWaypointPolicy(), ReturnThresholdPolicy()]
         setup = EvalSetup(ds, env, rs, mission, levels, train, chain, controllers)
         t0 = time.time()
         log(f"(b) {missions_b} missions with weather from the fitted chain")
@@ -208,7 +207,7 @@ def run_pipeline(ds: xr.Dataset, sc: Scenario, out_dir: str | Path, samples: int
         rows += evaluate_c(setup, test, every_h, workers, log)
         timings["eval_c"] = time.time() - t0
         summary["evaluation"] = summarise(rows)
-        with open(out / "missions.csv", "w", newline="") as f:
+        with open(out / "missions.csv", "w", newline="", encoding="utf-8") as f:
             if rows:
                 wr = csv.DictWriter(f, fieldnames=list(rows[0].keys()))
                 wr.writeheader()
@@ -217,13 +216,13 @@ def run_pipeline(ds: xr.Dataset, sc: Scenario, out_dir: str | Path, samples: int
         h0 = starts[0] if starts else 0
         ex = [run_mission(env, rs, mission, c, levels, env.times[h0], seed=1, keep_track=True)
               for c in controllers]
-        figures.tracks(env, rs, ex, out / "tracks.png", f"Example mission from {str(env.times[h0])[:16]}")
+        figures.tracks(env, rs, ex, out / "tracks.png", f"Example mission from {minute_str(env.times[h0])}")
         summary["example_log"] = [(round(t, 1), m) for t, m in ex[0].log]
 
     timings["total"] = time.time() - t_all
     summary["timings_s"] = {k: round(v, 1) for k, v in timings.items()}
-    (out / "summary.json").write_text(json.dumps(summary, indent=2, default=to_json))
-    (out / "report.md").write_text(report(summary, env))
+    write_json(out / "summary.json", summary, default=to_json)
+    (out / "report.md").write_text(report(summary, env), encoding="utf-8")
     log(f"done in {timings['total']:.0f} s; results in {out}")
     return summary
 

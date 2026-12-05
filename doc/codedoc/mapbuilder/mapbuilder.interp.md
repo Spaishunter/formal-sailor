@@ -33,8 +33,7 @@ It builds a Delaunay triangulation of the source nodes once, and stores each tar
 
 ### Functions
 
-- `components_to_direction(east, north)` returns the compass direction in degrees, [0, 360), clockwise from north. NaN goes in, NaN comes out. It is `bearing_deg` from [utils.angles](../utils/utils.angles.md).
-- `direction_to_uv(speed, deg, convention)` returns the east (u) and north (v) components of the **motion**. With `convention="from"` the sign is flipped. See [conventions › Vectors](../reference/conventions.md#vectors). Re-exported from [utils.angles](../utils/utils.angles.md), where new code should import it.
+- The angle conversions (`bearing_deg`, `to_components`, `direction_to_uv`) live in [utils.angles](../utils/utils.angles.md); import them from there. This module no longer re-exports them, and `components_to_direction` (which only called `bearing_deg`) is gone.
 
 ### fill_nearest
 

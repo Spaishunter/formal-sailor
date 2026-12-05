@@ -13,11 +13,17 @@ The updated proposal end to end: forecasts → one window MDP per issue time →
 
 ## Public API
 
-`run_rh_pipeline(ds, sc, out_dir, workers=1, levels="abc", controllers=("rh-policy", "waypoint", "threshold", "naive", "isochrone", "line-following"), deltas=(), mdp_runs=20, max_missions=None, device="numpy", log=print) -> dict`
+`run_rh_pipeline(ds, sc, out_dir, workers=1, levels="abc", controllers=DEFAULT_CONTROLLERS, deltas=(), mdp_runs=20, max_missions=None, device="numpy", log=print) -> dict`
+
+| Name | What it is |
+|---|---|
+| `CONTROLLERS` | `POLICIES` of [baselines](../baselines/baselines.md), name → policy class: `rh-policy` ([rhplan.base.policy](rhplan.base.policy.md)), `brue` ([rhplan.extensions.brue](rhplan.extensions.brue.md)) and the baselines `waypoint`, `threshold`, `naive`, `isochrone`, `line-following`, `gweatherrouting`, `opencpn` |
+| `DEFAULT_CONTROLLERS` | `("rh-policy", "waypoint", "threshold", "naive", "isochrone", "line-following")`: all but the two third-party routers, which need an optional package or program and are much slower per route |
+| `check_controllers(controllers)` | called first by `run_rh_pipeline` (and by `sailor-rhplan run` before it reads the map): `ValueError` for an unknown name; then each policy's `require()`: for `gweatherrouting` without `weatherrouting` the `ImportError` with the install hint; for `opencpn` without OpenCPN or its profile the `RuntimeError` with the setup hint. A third-party router that is asked for and missing stops the run before any work rather than being skipped, so a comparison never silently lacks a controller; the default never needs them |
 
 | File in `out_dir` | Content |
 |---|---|
-| `models/<kind>_<hash>/*.npz` | window MDPs per issue time (gitignored, reused across runs) |
+| `models/<kind>_<hash>/<issue>_c<cell>.npz` | window MDPs per issue time and drone cell (gitignored, reused across runs) |
 | `missions.csv` | one row per mission, level and controller |
 | `windows.csv` | one row per planning window of the policy |
 | `summary.json` | every number of the report |
@@ -33,12 +39,11 @@ Helpers: `mission_tasks(levels, starts, controllers, mdp_runs)` (one task per mi
 ## How it works
 
 1. Resolve the scenario, make the forecaster and the model store; start and issue times.
-2. Build every window MDP once: in parallel worker processes with numpy, or one after the other in this process on a GPU (`device`). With `reachable_only` this step is skipped: the models depend on the drone's cell and are built during the missions.
-3. The first window in detail: V_safe, R_δ, almost-sure region, forward check, figures.
-4. Missions: level a (`mdp_runs` per start), b (stitched forecasts as weather), c (recorded weather), in parallel with one task per mission (`mission_tasks`), so the workers stay busy even with few start times.
-5. Trade-off: the policy at level c (or a) for each δ in `deltas`, reusing the models.
-6. Metrics per level and controller: success, loss, abort and timeout rates; 95 % intervals (Wilson at level a; resampling whole start weeks at b and c, since runs through the same storm are correlated); median and mean mission hours of the successes; predicted loss; monitor steps. The intervals and the row grouping come from [utils.stats](../utils/utils.stats.md).
-7. Write `missions.csv`, `windows.csv`, `summary.json` ([utils.jsonio](../utils/utils.jsonio.md)), `report.md` and the figures (map background from [utils.plotting](../utils/utils.plotting.md)).
+2. The first window in detail, on the model for a drone at the base (built in this process, on the GPU with `device`): V_safe, R_δ, almost-sure region, forward check, figures.
+3. Missions: level a (`mdp_runs` per start), b (stitched forecasts as weather), c (recorded weather), in parallel with one task per mission (`mission_tasks`), so the workers stay busy even with few start times. The window MDPs depend on the drone's cell, so they are built here, in the workers, as the missions need them ([rhplan.base.planner › ModelStore](rhplan.base.planner.md#modelstore)).
+4. Trade-off: the policy at level c (or a) for each δ in `deltas`, reusing the models.
+5. Metrics per level and controller: success, loss, abort and timeout rates; 95 % intervals (Wilson at level a; resampling whole start weeks at b and c, since runs through the same storm are correlated); median and mean mission hours of the successes; predicted loss; monitor steps. The intervals and the row grouping come from [utils.stats](../utils/utils.stats.md).
+6. Write `missions.csv`, `windows.csv`, `summary.json` ([utils.jsonio](../utils/utils.jsonio.md)), `report.md` (its "Cost" section from `summary["window_models"]`: models built, first build time, device) and the figures (map background from [utils.plotting](../utils/utils.plotting.md)).
 
 ## Gotchas
 
@@ -52,4 +57,4 @@ Pieces are tested in `tests/test_rhplan.py`; the whole pipeline is run by `sailo
 
 ## Related
 
-[rhplan.runner](rhplan.runner.md) · [rhplan.cli](rhplan.cli.md)
+[rhplan.base.runner](rhplan.base.runner.md) · [rhplan.cli](rhplan.cli.md)

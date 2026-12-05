@@ -1,0 +1,75 @@
+{
+  "base_xy_km": [
+    38.0,
+    92.0
+  ],
+  "checkpoints": [
+    {
+      "x_km": 96.0,
+      "y_km": -22.0
+    },
+    {
+      "x_km": 32.0,
+      "y_km": -83.0
+    },
+    {
+      "x_km": -74.0,
+      "y_km": -55.0
+    },
+    {
+      "x_km": 27.0,
+      "y_km": 78.0
+    }
+  ],
+  "name": "Kingston into Hurricane Melissa (5 km, GFS, 10-day missions, 3-day windows, 8 headings)",
+  "checkpoint_pass_km": 1.0,
+  "checkpoint_radius_km": 0.0,
+  "step_hours": 3,
+  "window_days": 3,
+  "replan_hours": 24,
+  "max_days": 10,
+  "n_headings": 8,
+  "samples_side": 3,
+  "edge_margin_km": null,
+  "land_margin_km": null,
+  "reachable_only": false,
+  "est_dt_s": 300.0,
+  "base_repair": true,
+  "delta": 0.05,
+  "synth_delta": 0.03,
+  "budget": "per_window",
+  "time_discount": 0.995,
+  "terminal_weight": 0.5,
+  "method": "lagrange",
+  "forecast": {
+    "kind": "archive",
+    "seed": 0,
+    "wind_speed_sd": [
+      0.05,
+      0.05
+    ],
+    "wind_dir_sd_deg": [
+      5.0,
+      5.0
+    ],
+    "wave_sd": [
+      0.05,
+      0.05
+    ],
+    "current_sd_mps": [
+      0.03,
+      0.03
+    ],
+    "timing_sd_h_per_day": 2.0,
+    "corr_h": 12.0,
+    "spatial": 0.5,
+    "archive": "data/maps/map_+17.10_-77.20_5km_N60_20251021-20251110_1h_copernicus_forecasts.nc"
+  },
+  "test": [
+    "2025-10-23",
+    "2025-10-26"
+  ],
+  "start_every_h": 24,
+  "vessel": "saildrone",
+  "dt_s": 60.0
+}

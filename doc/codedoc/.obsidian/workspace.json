@@ -13,12 +13,12 @@
             "state": {
               "type": "markdown",
               "state": {
-                "file": "README.md",
+                "file": "guides/user-guide.md",
                 "mode": "source",
                 "source": false
               },
               "icon": "lucide-file",
-              "title": "README"
+              "title": "user-guide"
             }
           }
         ]
@@ -190,6 +190,8 @@
   },
   "active": "1b71465034f1e02f",
   "lastOpenFiles": [
+    "README.md",
+    "guides.md",
     "rhplan/rhplan.view.md",
     "planner/planner.view.md",
     "viewer/viewer.policies.md",

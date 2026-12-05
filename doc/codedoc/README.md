@@ -14,12 +14,16 @@ Entry point for the code docs of **formal-sailor**, a sailing-drone simulator fo
 | [reference/](reference/) | conventions, dataset format, Open-Meteo facts, testing |
 | [mapbuilder/](mapbuilder/) | `src/simulator/mapbuilder/` |
 | [engine/](engine/) | `src/simulator/engine/` |
+| [mapgen/](mapgen/) | `src/simulator/mapgen/`: map generators without network (synthetic maps, test maps, best paths) |
 | [viewer/](viewer/) | `src/simulator/viewer/` |
 | [utils/](utils/) | `src/simulator/utils/`: helpers shared by the simulator and the planners |
+| [evaluation/](evaluation/) | `src/simulator/evaluation/`: `eval-policy` |
 | [planner/](planner/) | `src/planners/planner/` |
 | [rhplan/](rhplan/) | `src/planners/rhplan/` |
+| [baselines/](baselines/) | `src/planners/baselines/` |
+| [planners-utils/](planners-utils/) | `src/planners/utils/` |
 
-The code is two packages: `simulator` (map builder, engine, viewer, utils) and `planners` (planner, rhplan). Planners import the simulator; the simulator never imports a planner ([architecture › Two packages](guides/architecture.md#two-packages)).
+The code is two packages: `simulator` (map builder, map generators, engine, viewer, utils, evaluation) and `planners` (planner, rhplan, baselines, utils). Planners import the simulator; the simulator never imports a planner ([architecture › Two packages](guides/architecture.md#two-packages)).
 
 ## Start here
 
@@ -36,8 +40,12 @@ The code is two packages: `simulator` (map builder, engine, viewer, utils) and `
 | Forecast layer | wind done (GFS archive), waves/currents not available | [roadmap › Forecast layer](guides/roadmap.md#forecast-layer) |
 | Storm cells | planned | [roadmap › Storm cells](guides/roadmap.md#storm-cells) |
 | Simulator engine and viewer: vessels, damage, manual control | done (first version) | [engine](engine/engine.md) |
+| Map generators: synthetic maps, behaviour test maps, expected best paths (`eval-maps`) | done | [mapgen](mapgen/mapgen.md) |
 | Planner: MDP abstraction, synthesis, runtime monitor, evaluation (original proposal) | done (first version) | [planner](planner/planner.md) |
 | Receding-horizon planner: daily forecast MDP, loss bound δ, abort (updated proposal) | done (first version) | [rhplan](rhplan/rhplan.md) |
+| Baseline policies shared by the planners (`Policy` class tree) | done | [baselines](baselines/baselines.md) |
+| Planner utilities: forecasts, geometry over the water cells, mission runner base, sparse model files | done | [planners.utils](planners-utils/planners.utils.md) |
+| Policy evaluation: maps × seeds, baselines, metrics registry, PDF report (`eval-policy`) | done (first version) | [evaluation](evaluation/evaluation.md) |
 
 ## Map builder modules
 
@@ -48,7 +56,7 @@ Each module of `src/simulator/mapbuilder/` has a note named after its import pat
 - [mapbuilder.sources](mapbuilder/mapbuilder.sources.md): registry of the Open-Meteo models, variables, coverage and native lattices
 - [mapbuilder.fetch](mapbuilder/mapbuilder.fetch.md): lattice planning, batching, cache, retries, rate limiting
 - [mapbuilder.interp](mapbuilder/mapbuilder.interp.md): interpolation onto the grid and the nearest-valid fill
-- [mapbuilder.build](mapbuilder/mapbuilder.build.md): `build_map` / `load_map`, the pipeline that ties it all together
+- [mapbuilder.build](mapbuilder/mapbuilder.build.md): `build_map`, the pipeline that ties it all together
 - [mapbuilder.preview](mapbuilder/mapbuilder.preview.md): PNG preview and GIF/MP4 animation
 - [mapbuilder.forecasts](mapbuilder/mapbuilder.forecasts.md): archived wind forecasts for a map (Open-Meteo Previous Runs, `lead_day`)
 - [mapbuilder.cli](mapbuilder/mapbuilder.cli.md): the `sailor-map` command
@@ -58,7 +66,7 @@ Each module of `src/simulator/mapbuilder/` has a note named after its import pat
 
 `src/simulator/engine/` and `src/simulator/viewer/`, overview in [engine](engine/engine.md):
 
-- [engine.environment](engine/engine.environment.md): sample a map at any (t, x, y); `synthetic_map` for tests and demos
+- [engine.environment](engine/engine.environment.md): sample a map at any (t, x, y)
 - [engine.vessel](engine/engine.vessel.md): `Vessel` base class, `VesselOutput`, `ControlSpec`, `ControlButton`, heading and rudder control schemes
 - [engine.saildrone](engine/engine.saildrone.md): the Saildrone demo vessels and their control-area buttons
 - [engine.simulation](engine/engine.simulation.md): the time-stepping loop, damage rolls, stop conditions
@@ -68,6 +76,15 @@ Each module of `src/simulator/mapbuilder/` has a note named after its import pat
 - [viewer.multi](viewer/viewer.multi.md): several policies sailing one mission side by side in one window
 - [viewer.policies](viewer/viewer.policies.md): the registry through which planners make their output folders viewable
 - [viewer.cli](viewer/viewer.cli.md): the `sailor-sim` command
+
+## Map generator modules
+
+`src/simulator/mapgen/`, overview in [mapgen](mapgen/mapgen.md):
+
+- [mapgen.synthetic](mapgen/mapgen.synthetic.md): `synthetic_map`, `synthetic_season` and the dataset builder they share
+- [mapgen.testmaps](mapgen/mapgen.testmaps.md): eight synthetic maps that each test one sailing behaviour, one module each, `eval-maps`
+- [mapgen.paths.search](mapgen/mapgen.paths.search.md): the expected best path on a map's true weather (safe, within a loss bound, or learning on the way)
+- [mapgen.paths.playback](mapgen/mapgen.paths.playback.md): a best path sailed in the engine and animated, `eval-maps --play`
 
 ## Shared utilities
 
@@ -83,6 +100,21 @@ Each module of `src/simulator/mapbuilder/` has a note named after its import pat
 - [utils.jsonio](utils/utils.jsonio.md): `to_json` for numpy values in `summary.json`
 - [utils.plotting](utils/utils.plotting.md): the map background of the result figures
 
+## Evaluation modules
+
+`src/simulator/evaluation/`, overview in [evaluation](evaluation/evaluation.md):
+
+- [evaluation.config](evaluation/evaluation.config.md): the YAML config (maps, metrics, report), validated with pydantic; the maps' sha256 check
+- [evaluation.agents](evaluation/evaluation.agents.md): who sails, from the `eval-policy` flags (`--compare`, `--settings`, `--baselines`)
+- [evaluation.rollouts](evaluation/evaluation.rollouts.md): policy and baselines on every (map, start, seed), trajectories as parquet, baseline cache
+- [evaluation.metrics](evaluation/evaluation.metrics.md): the metric registry (`@metric`)
+- [evaluation.stats](evaluation/evaluation.stats.md): metrics, 95 % intervals, paired tests
+- [evaluation.report](evaluation/evaluation.report.md): the generated Quarto document, rendered with LaTeX
+- [evaluation.reportlib](evaluation/evaluation.reportlib.md): tables and figures of the report
+- [evaluation.cli](evaluation/evaluation.cli.md): the `eval-policy` command
+- [evaluation.folder](evaluation/evaluation.folder.md): `EvalFolder`, the output folder of an evaluation that every stage reads and writes through
+- [evaluation.watch](evaluation/evaluation.watch.md): `watch.sh` of an evaluation, its runs re-sailed in the viewer (`sailor-sim view --eval`)
+
 ## Planner modules
 
 `src/planners/planner/`, overview in [planner](planner/planner.md):
@@ -91,7 +123,7 @@ Each module of `src/simulator/mapbuilder/` has a note named after its import pat
 - [planner.weather](planner/planner.weather.md): weather levels and wind sectors, the chain P_W, chain-sampled weather
 - [planner.estimate](planner/planner.estimate.md): the transition model P_CD
 - [planner.solve](planner/planner.solve.md): mission automaton, backward induction, shield, Lagrangian synthesis, almost-sure region
-- [planner.execute](planner/planner.execute.md): policy and baseline controllers in the simulator
+- [planner.execute](planner/planner.execute.md): the policy and the return-home baselines (children of the shared ones) in the simulator
 - [planner.evaluate](planner/planner.evaluate.md): evaluation levels b and c, metrics, intervals
 - [planner.pipeline](planner/planner.pipeline.md): the whole proposal in one call, and the report
 - [planner.figures](planner/planner.figures.md): result figures
@@ -100,17 +132,48 @@ Each module of `src/simulator/mapbuilder/` has a note named after its import pat
 
 ## Receding-horizon planner modules
 
-`src/planners/rhplan/`, overview in [rhplan](rhplan/rhplan.md) (the updated proposal, `doc/reports/proposal2.tex`):
+`src/planners/rhplan/`, overview in [rhplan](rhplan/rhplan.md) (the updated proposal, `doc/reports/proposal2.tex`). `base/`, the planner of the proposal over the reachable states only:
 
-- [rhplan.config](rhplan/rhplan.config.md): `RHScenario` and `ForecastSpec`
-- [rhplan.forecast](rhplan/rhplan.forecast.md): perfect, synthetic and archived forecasts; the level (b) weather
-- [rhplan.abstraction](rhplan/rhplan.abstraction.md): the window MDP from one forecast (rollouts, Poisson damage, checkpoint masks)
-- [rhplan.synth](rhplan/rhplan.synth.md): progress automaton, V_safe, shield, Lagrangian bisection, LP, almost-sure region
-- [rhplan.runner](rhplan/rhplan.runner.md): model store, daily replanning, controllers, missions at levels a, b, c
-- [rhplan.routing](rhplan/rhplan.routing.md): published comparison policies: isochrone weather routing, Jaulin & Le Bars line following
+- [rhplan.base.config](rhplan/rhplan.base.config.md): `RHScenario`
+- [rhplan.base.abstraction](rhplan/rhplan.base.abstraction.md): the window MDP from one forecast over the states reachable from the drone (rollouts, Poisson damage, checkpoint masks)
+- [rhplan.base.synth](rhplan/rhplan.base.synth.md): progress automaton, V_safe, shield, Lagrangian bisection, almost-sure region
+- [rhplan.base.planner](rhplan/rhplan.base.planner.md): model store per (issue, drone cell), one window's synthesis
+- [rhplan.base.policy](rhplan/rhplan.base.policy.md): `MDPPolicy` and the planner's policy `RHPolicy`
+- [rhplan.base.runner](rhplan/rhplan.base.runner.md): daily replanning, missions at levels a, b, c
+
+`extensions/`, switched on by a setting or a subcommand:
+
+- [rhplan.extensions.coarse](rhplan/rhplan.extensions.coarse.md): coarse states after the executed part (`coarsen`)
+- [rhplan.extensions.lp](rhplan/rhplan.extensions.lp.md): the exact LP over occupation measures
+- [rhplan.extensions.pareto](rhplan/rhplan.extensions.pareto.md): the risk / time / value Pareto sweep
+- [rhplan.extensions.brue](rhplan/rhplan.extensions.brue.md): optional online simple-regret MCTS planner (`BRUE`, `BRUE(α)`)
+- [rhplan.extensions.benchmark](rhplan/rhplan.extensions.benchmark.md): single-goal known-optimal synthetic benchmarks
+
+Front end:
+
 - [rhplan.pipeline](rhplan/rhplan.pipeline.md): evaluation, metrics, figures and report
 - [rhplan.view](rhplan/rhplan.view.md): `sailor-sim view --policy` support for `sailor-rhplan run` folders, with the comparison policies
 - [rhplan.cli](rhplan/rhplan.cli.md): the `sailor-rhplan` command
+
+## Baseline policies
+
+`src/planners/baselines/`, overview in [baselines](baselines/baselines.md): shared by both planners.
+
+- [baselines.base](baselines/baselines.base.md): `Policy` (parent of every policy), `State`, `Context`, the registry `POLICIES`
+- [baselines.waypoint](baselines/baselines.waypoint.md): waypoint follower and gust-limit rule
+- [baselines.course](baselines/baselines.course.md): `CoursePolicy` and the naive sailor
+- [baselines.routing](baselines/baselines.routing.md): published comparison policies: isochrone weather routing, Jaulin & Le Bars line following
+- [baselines.external](baselines/baselines.external.md): third-party routers as comparison policies: GWeatherRouting's router (`gweatherrouting`, optional extra `[routing]`) and the shared route following
+- [baselines.opencpn](baselines/baselines.opencpn.md): OpenCPN's Weather Routing plugin in headless mode (`opencpn`, needs an OpenCPN install; untested here)
+
+## Planner utilities
+
+`src/planners/utils/`, overview in [planners.utils](planners-utils/planners.utils.md): reusable parts of the planners (notes named `planners.utils.*` so they do not clash with the simulator's `utils.*`).
+
+- [planners.utils.forecast](planners-utils/planners.utils.forecast.md): perfect, synthetic and archived forecasts, `ForecastSpec`; the level (b) weather
+- [planners.utils.geometry](planners-utils/planners.utils.geometry.md): water corridors, routing grid, clearance, distances over water
+- [planners.utils.mission](planners-utils/planners.utils.mission.md): `MissionRunnerBase`, what the two planners' mission runners share
+- [planners.utils.sparse](planners-utils/planners.utils.sparse.md): sparse transition matrices in `.npz` files
 
 ## Reference
 

@@ -27,6 +27,8 @@ def main(argv: list[str] | None = None) -> int:
     p.add_argument("--delta", type=float, default=None)
     p.add_argument("--lp", action="store_true", help="also solve the exact LP")
     p.add_argument("--device", default=None, help=DEVICE_HELP)
+    p.add_argument("--coarsen", action="store_true",
+                   help="coarse states after the executed part (scenario key coarsen)")
 
     r = sub.add_parser("run", help="missions at levels a, b, c; metrics, figures, report")
     r.add_argument("map")
@@ -34,26 +36,100 @@ def main(argv: list[str] | None = None) -> int:
     r.add_argument("--out", required=True)
     r.add_argument("--workers", type=int, default=1)
     r.add_argument("--levels", default="abc", help="subset of 'abc'")
-    r.add_argument("--controllers", default="rh-policy,waypoint,threshold,naive,isochrone,line-following")
+    r.add_argument("--controllers", default="rh-policy,waypoint,threshold,naive,isochrone,line-following",
+                   help="comma-separated, from: rh-policy, waypoint, threshold, naive, isochrone, "
+                        "line-following, gweatherrouting (GWeatherRouting's router; needs "
+                        "pip install -e \".[routing]\"), opencpn (OpenCPN's Weather Routing plugin; "
+                        "needs OPENCPN_HOME and OPENCPN_PROFILE), brue (online MCTS). Default: all but brue "
+                        "and the two third-party routers; asking for a router that is not set up "
+                        "stops before any work")
     r.add_argument("--deltas", default="", help="comma-separated delta values for the trade-off")
     r.add_argument("--mdp-runs", type=int, default=20, help="level a runs per start time")
     r.add_argument("--max-missions", type=int, default=None, help="evenly thin the start times")
     r.add_argument("--device", default=None, help=DEVICE_HELP)
+
+    b = sub.add_parser("bench", help="run single-goal known-optimal synthetic benchmarks")
+    b.add_argument("--out", required=True)
+    b.add_argument("--kind", default="all",
+                   help="all or one of: channel, storm_barrier, moving_front, upwind")
+    b.add_argument("--pareto", action="store_true", help="also write Pareto front plots")
+
+    pa = sub.add_parser("pareto", help="compute weighted multi-objective Pareto front for one window")
+    pa.add_argument("map")
+    pa.add_argument("--scenario", required=True)
+    pa.add_argument("--issue", required=True, help="issue time, ISO (a time step of the map)")
+    pa.add_argument("--out", required=True)
+    pa.add_argument("--delta", type=float, default=None)
+    pa.add_argument("--device", default=None, help=DEVICE_HELP)
+
+    r.add_argument("--coarsen", action="store_true",
+                   help="coarse states after the executed part (scenario key coarsen)")
+
     a = ap.parse_args(argv)
+    if a.cmd == "run":
+        from .pipeline import check_controllers
+        controllers = tuple(c.strip() for c in a.controllers.split(",") if c.strip())
+        try:
+            check_controllers(controllers)
+        except (ValueError, ImportError, RuntimeError) as e:
+            ap.error(str(e))
+
+    if a.cmd == "bench":
+        from pathlib import Path
+        from .extensions.benchmark import BENCHMARKS, evaluate_benchmark
+        kinds = list(BENCHMARKS) if a.kind == "all" else [a.kind]
+        for k in kinds:
+            s = evaluate_benchmark(k, out_dir=Path(a.out) / k, with_pareto=a.pareto)
+            fw, rh, wp = s["first_window"], s["level_c"]["rh-policy"], s["level_c"]["waypoint"]
+            print(f"[{k}] V_safe={fw['v_safe_s0']:.3f} Pr(mis)={fw['pr_mis']:.3f} "
+                  f"Pr(lost)={fw['pr_lost']:.4g} | rh: {rh['outcome']} ({rh['hours']}h) "
+                  f"| wp: {wp['outcome']} ({wp['hours']}h)")
+        return 0
+
     from simulator.utils.device import default_device
     device = a.device or default_device()
     print(f"window MDP rollouts on: {device}")
 
     from simulator.utils.maps import load_map
-    from .config import RHScenario
+    from .base.config import RHScenario
     ds = load_map(a.map)
     sc = RHScenario.load(a.scenario)
+    if a.coarsen:
+        sc = sc.replace(coarsen=True)
+
+    if a.cmd == "pareto":
+        import csv
+        from pathlib import Path
+        from simulator.engine.environment import Environment
+        from ..utils.forecast import make_forecaster
+        from . import figures
+        from .base.planner import ModelStore, RHPlanner
+        from .extensions.pareto import pareto_sweep
+        env = Environment(ds)
+        rs = sc.resolve(env)
+        store = ModelStore(make_forecaster(ds, sc.forecast), rs, sc, device=device)
+        pl = RHPlanner(store, rs, sc, env.cell_km)
+        model = store.get(np.datetime64(a.issue, "ns"), rs.base)
+        pts = pareto_sweep(model, pl.prog, (pl.prog.start_k, 0, rs.base),
+                           gamma=sc.time_discount, step_hours=sc.step_hours)
+        out_dir = Path(a.out)
+        out_dir.mkdir(parents=True, exist_ok=True)
+        with open(out_dir / "pareto.csv", "w", newline="") as f:
+            w = csv.DictWriter(f, fieldnames=list(pts[0].keys()))
+            w.writeheader()
+            w.writerows(pts)
+        figures.pareto(out_dir / "pareto.png", pts, delta=a.delta or sc.plan_delta,
+                       title=f"Pareto front ({sc.name or a.issue})")
+        front = [p for p in pts if not p["dominated"]]
+        print(f"Pareto: {len(pts)} points, {len(front)} non-dominated -> {out_dir}")
+        return 0
 
     if a.cmd == "plan":
         from simulator.engine.environment import Environment
-        from .forecast import make_forecaster
-        from .runner import ModelStore, RHPlanner
-        from .synth import almost_sure_safe, forward_eval, solve_lp
+        from ..utils.forecast import make_forecaster
+        from .base.planner import ModelStore, RHPlanner
+        from .base.synth import almost_sure_safe, forward_eval
+        from .extensions.lp import solve_lp
         env = Environment(ds)
         rs = sc.resolve(env)
         for n in rs.notes:
@@ -62,8 +138,13 @@ def main(argv: list[str] | None = None) -> int:
         pl = RHPlanner(store, rs, sc, env.cell_km)
         when = np.datetime64(a.issue, "ns")
         t = time.time()
-        model = store.get(when)
-        print(f"window MDP: {model.horizon} steps, {rs.n_cells} cells, built in {time.time() - t:.1f} s")
+        model = store.get(when, rs.base)
+        mt = model.meta
+        print(f"window MDP: {model.horizon} steps, {rs.n_cells} cells, {mt['rollouts']:,} rollouts "
+              f"({mt['rollouts'] / mt['rollouts_full']:.0%} of a model over all cells), "
+              f"built in {time.time() - t:.1f} s")
+        if mt.get("coarse_after_steps") is not None:
+            print(f"coarse from step {mt['coarse_after_steps']}: states per step {mt['groups']}")
         delta = a.delta or sc.plan_delta
         s0 = (pl.prog.start_k, 0, rs.base)
         t = time.time()
@@ -90,7 +171,7 @@ def main(argv: list[str] | None = None) -> int:
     from .pipeline import run_rh_pipeline
     deltas = tuple(float(x) for x in a.deltas.split(",") if x.strip())
     run_rh_pipeline(ds, sc, a.out, workers=a.workers, levels=a.levels,
-                    controllers=tuple(c.strip() for c in a.controllers.split(",") if c.strip()),
+                    controllers=controllers,
                     deltas=deltas, mdp_runs=a.mdp_runs, max_missions=a.max_missions,
                     device=device)
     return 0

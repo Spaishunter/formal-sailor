@@ -11,12 +11,7 @@ import argparse
 import sys
 from pathlib import Path
 
-import numpy as np
-import xarray as xr
-
 from simulator.utils.maps import concat_maps, load_map
-
-
 
 
 def main(argv: list[str] | None = None) -> int:
@@ -52,7 +47,7 @@ def main(argv: list[str] | None = None) -> int:
     a = ap.parse_args(argv)
 
     if a.cmd == "synth-season":
-        from simulator.engine.environment import synthetic_season
+        from simulator.mapgen.synthetic import synthetic_season
         ds = synthetic_season(size=a.size, cell_km=a.cell_km, days=a.days, seed=a.seed,
                               start=f"{a.start}T00:00")
         Path(a.out).parent.mkdir(parents=True, exist_ok=True)

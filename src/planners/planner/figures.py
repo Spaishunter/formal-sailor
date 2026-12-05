@@ -12,7 +12,7 @@ import numpy as np  # noqa: E402
 
 from simulator.engine.environment import Environment  # noqa: E402
 from simulator.utils.maps import map_extent  # noqa: E402
-from simulator.utils.plotting import action_arrows, cell_grid, credit, draw_land  # noqa: E402
+from simulator.utils.plotting import action_arrows, cell_grid, draw_land, save_figure  # noqa: E402
 from .scenario import ResolvedScenario  # noqa: E402
 from .weather import LEVELS  # noqa: E402
 
@@ -53,9 +53,7 @@ def value_maps(env: Environment, rs: ResolvedScenario, V_ret0: np.ndarray, p: fl
                 ax.set_ylabel(LEVELS[w], fontsize=9)
     fig.colorbar(im, ax=axes, shrink=0.6, label="best return probability V_ret (t = 0)")
     fig.suptitle(f"Return values; white line: recoverable region R_p (p = {p})", fontsize=10)
-    credit(fig, env)
-    fig.savefig(path, dpi=130)
-    plt.close(fig)
+    save_figure(fig, path, env, dpi=130)
 
 
 def region_compare(env: Environment, rs: ResolvedScenario, Rp: np.ndarray, AS: np.ndarray,
@@ -77,9 +75,7 @@ def region_compare(env: Environment, rs: ResolvedScenario, Rp: np.ndarray, AS: n
     fig.legend(handles=handles, loc="lower center", ncol=4, fontsize=8, bbox_to_anchor=(0.5, -0.08))
     fig.suptitle("Recoverable region R_p (main model) vs almost-sure return region (lambda_0 = 0)",
                  fontsize=10)
-    credit(fig, env)
-    fig.savefig(path, dpi=130, bbox_inches="tight")
-    plt.close(fig)
+    save_figure(fig, path, env, dpi=130, bbox_inches="tight")
 
 
 def tradeoff(curve: list[tuple[float, float, float]], path: Path) -> None:
@@ -96,8 +92,7 @@ def tradeoff(curve: list[tuple[float, float, float]], path: Path) -> None:
     ax.grid(alpha=0.3)
     ax.legend(fontsize=8)
     ax.set_title("Mission success under the return constraint", fontsize=10)
-    fig.savefig(path, dpi=130)
-    plt.close(fig)
+    save_figure(fig, path, dpi=130)
 
 
 def policy_map(env: Environment, rs: ResolvedScenario, policy: np.ndarray, headings: np.ndarray,
@@ -122,9 +117,7 @@ def policy_map(env: Environment, rs: ResolvedScenario, policy: np.ndarray, headi
             ax.set_ylim(-h, h)
     axes[0, 0].legend(fontsize=7, loc="lower right")
     fig.suptitle(title or f"Policy at step {t}, automaton state {k}", fontsize=10)
-    credit(fig, env)
-    fig.savefig(path, dpi=130)
-    plt.close(fig)
+    save_figure(fig, path, env, dpi=130)
 
 
 def tracks(env: Environment, rs: ResolvedScenario, results: list, path: Path, title: str) -> None:
@@ -143,6 +136,4 @@ def tracks(env: Environment, rs: ResolvedScenario, results: list, path: Path, ti
     ax.set_ylim(-h, h)
     ax.legend(fontsize=7, loc="lower right")
     ax.set_title(title, fontsize=9)
-    credit(fig, env)
-    fig.savefig(path, dpi=130)
-    plt.close(fig)
+    save_figure(fig, path, env, dpi=130)

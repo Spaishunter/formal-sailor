@@ -1,0 +1,38 @@
+{
+  "comment": "eval-maps test map 'upwind_channel': beating to windward in a 30 km wide channel with wind shifts of +-15 deg every 12 h, then a run back. Expected: tack inside the channel without grounding, favouring the lifted tack; reach checkpoint 1, then run to 2.",
+  "name": "test map upwind_channel",
+  "base_xy_km": [
+    2.5,
+    -42.5
+  ],
+  "checkpoints": [
+    {
+      "x_km": 2.5,
+      "y_km": 42.5
+    },
+    {
+      "x_km": 2.5,
+      "y_km": -32.5
+    }
+  ],
+  "checkpoint_pass_km": 1.0,
+  "step_hours": 3,
+  "window_days": 2,
+  "replan_hours": 24,
+  "n_headings": 8,
+  "samples_side": 3,
+  "delta": 0.05,
+  "synth_delta": 0.03,
+  "budget": "per_window",
+  "forecast": {
+    "kind": "synthetic",
+    "seed": 0
+  },
+  "coarsen": true,
+  "max_days": 3,
+  "test": [
+    "2025-06-01",
+    "2025-06-03"
+  ],
+  "start_every_h": 24
+}

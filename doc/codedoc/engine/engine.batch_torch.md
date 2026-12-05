@@ -5,7 +5,7 @@ source: src/simulator/engine/batch_torch.py
 
 # engine.batch_torch
 
-Part of [engine](engine.md); used by [rhplan.abstraction](../rhplan/rhplan.abstraction.md).
+Part of [engine](engine.md); used by [rhplan.base.abstraction](../rhplan/rhplan.base.abstraction.md).
 
 ## Purpose
 
@@ -27,10 +27,10 @@ The rules are those of [engine.batch › How it works](engine.batch.md#how-it-wo
 
 ## Gotchas
 
-- This is the **third copy of the engine physics** ([engine.simulation](../engine/engine.simulation.md), [engine.batch](engine.batch.md), here). Change one, change all; `test_torch_batch_matches_numpy` must keep passing.
+- This is the **third copy of the engine physics** ([engine.simulation](engine.simulation.md), [engine.batch](engine.batch.md), here). Change one, change all; `test_torch_batch_matches_numpy` must keep passing.
 - Update frozen particles with `where`, never by multiplying with `alive`: a particle stopped on land has NaN marine data, and NaN · 0 is NaN.
 - Metal has no float64, and Intel Arc / Core Ultra integrated graphics have no fp64 hardware, so those devices run in float32 ([utils.device](../utils/utils.device.md) `supports_float64`). In float32, positions and hazards agree with numpy to about 1e-5 relative; a start point exactly on a cell boundary can land in the neighbouring cell, so a window MDP row can differ by one rollout (1 / `samples_side`², e.g. 0.11). Loss probabilities agreed to 7e-11 on the demo window. With `device="cpu"` (float64) the result is identical to numpy.
-- A GPU context does not survive into a worker process (fork or spawn): [rhplan.runner › ModelStore](../rhplan/rhplan.runner.md#modelstore) builds with numpy in a worker, and [rhplan.pipeline](../rhplan/rhplan.pipeline.md) builds GPU models in the main process ([utils.parallel](../utils/utils.parallel.md)).
+- A GPU context does not survive into a worker process (fork or spawn): [rhplan.base.planner › ModelStore](../rhplan/rhplan.base.planner.md#modelstore) builds with numpy in a worker, and [rhplan.pipeline](../rhplan/rhplan.pipeline.md) builds GPU models in the main process ([utils.parallel](../utils/utils.parallel.md)).
 
 ## Speed
 
@@ -42,4 +42,4 @@ The rules are those of [engine.batch › How it works](engine.batch.md#how-it-wo
 
 ## Related
 
-[engine.batch](engine.batch.md) · [rhplan.abstraction](../rhplan/rhplan.abstraction.md)
+[engine.batch](engine.batch.md) · [rhplan.base.abstraction](../rhplan/rhplan.base.abstraction.md)

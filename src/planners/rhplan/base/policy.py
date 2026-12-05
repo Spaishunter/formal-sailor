@@ -1,0 +1,132 @@
+"""The receding-horizon planner's policies: children of ``baselines.Policy``
+that sail by a plan on the window MDP.
+
+- ``MDPPolicy``: the parent. At every replan it makes a ``WindowPlan``
+  (``window_plan``), logs it in ``ctx.windows`` and remembers an abort; at
+  every MDP step it picks an action index (``choose``; the runtime monitor
+  counts the steps outside R_delta) and sails it: one of the K headings, or
+  wait (heave to). Outside the MDP cells it waits.
+- ``RHPolicy`` (``rh-policy``): the planner of the proposal with the risk
+  budget (``per_window`` or ``carry``), the shield inside the plan, and the
+  abort to the safest policy when the bound cannot be met.
+
+The online planner ``extensions.brue.BRUEPolicy`` is a child of ``MDPPolicy`` too.
+"""
+
+from __future__ import annotations
+
+import numpy as np
+
+from simulator.engine.simulation import Simulation
+from simulator.utils.timeutil import minute_str
+from ...baselines.base import Policy, State, register
+from .config import RHScenario
+from .synth import WindowPlan, forward_eval
+
+
+class MDPPolicy(Policy):
+    """Parent of the policies that act on a window MDP (see the module). A child
+    implements ``window_plan`` and ``choose``."""
+
+    def __init__(self, seed: int = 0):
+        self.rng = np.random.default_rng(seed)
+        self.reset()
+
+    def reset(self) -> None:
+        self.plan: WindowPlan | None = None
+        self._aborted = False
+        self.monitor_steps = 0
+        self.action = ""
+        self.mode = "wait"
+
+    @property
+    def aborted(self) -> bool:
+        return self._aborted
+
+    # --- for a child ----------------------------------------------------------------------------
+    def window_plan(self, ctx, s: State, s0: tuple[int, int, int]) -> WindowPlan:
+        """The plan for the window issued at ``ctx.issue`` from s0 = (k, d, c)."""
+        raise NotImplementedError
+
+    def choose(self, ctx, s: State) -> int:
+        """Action index at MDP step ``s``: a heading index, or K = wait."""
+        raise NotImplementedError
+
+    # --- the loop -----------------------------------------------------------------------------------
+    def replan(self, ctx, s: State) -> None:
+        s0 = (s.k, s.d, max(s.c, 0))
+        was_aborted = self._aborted
+        self.plan = plan = self.window_plan(ctx, s, s0)
+        if plan.aborted and not was_aborted:
+            self._aborted = True
+            ctx.log.append((s.step * ctx.sc.step_hours, f"abort: {plan.reason}"))
+        ctx.windows.append(dict(issue=minute_str(ctx.issue), step=s.step, k=s.k, d=s.d, delta=plan.delta,
+                                mu=plan.mu, pr_mis=plan.pr_mis, pr_lost=plan.pr_lost,
+                                pr_lost_exec=plan.pr_lost_exec, lowest_loss=plan.lowest_loss,
+                                aborted=plan.aborted, value=plan.value))
+
+    def decide(self, ctx, s: State) -> int:
+        """The action at MDP step ``s``; counts the steps the monitor intervenes
+        (outside R_delta)."""
+        if not self.plan.in_region(s.t_window, s.d, s.c):
+            self.monitor_steps += 1
+        return self.choose(ctx, s)
+
+    def act(self, ctx, sim: Simulation, s: State) -> None:
+        if not s.boundary:
+            if self.mode == "wait":
+                self.hold(sim)
+            return
+        if s.c < 0:
+            self.mode = "wait"
+            self.hold(sim, "wait (outside the MDP cells)")
+            return
+        a = self.decide(ctx, s)
+        if a == ctx.sc.n_headings:
+            self.mode = "wait"
+            self.hold(sim, "wait")
+        else:
+            h = float(ctx.sc.headings_deg[a])
+            self.mode = "heading"
+            self.steer(sim, h, f"heading {h:.0f} deg")
+
+
+@register(baseline=False)
+class RHPolicy(MDPPolicy):
+    """The receding-horizon planner's policy (see the module)."""
+
+    name = "rh-policy"
+
+    def __init__(self, seed: int = 0, record_plans: bool = False):
+        self.record_plans = record_plans
+        super().__init__(seed)
+
+    def reset(self) -> None:
+        super().reset()
+        #: with ``record_plans``: (MDP step of the replan, [C] peak probability that the
+        #: window plan puts the drone in each cell at some step of the window)
+        self.planned: list[tuple[int, np.ndarray]] = []
+        self.spent = 0.0
+
+    def window_delta(self, sc: RHScenario) -> float:
+        if sc.budget == "carry":
+            return max(sc.plan_delta - self.spent, 1e-9)
+        return sc.plan_delta
+
+    def window_plan(self, ctx, s, s0):
+        delta = self.window_delta(ctx.sc)
+        if self._aborted:
+            return ctx.planner.safe_plan(ctx.issue, s0, delta, "aborted earlier")
+        return ctx.planner.plan(ctx.issue, s0, delta)
+
+    def replan(self, ctx, s) -> None:
+        super().replan(ctx, s)
+        plan = self.plan
+        if self.record_plans:
+            model = ctx.planner.store.get(ctx.issue, plan.s0[2])
+            where = forward_eval(model, ctx.planner.prog, plan, cells=True)["cells"]
+            self.planned.append((s.step, where.max(axis=0)))
+        self.spent += plan.pr_lost_exec
+
+    def choose(self, ctx, s) -> int:
+        return self.plan.action(s.t_window, s.k, s.d, s.c, self.rng)

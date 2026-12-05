@@ -5,7 +5,8 @@ import numpy as np
 import pytest
 
 from simulator.mapbuilder import fetch as F
-from simulator.mapbuilder.build import CoverageError, build_map, load_map
+from simulator.mapbuilder.build import CoverageError, build_map
+from simulator.utils.maps import load_map
 
 from .conftest import kw
 

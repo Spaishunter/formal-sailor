@@ -11,7 +11,8 @@ import pytest
 import xarray as xr
 
 from simulator.mapbuilder import copernicus as C
-from simulator.mapbuilder.build import CoverageError, build_map, load_map
+from simulator.mapbuilder.build import CoverageError, build_map
+from simulator.utils.maps import load_map
 from simulator.mapbuilder.cli import main
 
 from .conftest import TODAY

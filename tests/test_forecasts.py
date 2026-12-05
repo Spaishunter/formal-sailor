@@ -5,8 +5,7 @@ import pytest
 
 from simulator.mapbuilder.build import build_map
 from simulator.mapbuilder.forecasts import build_forecasts, default_path, forecast_source
-from planners.rhplan.config import ForecastSpec
-from planners.rhplan.forecast import make_forecaster
+from planners.utils.forecast import ForecastSpec, make_forecaster
 
 from .conftest import kw
 

@@ -1,0 +1,353 @@
+---
+title: "Receding-horizon planner: improvements, one at a time"
+subtitle: "Each change to the window MDP against the same baseline: formula, state counts, cost and closed-loop results"
+author: "Formal Methods in Robotics & AI, team formal-sailor"
+date: today
+format:
+  html:
+    toc: true
+    toc-depth: 3
+    number-sections: true
+    embed-resources: true
+    code-fold: true
+    code-summary: "code"
+    fig-align: center
+    df-print: kable
+jupyter: python3
+execute:
+  echo: false
+  warning: false
+---
+
+<!--
+Render (from the repo root; the report needs the project venv with the "report" extra):
+
+    uv pip install --python .venv -e ".[report]"
+    $env:QUARTO_PYTHON = ".venv\Scripts\python.exe"    # PowerShell; bash: export QUARTO_PYTHON=.venv/bin/python
+    quarto render doc/reports/improvements/improvements.qmd
+
+To add an improvement: run it with `sailor-rhplan run ... --out <RESULTS>/<key>`, register it
+in VARIANTS below, and copy `_improvement_template.qmd` into a new section.
+-->
+
+```{python}
+#| label: setup
+import matplotlib.pyplot as plt
+from improvements_lib import Report
+
+plt.rcParams.update({"figure.dpi": 110, "font.size": 9})
+
+# ---- the comparison --------------------------------------------------------------
+# Every run uses the same map, scenario, mission starts, forecasts and evaluation
+# level; only the settings of one improvement differ from the baseline.
+RESULTS = "data/results/coarse_test"           # relative to the repo root
+MAP = "data/maps/synthetic_season.nc"
+BASELINE = "fine"
+VARIANTS = {
+    # key:       folder under RESULTS and the label used in tables and figures
+    "fine":      {"dir": "fine",      "label": "baseline"},
+    "late6":     {"dir": "late6",     "label": "late steps (6)"},
+    "late6_12":  {"dir": "late6_12",  "label": "late steps (6, 12)"},
+    "coarse050": {"dir": "coarse050", "label": "coarse g = 0.5"},
+    "coarse025": {"dir": "coarse025", "label": "coarse g = 0.25"},
+}
+rep = Report(RESULTS, BASELINE, VARIANTS, level="c", controller="rh-policy", map_path=MAP)
+b = rep.counts(BASELINE)
+sc = rep.base.sc
+```
+
+# Method {#sec-method}
+
+Every improvement is evaluated **one at a time against the same baseline**: the same map, scenario, mission starts, forecasts and evaluation level, with only the settings of that improvement changed (listed at the top of each section). For each one we report
+
+1. **the change**: what it does and the settings that switch it on;
+2. **the formula**: how it changes the model or the objective;
+3. **the state count**: states, transition-matrix rows and rollouts of a window MDP, from the formula and checked against the model the run built;
+4. **figures**: where in the window the states and the simulation cost go, and the missions;
+5. **the evaluation table**: model cost, the first window's prediction and the closed-loop missions.
+
+Missions are evaluated at level `{python} rep.level` (`c`: the simulator with the recorded weather, so forecast and abstraction errors both count) with the controller `{python} rep.controller`. With `{python} str(rep._metric(rep.base).get("n", "?"))` missions per variant the confidence intervals are wide; differences of one mission are not significant.
+
+## Measures
+
+| measure | meaning |
+|---|---|
+| distinct states per window | (t, k, d, group) triples whose transition rows can differ, plus *lost* and *done* |
+| rollouts per window | simulated trajectories: one per (step, action, damage level, group, start point) |
+| engine steps per window | rollouts × engine steps per rollout (ℓ_t · 3600 / Δt_t): the build cost on any device |
+| matrices MB | size of the sparse transition matrices (data, indices, row pointers) |
+| V_safe(s0), Pr(mission), Pr(lost) | the first window's synthesis for the drone at the base, as the model predicts it |
+| success, lost, aborted, timeout | closed-loop outcomes; 95 % CIs resampled by week |
+| paired Δ h | mean difference in mission time over starts where the baseline and the variant both succeeded |
+
+# Baseline {#sec-baseline}
+
+## Model
+
+The window MDP for the forecast issued on day k has the states
+
+$$
+S_\text{win} = \{(t, k, d, c) : 0 \le t < H,\ 0 \le k \le N,\ 0 \le d < D,\ c \in \mathcal{C}\} \cup \{\textit{lost}, \textit{done}\},
+$$
+
+with t the window step (length Δ = `{python} b.delta_h` h), k the checkpoint progress, d the damage level and c the water cell. The actions are the K = `{python} b.K` headings and *wait*. Each step has its own transition matrix built from Monte Carlo rollouts under that day's forecast,
+
+$$
+P_t \in \mathbb{R}^{(K+1) D C \times (2^N D C + 1)}, \qquad
+P_t\big((a,d,c), (m', d', c')\big) = \frac{1}{s^2} \sum_{j=1}^{s^2} \Pr\big[\text{rollout } j \text{ from } c \text{ ends in } (m', d', c')\big],
+$$
+
+where m' is the bit mask of the checkpoints passed during the step and s² start points are spread over each cell. The synthesis solves
+
+$$
+\max_\pi\ J(\pi) = \mathbb{E}^\pi\big[\gamma^{\tau_\text{done}}\big] + \gamma^H \theta\, \mathbb{E}^\pi[\text{terminal}]
+\quad \text{s.t.} \quad \Pr^\pi(\Diamond\, \textit{lost}) \le \delta,
+$$
+
+by bisection on the Lagrange weight μ of J − μ Pr(lost), with the shield R_δ inside the policy.
+
+## State count
+
+$$
+|S_\text{win}| = H (N+1) D C + 2
+= `{python} b.f_H` \cdot `{python} str(b.N + 1)` \cdot `{python} b.f_D` \cdot `{python} b.f_C` + 2
+= `{python} b.f_states_window_full`
+$$
+
+$$
+\text{rollouts} = H (K+1) D C s^2
+= `{python} b.f_H` \cdot `{python} b.f_A` \cdot `{python} b.f_D` \cdot `{python} b.f_C` \cdot `{python} b.f_S`
+= `{python} b.f_rollouts`
+\qquad
+\text{engine steps} = \sum_t (K+1) D C s^2 \frac{\ell_t}{\Delta t_t} = `{python} b.f_engine_steps`
+$$
+
+Each P_t has `{python} b.f_rows_step_full` rows and `{python} b.f_cols` columns; the cached model records `{python} f"{b.rollouts_meta:,}"` rollouts.
+
+## Results
+
+```{python}
+#| label: tbl-baseline
+#| tbl-cap: "Baseline: model cost, first window and missions."
+rep.cost_table([BASELINE])
+rep.plan_table([BASELINE])
+rep.perf_table([BASELINE])
+```
+
+```{python}
+#| label: fig-baseline-tracks
+#| fig-cap: "Baseline: mission tracks and V_safe of the first window (figures written by the pipeline)."
+rep.images([BASELINE], "tracks.png", width=6)
+rep.images([BASELINE], "value_maps.png", width=9)
+```
+
+# Improvement 1: longer steps after the executed part {#sec-late-steps}
+
+## Change
+
+The planner executes only the first `{python} str(sc.replan_hours)` h of a window and then replans; the later days are only *valued*. With `late_step_hours` those days use longer steps (one length per following day), and `late_est_dt_s` lets their rollouts use a coarser engine step. The executed part is unchanged entry for entry.
+
+```{python}
+#| label: tbl-late-config
+#| tbl-cap: "Settings that differ from the baseline."
+rep.config_diff("late6_12")
+```
+
+## Formula
+
+With step lengths ℓ_t = Δ for the R/Δ executed steps and then ℓ_j on following day j,
+
+$$
+H' = \frac{R}{\Delta} + \sum_{j \ge 1} \frac{24}{\ell_j},
+\qquad
+J = \mathbb{E}\Big[\prod_{t < \tau_\text{done}} \gamma^{\ell_t / \Delta}\Big] + \Big(\prod_{t < H'} \gamma^{\ell_t/\Delta}\Big)\, \theta\, \mathbb{E}[\text{terminal}],
+$$
+
+so the time discount stays per Δ hours. A rollout on a late step holds its heading for ℓ_t hours and costs ℓ_t · 3600 / Δt_t engine steps; only a larger `late_est_dt_s` makes the build cheaper.
+
+## State count
+
+```{python}
+l1, l2 = rep.counts("late6"), rep.counts("late6_12")
+```
+
+$$
+H'_{(6)} = `{python} str(l1.replan_steps)` + \frac{48}{6} = `{python} l1.f_H`,
+\qquad
+H'_{(6,12)} = `{python} str(l2.replan_steps)` + \frac{24}{6} + \frac{24}{12} = `{python} l2.f_H`
+$$
+
+$$
+|S_\text{win}| = H' (N+1) D C + 2 = `{python} l2.f_H` \cdot `{python} str(l2.N + 1)` \cdot `{python} l2.f_D` \cdot `{python} l2.f_C` + 2 = `{python} l2.f_states_window_full`
+\quad (\text{baseline } `{python} b.f_states_window_full`)
+$$
+
+```{python}
+#| label: tbl-late-states
+#| tbl-cap: "State and cost counts, late steps (6, 12) against the baseline."
+rep.state_table("late6_12")
+```
+
+```{python}
+#| label: tbl-late-steps
+#| tbl-cap: "Window steps of the (6, 12) variant."
+rep.step_table("late6_12")
+```
+
+## Figures
+
+```{python}
+#| label: fig-late-steps
+#| fig-cap: "States and engine steps per hour of the window; the area under a curve is the window total. Grey: the executed part."
+rep.fig_steps([BASELINE, "late6", "late6_12"])
+```
+
+```{python}
+#| label: fig-late-missions
+#| fig-cap: "Mission time per start; hatched with × = not a success."
+rep.fig_missions("late6_12")
+```
+
+```{python}
+#| label: fig-late-tracks
+#| fig-cap: "Mission tracks."
+rep.images([BASELINE, "late6", "late6_12"], "tracks.png")
+```
+
+## Evaluation
+
+```{python}
+#| label: tbl-late-eval
+#| tbl-cap: "Late steps: model cost, first window and closed loop."
+keys = [BASELINE, "late6", "late6_12"]
+rep.cost_table(keys)
+rep.plan_table(keys)
+rep.perf_table(keys)
+```
+
+```{python}
+#| label: tbl-late-missions
+#| tbl-cap: "Every mission, late steps (6, 12) next to the baseline."
+rep.mission_table("late6_12")
+```
+
+::: {.callout-note title="Verdict"}
+*To be written after looking at the tables: what the change saves, what it costs in predicted and closed-loop performance, and whether it is switched on by default.*
+:::
+
+# Improvement 2: coarse states after the executed part {#sec-coarsen}
+
+## Change
+
+From `coarse_after_hours` (default: the end of the executed part) on, open-water cells are lumped into log-polar groups around the drone's cell; a group shares one transition row. Cells near land, the map edge, the base, the checkpoints and the drone stay fine. It implies the reachable-states restriction, so models are built per (issue, cell).
+
+```{python}
+#| label: tbl-coarse-config
+#| tbl-cap: "Settings that differ from the baseline (g = 0.5)."
+rep.config_diff("coarse050")
+```
+
+## Formula
+
+Around the centre of the drone's cell, ring i spans radii
+
+$$
+\big[\, r_s (1+g)^i,\ r_s (1+g)^{i+1} \big), \qquad r_s = \frac{1.5\, \text{cell\_km}}{g},
+\qquad n_\text{sectors} = \operatorname{round}\!\Big(\frac{2\pi (1 + g/2)}{g}\Big),
+$$
+
+and a group is one 8-connected piece of a ring sector. On a coarse step the s² start points are spread over the group's cells, giving one row per group:
+
+$$
+\tilde P_t\big((a,d,g), \cdot\big) = \frac{1}{s^2} \sum_{j=1}^{s^2} \Pr\big[\text{rollout } j \text{ from cell } c_j(g) \text{ ends in } \cdot\big],
+\qquad P_t\big((a,d,c),\cdot\big) = \tilde P_t\big((a,d,g(c)),\cdot\big).
+$$
+
+The columns stay fine cells, so checkpoints, repair and the terminal value are unchanged. The price is the lumping error: within a group the model assumes the drone may be anywhere in it.
+
+## State count
+
+```{python}
+c5, c2 = rep.counts("coarse050"), rep.counts("coarse025")
+```
+
+With G_t the number of groups (or reachable cells) at step t:
+
+$$
+\text{distinct states} = \sum_t (N+1) D G_t + 2,
+\qquad
+\text{rollouts} = \sum_t (K+1) D G_t s^2 .
+$$
+
+For g = 0.5, drone at the base on the first issue: G = `{python} c5.f_groups`, so `{python} c5.f_states_window` distinct states and `{python} c5.f_rollouts` rollouts (baseline `{python} b.f_rollouts`; the model records `{python} f"{c5.rollouts_meta:,}"`). For g = 0.25: G = `{python} c2.f_groups`, `{python} c2.f_rollouts` rollouts.
+
+```{python}
+#| label: tbl-coarse-states
+#| tbl-cap: "State and cost counts, g = 0.5 against the baseline."
+rep.state_table("coarse050")
+```
+
+## Figures
+
+```{python}
+#| label: fig-coarse-groups
+#| fig-cap: "Coarse groups around the base (colours), fine cells (white), land (brown) and the ring radii."
+#| layout-ncol: 2
+rep.fig_groups("coarse050")
+rep.fig_groups("coarse025")
+```
+
+```{python}
+#| label: fig-coarse-steps
+#| fig-cap: "States and engine steps per hour of the window. Grey: the executed part."
+rep.fig_steps([BASELINE, "coarse050", "coarse025"])
+```
+
+```{python}
+#| label: fig-coarse-missions
+#| fig-cap: "Mission time per start, g = 0.25 against the baseline; hatched with × = not a success."
+rep.fig_missions("coarse025")
+```
+
+## Evaluation
+
+```{python}
+#| label: tbl-coarse-eval
+#| tbl-cap: "Coarse states: model cost, first window and closed loop."
+keys = [BASELINE, "coarse050", "coarse025"]
+rep.cost_table(keys)
+rep.plan_table(keys)
+rep.perf_table(keys)
+```
+
+::: {.callout-note title="Verdict"}
+*To be written.*
+:::
+
+# Summary {#sec-summary}
+
+```{python}
+#| label: tbl-summary
+#| tbl-cap: "All variants."
+rep.cost_table()
+rep.perf_table()
+```
+
+```{python}
+#| label: fig-tradeoff
+#| fig-cap: "Cost against result: engine steps per window (share of the baseline) against success rate and mean mission time."
+rep.fig_tradeoff()
+```
+
+# Reproduction {.appendix}
+
+Each folder under `{python} RESULTS` is one `sailor-rhplan run` with the scenario stored in its `summary.json`. The baseline scenario is `data/scenarios/rh_synthetic.json`; a variant is the same file with the settings of its section changed (or the `--coarsen` flag):
+
+```bash
+sailor-rhplan run data/maps/synthetic_season.nc --scenario data/scenarios/rh_synthetic.json \
+    --out data/results/coarse_test/fine --levels c --controllers rh-policy --max-missions 10
+sailor-rhplan run data/maps/synthetic_season.nc --scenario data/scenarios/rh_synthetic.json \
+    --out data/results/coarse_test/coarse050 --levels c --controllers rh-policy --max-missions 10 --coarsen
+```
+
+Weather: synthetic data, no Open-Meteo. For maps built from Open-Meteo keep the CC BY 4.0 attribution; for `--provider copernicus` maps, the C3S / Copernicus Marine credit.

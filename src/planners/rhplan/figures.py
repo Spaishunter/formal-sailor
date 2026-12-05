@@ -11,8 +11,9 @@ import numpy as np  # noqa: E402
 
 from simulator.engine.environment import Environment  # noqa: E402
 from simulator.utils.maps import map_extent  # noqa: E402
+from simulator.utils.plotting import action_arrows, cell_grid, credit, draw_land, save_figure  # noqa: E402
+from simulator.utils.timeutil import minute_str  # noqa: E402
 from ..planner.scenario import ResolvedScenario  # noqa: E402
-from simulator.utils.plotting import action_arrows, cell_grid, credit, draw_land  # noqa: E402
 
 
 def _decorate(ax, env: Environment, rs: ResolvedScenario, sc=None):
@@ -31,8 +32,7 @@ def _decorate(ax, env: Environment, rs: ResolvedScenario, sc=None):
 def _save(fig, path, env: Environment):
     credit(fig, env, left=True)
     fig.tight_layout(rect=(0, 0.02, 1, 1))
-    fig.savefig(path, dpi=110)
-    plt.close(fig)
+    save_figure(fig, path)
 
 
 def value_maps(path, env, rs, V0: np.ndarray, delta: float, issue) -> None:
@@ -49,10 +49,8 @@ def value_maps(path, env, rs, V0: np.ndarray, delta: float, issue) -> None:
         _decorate(ax, env, rs)
         ax.set_title(f"V_safe, damage level {d}", fontsize=9)
     fig.colorbar(im, ax=axes[0].tolist(), shrink=0.8)
-    fig.suptitle(f"Safety values at issue {str(issue)[:16]} (white: 1 − δ)", fontsize=10)
-    credit(fig, env, left=True)
-    fig.savefig(path, dpi=110)
-    plt.close(fig)
+    fig.suptitle(f"Safety values at issue {minute_str(issue)} (white: 1 − δ)", fontsize=10)
+    save_figure(fig, path, env, left=True)
 
 
 def regions(path, env, rs, R0: np.ndarray, AS0: np.ndarray, issue) -> None:
@@ -70,7 +68,7 @@ def regions(path, env, rs, R0: np.ndarray, AS0: np.ndarray, issue) -> None:
     handles = [matplotlib.patches.Patch(color=cmap(i), label=lb) for i, lb in
                enumerate(["neither", "R_δ only", "R_δ and almost-sure", "almost-sure only"])]
     fig.legend(handles=handles, loc="lower right", fontsize=7, ncol=4)
-    fig.suptitle(f"Risk-bounded region R_δ vs almost-sure safe region, {str(issue)[:16]}",
+    fig.suptitle(f"Risk-bounded region R_δ vs almost-sure safe region, {minute_str(issue)}",
                  fontsize=10)
     _save(fig, path, env)
 
@@ -94,7 +92,7 @@ def policy(path, env, rs, sc, plan, prog, issue) -> None:
         ax.plot(x[~mv], y[~mv], ".", color="0.3", ms=3)
         _decorate(ax, env, rs)
         ax.set_title(f"next checkpoint {k + 1}", fontsize=9)
-    fig.suptitle(f"Policy at the first step, damage 0, {str(issue)[:16]} (red: monitor)",
+    fig.suptitle(f"Policy at the first step, damage 0, {minute_str(issue)} (red: monitor)",
                  fontsize=10)
     _save(fig, path, env)
 
@@ -126,5 +124,43 @@ def tradeoff(path, trade: list[dict]) -> None:
     ax[1].set_ylabel("median mission hours (successes)")
     fig.suptitle(f"Trade-off over δ (level {trade[0]['level']})", fontsize=10)
     fig.tight_layout()
-    fig.savefig(path, dpi=110)
-    plt.close(fig)
+    save_figure(fig, path)
+
+
+def pareto(path, points: list[dict], delta: float | None = None, title: str = "Pareto front") -> None:
+    """2-panel Pareto front: Pr(lost) vs J / Pr(mission), and Pr(lost) vs expected active hours."""
+    front = [p for p in points if not p["dominated"]]
+    dom = [p for p in points if p["dominated"]]
+    fig, ax = plt.subplots(1, 2, figsize=(9.2, 3.8))
+    if dom:
+        ax[0].scatter([p["pr_lost"] for p in dom], [p["value"] for p in dom], c="0.75", s=20, alpha=0.6, label="dominated")
+        ax[1].scatter([p["pr_lost"] for p in dom], [p["expected_hours"] for p in dom], c="0.75", s=20, alpha=0.6, label="dominated")
+    max_fl = max((p["pr_lost"] for p in front), default=0.0)
+    if front:
+        fl = [p["pr_lost"] for p in front]
+        fv = [p["value"] for p in front]
+        fh = [p["expected_hours"] for p in front]
+        ax[0].plot(fl, fv, "o-", color="tab:blue", ms=4.5, label="Pareto J")
+        ax[0].plot(fl, [p["pr_mis"] for p in front], "s--", color="tab:green", ms=4, alpha=0.85, label="Pr(mission)")
+        if max(fv) - min(fv) > 1e-4:
+            sc = ax[1].scatter(fl, fh, c=fv, cmap="viridis", s=38, edgecolors="k", linewidths=0.5, zorder=3, label="Pareto front")
+            fig.colorbar(sc, ax=ax[1], label="J", shrink=0.85)
+        else:
+            ax[1].plot(fl, fh, "o", color="tab:blue", ms=5, zorder=3, label="Pareto front")
+        ax[1].plot(fl, fh, "-", color="tab:blue", lw=1.0, alpha=0.6, zorder=2)
+    note = ""
+    if delta is not None:
+        if max_fl >= 0.35 * delta:
+            for a in ax:
+                a.axvline(delta, color="tab:red", ls=":", lw=1.2, label=f"δ = {delta:g}")
+        else:
+            note = f" (all points ≪ δ = {delta:g})"
+    ax[0].set(xlabel="Pr(lost)", ylabel="J / Pr(mission)", title="Safety vs mission objective")
+    ax[1].set(xlabel="Pr(lost)", ylabel="expected hours to goal", title="Safety vs expected time")
+    for a in ax:
+        a.ticklabel_format(useOffset=False)
+        a.legend(fontsize=8)
+        a.grid(alpha=0.25)
+    fig.suptitle(title + note, fontsize=10)
+    fig.tight_layout()
+    save_figure(fig, path)

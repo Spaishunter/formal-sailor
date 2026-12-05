@@ -40,6 +40,10 @@ class Status(str, Enum):
     HOME = "home (docked)"
 
 
+#: the statuses that end a mission with the drone lost (a mission runner's "lost" outcome)
+LOST_STATUSES = frozenset({Status.LOST, Status.OUT_OF_BOUNDS, Status.GROUNDED, Status.NO_DATA})
+
+
 @dataclass(frozen=True)
 class TrackPoint:
     t_s: float
@@ -50,6 +54,9 @@ class TrackPoint:
     sog_mps: float        # over ground
     cog_deg: float        # course over ground
     damage: float
+    #: true wind angle sailed in the step that ended here (deg, + starboard, - port);
+    #: NaN at the start and while held in the base
+    twa_deg: float = float("nan")
 
 
 class Simulation:
@@ -120,10 +127,10 @@ class Simulation:
     def sample(self) -> EnvSample:
         return self.env.sample(self.t_s, self.x_km, self.y_km)
 
-    def _record(self) -> None:
+    def _record(self, twa_deg: float = float("nan")) -> None:
         v = self.vessel
         self.track.append(TrackPoint(self.t_s, self.x_km, self.y_km, v.heading_deg,
-                                     v.speed_mps, self.sog_mps, self.cog_deg, v.damage))
+                                     v.speed_mps, self.sog_mps, self.cog_deg, v.damage, twa_deg))
 
     def _stop(self, status: Status, message: str) -> None:
         self.status = status
@@ -171,7 +178,7 @@ class Simulation:
             self.moored = True
             self.vessel.speed_mps = 0.0
             self.events.append((self.t_s, "entered the base and moored"))
-        self._record()
+        self._record(float("nan") if held else float(self.vessel.true_wind_angle(s, out.heading_deg)))
 
         iy, ix, inside = self.env.cell_of(self.x_km, self.y_km)
         if self.vessel.disabled:

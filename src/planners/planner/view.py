@@ -40,8 +40,8 @@ class PlannerPolicies:
 
         def new_runner() -> MissionRunner:
             return MissionRunner(env, rs, mission, pol.controller, pol.levels, start,
-                                 seed=opts.seed)
-        return new_runner, pol.state_names
+                                 seed=opts.seed, state_names=pol.state_names)
+        return new_runner
 
 
 SOURCE = PlannerPolicies()

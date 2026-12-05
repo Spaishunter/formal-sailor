@@ -16,7 +16,6 @@
 from __future__ import annotations
 
 import csv
-import json
 import time
 from collections.abc import Callable
 from pathlib import Path
@@ -25,27 +24,42 @@ import numpy as np
 import xarray as xr
 
 from simulator.engine.environment import Environment
-from simulator.utils.jsonio import to_json
+from simulator.utils.jsonio import to_json, write_json
 from simulator.utils.parallel import pmap, shared
 from simulator.utils.stats import by_level_and_controller, lost_reasons, start_weeks, week_bootstrap, wilson
-from simulator.utils.timeutil import period_mask
+from simulator.utils.timeutil import minute_str, period_mask
+from ..baselines import POLICIES
+from ..utils.forecast import forecast_truth, make_forecaster
 from . import figures
-from .abstraction import build_window
-from .config import RHScenario
-from .forecast import forecast_truth, make_forecaster
-from .runner import (ModelStore, NaiveController, RHPlanner, RHPolicyController,
-                     ThresholdController, WaypointController, run_mission, run_mission_mdp)
-from .routing import IsochroneController, LineFollowingController
-from .synth import almost_sure_safe, forward_eval
+from .base.abstraction import build_window, n_damage_levels
+from .base.config import RHScenario
+from .base.planner import ModelStore, RHPlanner
+from .base.policy import RHPolicy
+from .base.runner import run_mission, run_mission_mdp
+from .base.synth import almost_sure_safe, forward_eval, synthesize
+from .extensions import brue  # noqa: F401  (registers "brue")
 
-CONTROLLERS = {"rh-policy": RHPolicyController, "waypoint": WaypointController,
-               "threshold": ThresholdController, "naive": NaiveController,
-               "isochrone": IsochroneController, "line-following": LineFollowingController}
+#: the policies ``--controllers`` can name: the planner's own and the baselines
+CONTROLLERS = POLICIES
+#: the controllers ``run_rh_pipeline`` and ``sailor-rhplan run`` use by default. The
+#: third-party routers are opt-in: ``gweatherrouting`` needs an optional package and is
+#: ~30x slower per route than ``isochrone``; ``opencpn`` needs an OpenCPN install
+#: and launches it once per route. ``brue`` (online MCTS on the window MDP) is opt-in too
+DEFAULT_CONTROLLERS = ("rh-policy", "waypoint", "threshold", "naive", "isochrone", "line-following")
+
+
+def check_controllers(controllers) -> None:
+    """Fail before any work on an unknown policy name, or on a third-party
+    router whose package or program is missing (with the setup hint)."""
+    unknown = [c for c in controllers if c not in CONTROLLERS]
+    if unknown:
+        raise ValueError(f"unknown controller(s) {unknown}; known: {', '.join(CONTROLLERS)}")
+    for c in controllers:
+        CONTROLLERS[c].require()
 
 
 def store_damage_levels(sc: RHScenario) -> int:
     from simulator.engine import VESSELS
-    from .abstraction import n_damage_levels
     return n_damage_levels(VESSELS[sc.vessel])
 
 
@@ -72,13 +86,6 @@ def issue_times(env: Environment, sc: RHScenario, starts: list[int]) -> list:
 
 
 # --- workers -----------------------------------------------------------------------------
-def _build(when) -> float:
-    st = shared["store"]
-    t = time.time()
-    st.get(when)
-    return time.time() - t
-
-
 def mission_tasks(levels: str, starts: list[int], controllers, mdp_runs: int) -> list[tuple]:
     """One task per mission: (level, start index, start hour, part), where part is
     the run number at level a and the controller name at levels b and c. Small
@@ -102,7 +109,7 @@ def _missions(task: tuple[str, int, int, int | str]) -> list[dict]:
         return [dict(res.as_row(), level="a", run=i, rep=r, _windows=res.windows)]
     env = g["env"] if level == "c" else g["env_b"]
     name = part
-    ctl = CONTROLLERS[name]() if name != "rh-policy" else RHPolicyController(seed=i)
+    ctl = CONTROLLERS[name]() if name != "rh-policy" else RHPolicy(seed=i)
     res = run_mission(env, rs, sc, ctl, g["store"], g["planner"], g["env"].times[h], seed=i,
                       keep_track=(i == g["track_run"]))
     row = dict(res.as_row(), level=level, run=i, rep=0, _windows=res.windows)
@@ -147,12 +154,12 @@ def summarise(rows: list[dict]) -> list[dict]:
 
 # --- the pipeline ------------------------------------------------------------------------------
 def run_rh_pipeline(ds: xr.Dataset, sc: RHScenario, out_dir: str | Path, workers: int = 1,
-                    levels: str = "abc", controllers=("rh-policy", "waypoint", "threshold", "naive", "isochrone",
-                                 "line-following"),
+                    levels: str = "abc", controllers=DEFAULT_CONTROLLERS,
                     deltas: tuple[float, ...] = (), mdp_runs: int = 20,
                     max_missions: int | None = None, device: str = "numpy",
                     log: Callable[[str], None] = print) -> dict:
     sc.check()
+    check_controllers(controllers)
     out = Path(out_dir)
     out.mkdir(parents=True, exist_ok=True)
     t_all = time.time()
@@ -174,42 +181,31 @@ def run_rh_pipeline(ds: xr.Dataset, sc: RHScenario, out_dir: str | Path, workers
     m = len(rs.checkpoint_cells)
     log(f"{rs.water.shape[1]} x {rs.water.shape[0]} cells of {env.cell_km:g} km, {rs.n_cells} "
         f"water cells, {m} checkpoints; {len(starts)} missions, {len(issues)} forecasts "
-        f"({fc.kind}); window {sc.window_steps} steps of {sc.step_hours} h, "
+        f"({fc.kind}); window {sc.window_steps} steps ({_schedule(sc)}), "
         f"replan every {sc.replan_hours} h")
     summary: dict = dict(scenario=sc.to_dict(), notes=list(rs.notes),
                          grid=dict(nx=int(rs.water.shape[1]), ny=int(rs.water.shape[0]),
                                    cell_km=env.cell_km, water_cells=rs.n_cells),
                          product_states_per_step=int(rs.n_cells * planner.prog.n_k
                                                      * store_damage_levels(sc)),
-                         starts=[str(env.times[h])[:16] for h in starts])
+                         starts=[minute_str(env.times[h]) for h in starts])
 
-    # --- window MDPs, one per forecast ----------------------------------------------------
-    t0 = time.time()
-    shared.update(store=store)
-    # on a GPU the models are built in this process (one device context, no fork)
-    # with reachable_only the models depend on the drone's cell: built during the missions
-    secs = [0.0] if sc.reachable_only else pmap(
-        _build, issues, 1 if device != "numpy" else workers, log, f"window MDPs ({device})")
-    timings["models"] = time.time() - t0
-    summary["model_build_s"] = dict(mean=float(np.mean(secs)), max=float(np.max(secs)),
-                                    n=len(secs), device=device)
-    log(f"window MDPs: {len(issues)} in {timings['models']:.0f} s "
-        f"(≈{np.mean(secs):.1f} s each when built)")
+    # window MDPs depend on the drone's cell (reachable states only): ModelStore builds
+    # them during the missions, once per (issue time, cell), and caches them on disk
 
     # --- one window in detail (figures, checks) -----------------------------------------------
     t0 = time.time()
     first = env.times[starts[0]]
     fc_first = store.forecast(first)
-    model0 = build_window(fc_first, rs, sc, with_zero=True, device=device)
+    model0 = build_window(fc_first, rs, sc, with_zero=True, device=device, origin=rs.base)
     s0 = (planner.prog.start_k, 0, rs.base)
-    from .synth import synthesize
     plan0 = synthesize(model0, planner.prog, s0, sc.plan_delta, sc.time_discount,
                        exec_steps=sc.replan_steps)
     fe = forward_eval(model0, planner.prog, plan0)
     AS = almost_sure_safe(model0)
     R = plan0.V_safe >= 1 - sc.plan_delta
     summary["first_window"] = dict(
-        issue=str(first)[:16], mu=plan0.mu, aborted=plan0.aborted, pr_mis=plan0.pr_mis,
+        issue=minute_str(first), mu=plan0.mu, aborted=plan0.aborted, pr_mis=plan0.pr_mis,
         pr_lost=plan0.pr_lost, value=plan0.value, forward_mis=fe["mission"],
         forward_lost=fe["lost"], v_safe_s0=float(plan0.V_safe[0, 0, rs.base]),
         R_delta_share=[float(R[0, d].mean()) for d in range(R.shape[1])],
@@ -235,6 +231,10 @@ def run_rh_pipeline(ds: xr.Dataset, sc: RHScenario, out_dir: str | Path, workers
     tasks = mission_tasks(levels, starts, list(controllers), mdp_runs)
     rows = [r for rs_ in pmap(_missions, tasks, workers, log, "missions") for r in rs_]
     timings["missions"] = time.time() - t0
+    summary["window_models"] = dict(
+        n=len(list(store.dir.glob("*_c*.npz"))) if store.dir is not None else 0,
+        first_build_s=float(model0.meta["seconds"]), device=device,
+        first_rollout_share=model0.meta["rollouts"] / max(model0.meta["rollouts_full"], 1))
     tracks = {}
     for r in rows:
         tr = r.pop("_track", None)
@@ -270,23 +270,23 @@ def run_rh_pipeline(ds: xr.Dataset, sc: RHScenario, out_dir: str | Path, workers
     timings["tradeoff"] = time.time() - t0
 
     # --- outputs ---------------------------------------------------------------------------------
-    figures.tracks(out / "tracks.png", env, rs, sc, tracks, str(env.times[starts[0]])[:16])
+    figures.tracks(out / "tracks.png", env, rs, sc, tracks, minute_str(env.times[starts[0]]))
     if trade:
         figures.tradeoff(out / "tradeoff.png", trade)
     cols = list(rows[0].keys())
-    with open(out / "missions.csv", "w", newline="") as f:
+    with open(out / "missions.csv", "w", newline="", encoding="utf-8") as f:
         w = csv.DictWriter(f, fieldnames=cols)
         w.writeheader()
         w.writerows(rows)
     if windows:
-        with open(out / "windows.csv", "w", newline="") as f:
+        with open(out / "windows.csv", "w", newline="", encoding="utf-8") as f:
             w = csv.DictWriter(f, fieldnames=list(windows[0].keys()))
             w.writeheader()
             w.writerows(windows)
     timings["total"] = time.time() - t_all
     summary["timings_s"] = {k: round(v, 1) for k, v in timings.items()}
-    (out / "summary.json").write_text(json.dumps(summary, indent=1, default=to_json))
-    (out / "report.md").write_text(_report(summary, sc, ds))
+    write_json(out / "summary.json", summary, indent=1, default=to_json)
+    (out / "report.md").write_text(_report(summary, sc, ds), encoding="utf-8")
     log(f"done in {timings['total']:.0f} s -> {out}")
     for s in summary["metrics"]:
         log(f"  level {s['level']} {s['controller']:>10}: success {s['success']:.2f}, "
@@ -296,6 +296,16 @@ def run_rh_pipeline(ds: xr.Dataset, sc: RHScenario, out_dir: str | Path, workers
 
 def _num(x, fmt: str) -> str:
     return "–" if x is None else format(x, fmt)
+
+
+def _schedule(sc: RHScenario) -> str:
+    """The window's steps, e.g. '8 x 3 h, 4 x 6 h, 2 x 12 h'."""
+    out, sched = [], list(sc.step_schedule)
+    while sched:
+        n = next((i for i, h in enumerate(sched) if h != sched[0]), len(sched))
+        out.append(f"{n} x {sched[0]} h")
+        sched = sched[n:]
+    return ", ".join(out)
 
 
 def _pct(x) -> str:
@@ -313,7 +323,7 @@ def _report(s: dict, sc: RHScenario, ds: xr.Dataset) -> str:
          f"{s['grid']['cell_km']:g} km, {s['grid']['water_cells']} water cells. "
          f"{len(sc.checkpoints)} checkpoints, δ = {sc.delta} "
          f"(synthesis δ = {sc.plan_delta}, budget {sc.budget}), forecast {sc.forecast.kind}, "
-         f"window {sc.window_days:g} days of {sc.step_hours} h steps, replanning every "
+         f"window {sc.window_days:g} days ({_schedule(sc)}), replanning every "
          f"{sc.replan_hours} h, at most {sc.max_days:g} days, {sc.n_headings} headings + wait, "
          f"{sc.method}.", ""]
     if s["notes"]:
@@ -356,8 +366,10 @@ def _report(s: dict, sc: RHScenario, ds: xr.Dataset) -> str:
                      f"{_ci(t['lost_ci'])} | {_pct(t.get('pred_lost'))} | {_pct(t['aborted'])} | "
                      f"{_num(t['hours_median'], '.0f')} |")
         L += ["", "![trade-off](tradeoff.png)", ""]
-    L += ["## Cost", "", f"Window MDP build: {s['model_build_s']['mean']:.1f} s on average "
-          f"({s['model_build_s']['n']} forecasts). Timings (s): "
+    wm = s["window_models"]
+    L += ["## Cost", "", f"Window MDPs over the reachable states: {wm['n']} built (one per issue "
+          f"time and drone cell); the first in {wm['first_build_s']:.1f} s with "
+          f"{wm['first_rollout_share']:.0%} of the rollouts of a model over all cells. Timings (s): "
           + ", ".join(f"{k} {v}" for k, v in s["timings_s"].items()), "",
           "Weather: Open-Meteo (CC BY 4.0) where the map was built from it; "
           f"{ds.attrs.get('attribution', '')}"]

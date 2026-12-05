@@ -418,8 +418,3 @@ def save_map(ds: xr.Dataset, path: str | Path) -> Path:
     encoding = {n: {"zlib": True, "complevel": 4} for n, v in ds.data_vars.items() if v.dtype.kind == "f"}
     ds.to_netcdf(path, engine="h5netcdf", encoding=encoding)
     return path
-
-
-def load_map(path: str | Path) -> xr.Dataset:
-    """Load a map dataset fully into memory."""
-    return xr.load_dataset(path, engine="h5netcdf")

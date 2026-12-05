@@ -7,7 +7,8 @@ import sys
 from pathlib import Path
 
 from . import fetch as F
-from .build import DEFAULT_DATA_DIR, CoverageError, build_map, load_map
+from ..utils.maps import load_map
+from .build import DEFAULT_DATA_DIR, CoverageError, build_map
 from .copernicus import CopernicusError
 from .landmask import DEFAULT_LAND_THRESHOLD
 

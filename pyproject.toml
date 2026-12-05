@@ -25,12 +25,17 @@ dependencies = [
 dev = ["pytest>=8", "responses>=0.25", "pymdptoolbox>=4.0b3"]
 copernicus = ["copernicusmarine>=2.0", "cdsapi>=0.7.4"]
 gpu = ["torch>=2.2"]   # GPU rollouts for the receding-horizon planner (CUDA, Apple MPS; Intel Arc needs the XPU build, see utils.device docs)
+report = ["jupyter>=1.0"]   # Quarto reports with Python cells (doc/reports/improvements)
+eval = ["pydantic>=2", "pyyaml>=6", "polars>=1.0", "jupyter>=1.0"]   # eval-policy (simulator.evaluation); the PDF also needs the quarto binary
+routing = ["weatherrouting>=0.2.3,<0.3"]   # the "gweatherrouting" baseline of sailor-rhplan (GWeatherRouting's router, GPL-3, not vendored)
 
 [project.scripts]
 sailor-map = "simulator.mapbuilder.cli:main"
 sailor-sim = "simulator.viewer.cli:main"
 sailor-plan = "planners.planner.cli:main"
 sailor-rhplan = "planners.rhplan.cli:main"
+eval-policy = "simulator.evaluation.cli:main"
+eval-maps = "simulator.mapgen.testmaps.cli:main"
 
 # planners whose output folders `sailor-sim view --policy` can sail (simulator.viewer.policies)
 [project.entry-points."sailor_sim.policies"]
