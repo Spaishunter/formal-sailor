@@ -24,13 +24,15 @@ Makes `sailor-rhplan run` output folders viewable: the receding-horizon planner 
 | `matches(folder)` | `summary.json` whose scenario has `window_days` |
 | `runner_factory(folder, env, opts, controller=None)` | a factory of `RHMissionRunner`s sailing `RHPolicy` (recording its plans with `opts.record_plans`) or, with `controller`, that comparison policy (`make_policy`; a `ValueError` for a name not in `comparisons`) |
 
+`runner_device()`: the rollout device of the runner's `ModelStore`: `utils.device.default_device()` in the main process, `numpy` in a worker process (`multiprocessing.parent_process()` is set).
+
 ## How it works
 
-The scenario comes from `opts.scenario` or from `summary.json`. A `ModelStore` reuses the window MDPs cached in `<folder>/models` and builds missing ones, on the GPU when one is present (`utils.device.default_device`). The departure is `opts.start`, else the first mission start in `summary.json`, else the start of the test period.
+The scenario comes from `opts.scenario` or from `summary.json`. A `ModelStore` reuses the window MDPs cached in `<folder>/models` and builds missing ones, on the GPU when one is present (`runner_device`). In a worker process it builds with numpy: `eval-policy --workers N` creates a runner in each of N spawned workers, and on a GPU they all allocated on the same device and ran out of its memory (every planner episode crashed with `UR_RESULT_ERROR_OUT_OF_DEVICE_MEMORY` on an Intel Arc GPU). `ModelStore`'s own check (a store made in the parent and used in a worker) does not cover this, because here the store is made in the worker. With `--workers 1` the GPU is used. The departure is `opts.start`, else the first mission start in `summary.json`, else the start of the test period.
 
 ## Tests
 
-`tests/test_layout.py::test_find_source_by_folder`. `tests/test_rhplan.py` drives `RHMissionRunner` in the viewer directly; the `--policy`/`--baselines` command line itself has no automated test.
+`tests/test_layout.py::test_find_source_by_folder`, `tests/test_rhplan.py::test_runner_uses_numpy_in_worker_processes`. `tests/test_rhplan.py` drives `RHMissionRunner` in the viewer directly; the `--policy`/`--baselines` command line itself has no automated test.
 
 ## Related
 

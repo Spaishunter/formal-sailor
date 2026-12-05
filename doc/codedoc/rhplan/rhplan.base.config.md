@@ -22,7 +22,7 @@ Frozen dataclass; `RHScenario.load(path)`, `from_dict` (rejects unknown keys, ig
 | `base_xy_km` | – | departure (and harbour, with `base_repair`), km from the map centre |
 | `checkpoints` | – | `[{x_km, y_km}, ...]`, visited in order; no time windows; at most 10 |
 | `checkpoint_pass_km`, `checkpoint_radius_km` | 1, 0 | which cells count as a checkpoint ([planner.scenario › Scenario](../planner/planner.scenario.md#scenario)) |
-| `step_hours` | 3 | Δ |
+| `step_hours` | 1 | Δ: a heading (or *wait*) is held this long. Was 3; see [rhplan › Decisions that go beyond the proposal](rhplan.md#decisions-that-go-beyond-the-proposal). Keep Δ × speed (≈ 7 km per hour at 2 m/s) at least about one cell: the 20 km maps (`rh_caribbean_20km*.json`) keep 3 |
 | `window_days` | 3 | forecast window x; `window_steps` = x · 24 / Δ |
 | `replan_hours` | 24 | executed per window, then replan (a multiple of Δ, at most the window) |
 | `max_days` | 14 | mission time limit |

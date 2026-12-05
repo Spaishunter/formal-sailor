@@ -639,7 +639,8 @@ def _stay(m, T) -> float:
 
 
 def test_late_steps_keep_the_executed_part_and_cover_the_window(small, season):
-    env, rs, sc = small["env"], small["rs"], small["sc"]          # 1 day, replan after 12 h
+    env, rs = small["env"], small["rs"]                           # 1 day, replan after 12 h
+    sc = small["sc"].replace(step_hours=3)                        # 3 h steps, late steps 3 or 6 h
     fc = make_forecaster(season, sc.forecast).issue(env.times[48], sc.window_hours + sc.step_hours)
     base = build_window(fc, rs, sc, with_zero=True, origin=rs.base)
     same = build_window(fc, rs, sc.replace(late_step_hours=(3,)), with_zero=True, origin=rs.base)
@@ -763,7 +764,7 @@ def test_coarse_window_shares_rows_after_the_switch_and_is_fine_before(wide):
 
 def test_coarse_settings_are_checked_and_key_the_store(wide, season):
     with pytest.raises(ValueError, match="coarse_after_hours"):
-        wide["sc"].replace(coarsen=True, coarse_after_hours=4).check()
+        wide["sc"].replace(step_hours=3, coarsen=True, coarse_after_hours=4).check()   # not a multiple of Δ
     with pytest.raises(ValueError, match="coarse_growth"):
         wide["sc"].replace(coarsen=True, coarse_growth=0.0).check()
     env = Environment(season)
@@ -1122,3 +1123,14 @@ def test_opencpn_policy_sails_the_plugin_route(monkeypatch, tmp_path):
     assert r.result.outcome == "success", (r.result.lost_reason, r.hours)
     assert fake.calls and opencpn.read_grib1(fake.calls[0][1])       # the forecast went in as GRIB
     assert Path(fake.calls[0][0]["route"]["boatFile"]).is_file()
+
+
+def test_runner_uses_numpy_in_worker_processes(monkeypatch):
+    """eval-policy --workers N builds one runner per worker process; on a GPU they
+    would all allocate on the same device, so workers build with numpy."""
+    from planners.rhplan import view
+    monkeypatch.setattr(view, "default_device", lambda: "auto")
+    monkeypatch.setattr(view.multiprocessing, "parent_process", lambda: None)
+    assert view.runner_device() == "auto"
+    monkeypatch.setattr(view.multiprocessing, "parent_process", lambda: object())
+    assert view.runner_device() == "numpy"

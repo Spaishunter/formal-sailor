@@ -1,6 +1,7 @@
 {
   "comment": "A 1300 km passage across the eastern Caribbean on the Copernicus 20 km map (data/maps/map_+18.40_-64.57_20km_N100_20250301-20250314_1h_copernicus.nc, 2000 x 2000 km, 1-14 March 2025): from south of the Virgin Islands, south of Puerto Rico, towards the Venezuelan coast (offshore) and east to west of the Lesser Antilles. 2-day windows and 4 start points per cell keep a window model to a few hundred MB on 8500 water cells.",
   "name": "eastern Caribbean passage (20 km)",
+  "step_hours": 3,
   "base_xy_km": [10.0, -50.0],
   "checkpoints": [
     {"x_km": -350.0, "y_km": -300.0},

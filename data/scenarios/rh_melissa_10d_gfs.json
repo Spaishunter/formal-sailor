@@ -24,7 +24,7 @@
   "name": "Kingston into Hurricane Melissa (5 km, GFS, 10-day missions, 3-day windows, 8 headings)",
   "checkpoint_pass_km": 1.0,
   "checkpoint_radius_km": 0.0,
-  "step_hours": 3,
+  "step_hours": 1,
   "window_days": 3,
   "replan_hours": 24,
   "max_days": 10,

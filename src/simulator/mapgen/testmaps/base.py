@@ -34,7 +34,7 @@ START = "2025-06-01T00:00"
 
 # a lean planner for development runs: a 2-day window and coarse states after the
 # executed part (implies reachable states only); the maps last 2 days or more
-PLANNER = dict(checkpoint_pass_km=1.0, step_hours=3, window_days=2, replan_hours=24,
+PLANNER = dict(checkpoint_pass_km=1.0, step_hours=1, window_days=2, replan_hours=24,
                n_headings=8, samples_side=3, delta=0.05, synth_delta=0.03,
                budget="per_window", forecast={"kind": "synthetic", "seed": 0},
                coarsen=True)
