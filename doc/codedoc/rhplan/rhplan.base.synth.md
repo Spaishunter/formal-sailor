@@ -31,7 +31,7 @@ The terminal value scores where a window ends, so the planner does not trade awa
 | `almost_sure_safe(model)` | bool [H + 1, D, C] on the support of `T0` |
 | `sample_step(model, t, a, d, c, rng)` | one transition inside the MDP (level a) |
 
-`WindowPlan`: `policy` or `probs` (the LP of [rhplan.extensions.lp](rhplan.extensions.lp.md)), `V_safe`, `pi_safe`, `delta`, `s0`, `mu`, `aborted`, `reason`, `pr_mis`, `pr_lost`, `value`, `expected_steps`, `pr_lost_exec` (Pr(lost) during the executed part, for the carried budget), `lowest_loss` (= 1 − V_safe(s0)), `info` (Pr(mis) and Pr(lost) at μ = 0, plus `weighted_value`). `action(t, k, d, c, rng)` gives π_safe after an abort; `in_region(t, d, c)` tells whether the state is in R_δ.
+`WindowPlan`: `policy` or `probs` (the LP of [rhplan.extensions.lp](rhplan.extensions.lp.md)), `V_safe`, `pi_safe`, `delta`, `s0`, `mu`, `aborted`, `reason`, `pr_mis`, `pr_lost`, `value`, `expected_steps`, `pr_lost_exec` (Pr(lost) during the executed part, for the carried budget), `lowest_loss` (= 1 − V_safe(s0)), `info` (Pr(mis) and Pr(lost) at μ = 0, plus `weighted_value`). `value_steps(model, prog, plan, steps, gamma, time_weight)`: float32 `[steps, n_k, D, C]`, J of the plan's policy at its first `steps` window steps (`solve_lagrange(..., keep=steps)` again with the plan's μ and shield; 0 where the model cannot reach), None for aborted or finished plans and the LP; `RHPolicy` records it for `eval-policy`'s value maps. `action(t, k, d, c, rng)` gives π_safe after an abort; `in_region(t, d, c)` tells whether the state is in R_δ.
 
 ### Shield
 

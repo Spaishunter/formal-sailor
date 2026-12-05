@@ -166,6 +166,30 @@ class RHMissionRunner(MissionRunnerBase):
         r.monitor_steps = getattr(self.controller, "monitor_steps", 0)
         return self._close()
 
+    def episode_stats(self) -> dict | None:
+        """What the planner did on this mission, for ``eval-policy``: ``windows``, one record
+        per replan (the plan's predictions ``pr_mis``, ``pr_lost``, ``pr_lost_exec``, ``value``,
+        ``aborted``, and its cost: ``states``, ``edges``, ``rollouts``, ``matrix_mb``,
+        ``build_s``, ``device`` of the window MDP, ``synth_s`` to solve it), plus
+        ``monitor_steps``. None for a controller that does not plan."""
+        w = self.ctx.windows
+        if not w:
+            return None
+        return dict(windows=[dict(r) for r in w],
+                    monitor_steps=int(getattr(self.controller, "monitor_steps", 0)))
+
+    def value_maps(self) -> dict | None:
+        """The value maps of the plans in force (``RHPolicy(record_plans=True)``), one per
+        MDP step of the mission: ``hours`` [S] (after departure), ``cells`` [C, 2] (iy, ix)
+        and ``values`` float32 [S, C], J of the plan at that step for the drone's checkpoint
+        progress and damage level (0 where the window MDP cannot reach). None without them."""
+        rec = getattr(self.controller, "values", None)
+        if not getattr(self.controller, "record_plans", False) or not rec:
+            return None
+        return dict(hours=np.array([step * self.sc.step_hours for step, _ in rec], float),
+                    cells=np.asarray(self.rs.cells, dtype=np.int32),
+                    values=np.stack([v for _, v in rec]).astype(np.float32))
+
     def planned_states(self) -> list[dict] | None:
         """Where the plans expected the drone (``RHPolicy(record_plans=True)``):
         one row per replan and MDP cell with ``hours`` (of the replan, after departure),

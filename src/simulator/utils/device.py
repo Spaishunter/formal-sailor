@@ -72,7 +72,10 @@ def supports_float64(device) -> bool:
 
 
 def default_device() -> str:
-    """'auto' when PyTorch is installed and a GPU (CUDA, XPU or MPS) is present, else 'numpy'."""
-    if not available():
+    """'auto' when PyTorch is installed and a GPU (CUDA, XPU or MPS) is present, else 'numpy';
+    always 'numpy' in a worker process: N workers (``eval-policy --workers N``) would all
+    allocate on the one GPU and run out of its memory."""
+    import multiprocessing
+    if multiprocessing.parent_process() is not None or not available():
         return "numpy"
     return "auto" if resolve_device("auto") != "cpu" else "numpy"

@@ -15,7 +15,9 @@ The map background shared by the result figures: the planners' ([planner.figures
 
 | Function | Does |
 |---|---|
-| `cell_grid(rs, values)` | values per MDP cell (`rs.cells` order) as a `[y, x]` image, NaN elsewhere |
+| `index_grid(shape, iy, ix, values)` | a `[y, x]` image with `values` at the cells (`iy`, `ix`), NaN elsewhere (the report's value maps and planned states) |
+| `cell_grid(rs, values)` | values per MDP cell (`rs.cells` order) as a `[y, x]` image, NaN elsewhere (`index_grid` over `rs.cells`) |
+| `draw_marks(ax, checkpoints, base=None, ms=11, numbers=True, z=5)` | a mission's checkpoints as white circles of size `ms` (numbered from 1 with `numbers`) and the base as a black square, in km ([evaluation.reportlib.mapviews](../evaluation/evaluation.reportlib.mapviews.md)) |
 | `draw_land(ax, env, vmax=1.5, **kw)` | land cells in grey; `vmax` sets the shade |
 | `action_arrows(ax, x, y, actions, headings_deg, color="tab:blue", **quiver_kw)` | one arrow per cell for heading actions (`action < len(headings_deg)`); returns that mask, so the caller can draw wait/dock actions. `color` may be one colour or one per cell |
 | `attribution(env)` | the credit the map carries: `env.attribution` of an `Environment`, or the `attribution` attribute of a map dataset |

@@ -13,6 +13,7 @@ import pytest
 import yaml
 
 from planners.rhplan.base.config import RHScenario
+from simulator.mapgen.testmaps import maze
 from simulator.engine.environment import Environment
 from simulator.engine.saildrone import Saildrone
 from simulator.evaluation.config import EvalConfig
@@ -76,7 +77,8 @@ def test_map_is_well_formed(name, envs):
     for v in ("wind_speed", "wind_gusts", "wave_height", "current_u", "current_v"):
         assert np.isfinite(ds[v].values[:, water]).all(), v
     assert np.isnan(ds["wave_height"].values[:, env.land]).all()
-    assert (ds["wave_height"].values[:, water] < 5.0).all()          # no wave hazard anywhere
+    if not m.raw:                                                     # the benchmarks' storms have 8 m waves
+        assert (ds["wave_height"].values[:, water] < 5.0).all()      # no wave hazard anywhere
     sc = RHScenario.from_dict(m.scenario())
     sc.check()
     rs = sc.resolve(env)
@@ -125,14 +127,19 @@ def test_two_gaps_wrong_gap_misses_the_time_limit():
 def test_maze_short_route_is_risky_and_the_safe_route_longer(envs):
     m, env = MAPS["maze"], envs["maze"]
     risky = shortest(m)
-    assert sum(m.grid[c] == "S" for c in risky) == 4 and turns(risky) == 2
+    k = maze.SCALE
+    assert k >= 2 and sum(m.grid[c] == "S" for c in risky) == 4 * k and turns(risky) == 2
+    for row in range(1, len(maze.SHAPE) - 1):                       # every passage is k states wide
+        cells = m.grid[::-1][row * k:(row + 1) * k]
+        assert all((cells[:, j * k:(j + 1) * k] != "#").all() == (ch != "#")
+                   for j, ch in enumerate(maze.SHAPE[row]) if ch != "#")
     safe = shortest(m, avoid="S")
     assert safe is not None and 1.3 < len(safe) / len(risky) < 2.5 and turns(safe) > 2
     iy, ix = _cell(m, "S")
     h = hazard(env, 5, env.x_km[ix], env.y_km[iy], heading=180.0)
-    assert 0.9 < h < 1.1                                              # ~1 event per hour
-    # 20 km of squall at about 2.5 m/s: P(4 or more events) is several times the 5 % bound
-    lam = h * 20.0 / (2.5 * 3.6)
+    assert 0.4 < h < 0.6                                              # ~0.5 events per hour
+    # 4 * SCALE squall cells (40 km) at about 2.5 m/s: P(4 or more events) is several times the 5 % bound
+    lam = h * 4 * k * 5.0 / (2.5 * 3.6)
     p_lost = 1 - np.exp(-lam) * sum(lam ** k / math.factorial(k) for k in range(4))
     assert 0.12 < p_lost < 0.3
     bx, by = m.where("B")
@@ -166,6 +173,8 @@ def test_upwind_channel_checkpoint_is_dead_upwind(envs):
 
 def test_reef_current_sets_a_drone_held_north_onto_the_reef(envs):
     m, env = MAPS["reef_current"], envs["reef_current"]
+    from simulator.mapgen.testmaps import reef_current
+    assert m.size == len(reef_current.SHAPE) * reef_current.SCALE and reef_current.SCALE >= 2
     (x, y), (_, cy) = m.where("B"), m.where("1")
     v = Saildrone()
     t = 0.0
@@ -231,6 +240,10 @@ def test_storm_maze_needs_the_gaps(envs, paths):
     t0 = env.seconds_since_start(m.starts[0])
     storm_km = sum(hazard(env, t0 / 3600, x, by) > 1 for x in np.linspace(bx, cx, 116))
     assert storm_km >= 30                                             # straight across: about 4 h of storm
+    for start in m.starts:                         # no departure has both gaps on the straight line
+        t = env.seconds_since_start(start) / 3600
+        for h in (0, 6, 12, 24):
+            assert any(hazard(env, t + h, x, by) > 1 for x in np.linspace(bx, cx, 116)), (start, h)
 
 
 @pytest.mark.slow                  # expected-best-path search: run with pytest -m slow
@@ -248,6 +261,25 @@ def test_turn_back_only_when_the_storm_blocks_the_way(envs, paths):
         m.starts[0]) + 20 * 3600)].max())
     sc = RHScenario.from_dict(m.scenario())
     assert sc.forecast.kind == "archive" and sc.replan_hours == 9
+
+
+def test_bench_maps_set_up_their_known_optimum(envs):
+    """The four benchmark maps (rhplan.extensions.benchmark): base 20 km west, checkpoint
+    20 km east, and each the situation it claims."""
+    for name in ("bench_channel", "bench_storm_barrier", "bench_moving_front", "bench_upwind"):
+        m = MAPS[name]
+        assert (m.where("B"), m.checkpoints) == ((-20.0, 0.0), [(20.0, 0.0)])
+        assert RHScenario.from_dict(m.scenario()).forecast.kind == "perfect"
+    env = envs["bench_channel"]
+    assert env.sample(0.0, 0.0, 0.0).current_u == pytest.approx(-1.0)     # against the direct line
+    assert env.sample(0.0, 0.0, 15.0).current_u == pytest.approx(1.5)     # the channel
+    env = envs["bench_storm_barrier"]
+    assert hazard(env, 5, 0.0, 0.0) > 1.0 and hazard(env, 5, 0.0, 25.0) < 1e-3   # on the line, not around it
+    env = envs["bench_moving_front"]
+    assert hazard(env, 10, 0.0, 0.0) > 1.0                                 # the wall until hour 18
+    assert all(hazard(env, h, 0.0, 0.0) < 1e-3 for h in range(18, 72, 6))
+    env = envs["bench_upwind"]
+    assert abs(angle_diff(env.sample(0.0, -20.0, 0.0).wind_from_deg, bearing_deg(40.0, 0.0))) < 1.0
 
 
 def test_build_all_writes_a_valid_config(tmp_path):

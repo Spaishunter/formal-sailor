@@ -1,22 +1,36 @@
 #!/usr/bin/env bash
-# Every receding-horizon configuration on the eval maps (data/scenarios/eval_maps.yaml: the 8 test
-# maps and Melissa) against all baselines. The YAML says what to evaluate on; the policies are the
-# flags below: edit, add or remove a --compare/--settings pair to change the set.
+# Policy reviews on the eval maps (data/scenarios/eval_maps.yaml: the 8 test maps, the 4 benchmark
+# maps and Melissa) against all baselines. The YAML says what to evaluate on; the flags who sails.
 #
+# Review one policy (the usual case): only --policy and its settings sail; every policy an earlier
+# evaluation in data/results/eval sailed is absorbed into the report (with its commit):
+#   POLICY=data/results/coarse_test/coarse050 scripts/eval_policies.sh review           # --preset dev
+#   POLICY=data/results/coarse_test/fine SETTINGS="{window_days: 3, coarsen: false}" NAME=w3 #       scripts/eval_policies.sh review full --workers 4
+#   -> data/results/eval/review-<NAME or policy folder>-<preset>/, doc/reports/policyreport/<same>.pdf
+#
+# Sail every receding-horizon configuration below once (fills the history the reviews draw on):
 #   scripts/eval_policies.sh            # --preset dev: one run per policy and map (quick look)
-#   scripts/eval_policies.sh full       # --preset full: 10 runs per policy and map (the report)
+#   scripts/eval_policies.sh full       # --preset full: 10 runs per policy and map
 #   scripts/eval_policies.sh full --maps two_gaps,melissa --workers 4   # more eval-policy flags
+#   -> data/results/eval/eval_maps-<preset>/ and doc/reports/policyreport/eval_maps-<preset>.pdf
 #
-# Output: data/results/eval/eval_maps-<preset>/ and doc/reports/policyreport/eval_maps-<preset>.pdf.
-# Watch a run: bash data/results/eval/eval_maps-<preset>/watch.sh MAP_ID RUN
+# Watch a run: bash data/results/eval/<out>/watch.sh MAP_ID RUN
 # The settings are complete on purpose: the test-map scenarios set coarsen: true, so a
 # configuration without coarse states has to say coarsen: false.
 set -euo pipefail
 cd "$(dirname "$0")/.."
+MODE=all
+if [ "${1:-}" = review ]; then MODE=review; shift; fi
 PRESET=${1:-dev}
 shift $(( $# > 0 ? 1 : 0 ))
 if [ -z "${PY:-}" ]; then
   if [ -x .venv/Scripts/python.exe ]; then PY=.venv/Scripts/python.exe; else PY=.venv/bin/python; fi
+fi
+
+if [ "$MODE" = review ]; then
+  : "${POLICY:?set POLICY=<policy folder>, e.g. POLICY=data/results/coarse_test/coarse050}"
+  NAME=${NAME:-$(basename "$POLICY")}
+  exec "$PY" -m simulator.evaluation.cli     --config data/scenarios/eval_maps.yaml --preset "$PRESET"     --policy "$POLICY" ${SETTINGS:+--settings "policy=$SETTINGS"}     --out "data/results/eval/review-$NAME-$PRESET"     --baselines all --workers "${WORKERS:-1}" "$@"
 fi
 BASE="coarse_growth: 0.5, late_step_hours: [], late_est_dt_s: null"
 

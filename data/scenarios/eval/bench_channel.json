@@ -1,0 +1,32 @@
+{
+  "comment": "eval-maps test map 'bench_channel': known optimum: a 1 m/s current against the direct line, a 1.5 m/s eastward current channel 10 to 20 km north of it. Expected: leave the direct line for the current channel (north of y = 7.5 km) and arrive sooner than the waypoint follower.",
+  "name": "test map bench_channel",
+  "base_xy_km": [
+    -20.0,
+    0.0
+  ],
+  "checkpoints": [
+    {
+      "x_km": 20.0,
+      "y_km": 0.0
+    }
+  ],
+  "checkpoint_pass_km": 1.0,
+  "step_hours": 3,
+  "window_days": 2,
+  "replan_hours": 24,
+  "n_headings": 8,
+  "samples_side": 2,
+  "delta": 0.05,
+  "forecast": {
+    "kind": "perfect"
+  },
+  "time_discount": 0.95,
+  "time_weight": 0.2,
+  "max_days": 3,
+  "test": [
+    "2025-06-01",
+    "2025-06-01"
+  ],
+  "start_every_h": 24
+}

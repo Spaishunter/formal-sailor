@@ -12,7 +12,6 @@ shared by all evaluations through an episode cache (``EpisodeCache``, by default
 from __future__ import annotations
 
 import hashlib
-import json
 import shutil
 import sys
 import time
@@ -27,13 +26,34 @@ import polars as pl
 from ..engine.environment import Environment
 from ..utils import parallel
 from ..utils.jsonio import read_json, stable_hash, write_json
-from ..utils.maps import load_map
 from ..viewer.policies import PolicySource, RunOptions, find_source
 from .agents import Agent
 from .config import EvalConfig, MapSpec
 from .folder import EvalFolder
 
 ENGINE_DIR = Path(__file__).resolve().parents[1] / "engine"
+SERIES_N = 8      # the moments of a mission the report's weather series shows
+
+
+def series_hours(hours: float, n: int = SERIES_N) -> np.ndarray:
+    """The ``n`` moments of the weather series: evenly from departure to the end."""
+    return np.linspace(0.0, max(float(hours), 0.0), n)
+
+
+def series_values(vm: dict, hours: float) -> pl.DataFrame | None:
+    """Of a runner's ``value_maps()``, the maps the weather series shows: for each of its
+    moments the last recorded step at or before it, as rows ``hours, iy, ix, value`` (cells
+    with a value only)."""
+    h, vals, cells = np.asarray(vm["hours"], float), np.asarray(vm["values"]), np.asarray(vm["cells"])
+    picks = sorted({int(np.flatnonzero(h <= t + 1e-6)[-1]) for t in series_hours(hours) if (h <= t + 1e-6).any()})
+    rows = []
+    for i in picks:
+        ok = np.flatnonzero(np.isfinite(vals[i]) & (vals[i] > 0))
+        rows.append(pl.DataFrame({"hours": np.full(ok.size, h[i]), "iy": cells[ok, 0].astype(np.int32),
+                                  "ix": cells[ok, 1].astype(np.int32), "value": vals[i, ok].astype(np.float32)}))
+    return pl.concat(rows) if rows else None
+
+
 TRAJ_COLUMNS = ("t_s", "hours", "x_km", "y_km", "heading_deg", "speed_mps", "sog_mps",
                 "cog_deg", "damage", "twa_deg", "k", "action")
 
@@ -120,7 +140,7 @@ class Sailor:
         """The map's environment, one map at a time per worker."""
         path = self.maps[map_id]
         if self._env is None or self._env[0] != path:
-            self._env = (path, Environment(load_map(path)))
+            self._env = (path, Environment.from_file(path))
         return self._env[1]
 
     def sail(self, task: tuple[str, str, str | None, int]) -> dict:
@@ -185,7 +205,20 @@ class Sailor:
         rows = planned() if callable(planned) else None
         if rows:                                        # where the plans expected the drone
             pl.DataFrame(rows, schema={"hours": pl.Float64, "iy": pl.Int32, "ix": pl.Int32, "p": pl.Float64}
-                         ).write_parquet(self.folder.states_file(rel))
+                         ).write_parquet(self.folder.side_file(rel, "states"))
+        values = getattr(runner, "value_maps", None)
+        vm = values() if callable(values) else None
+        if vm is not None:                              # the plans' value maps at the series' moments
+            hours_sailed = float(res.hours) if outcome == "success" else (sim.t_s - t0) / 3600.0
+            df = series_values(vm, hours_sailed)
+            if df is not None:
+                df.write_parquet(self.folder.side_file(rel, "values"))
+        stats_fn = getattr(runner, "episode_stats", None)
+        stats = stats_fn() if callable(stats_fn) else None
+        plan = plan_summary(stats)
+        if stats and stats.get("windows"):              # what each replan predicted and cost
+            pl.DataFrame(stats["windows"], infer_schema_length=None).write_parquet(
+                self.folder.side_file(rel, "windows"))
         hours = float(res.hours) if outcome == "success" else (sim.t_s - t0) / 3600.0
         sc = runner.rs.scenario
         cps = [[float(c.x_km), float(c.y_km)] for c in sc.checkpoints]
@@ -194,7 +227,36 @@ class Sailor:
                     k_final=k_seen, n_checkpoints=n_cp, hours=round(hours, 4), steps=len(pts) - 1,
                     pointing_deg=float(sim.vessel.pointing_angle_deg),
                     departure=str(np.datetime64(env.time_at(t0), "m")), checkpoints=cps, base=base,
-                    events=[f"t+{(t - t0) / 3600:.1f} h {m}" for t, m in sim.events][-5:])
+                    events=[f"t+{(t - t0) / 3600:.1f} h {m}" for t, m in sim.events][-5:],
+                    **({"plan": plan} if plan else {}))
+
+
+def plan_summary(stats: dict | None) -> dict | None:
+    """The scalars of a runner's ``episode_stats()`` for the episode meta (``plan``): replans,
+    shield steps, aborted windows, the predicted loss over the executed parts
+    (1 - prod(1 - pr_lost_exec)), and the cost per window
+    (means of states, edges, rollouts, matrix MB, build and synthesis seconds); None
+    without plan records."""
+    w = (stats or {}).get("windows") or []
+    if not w:
+        return None
+
+    def col(k):
+        v = np.array([np.nan if r.get(k) is None else float(r[k]) for r in w], dtype=float)
+        return v
+
+    def mean(k):
+        v = col(k)
+        return None if np.isnan(v).all() else round(float(np.nanmean(v)), 6)
+
+    exec_lost = np.nan_to_num(col("pr_lost_exec"), nan=0.0)
+    out = dict(replans=len(w), monitor_steps=int(stats.get("monitor_steps", 0)),
+               aborted_windows=int(sum(bool(r.get("aborted")) for r in w)),
+               pred_loss=round(float(1.0 - np.prod(1.0 - np.clip(exec_lost, 0.0, 1.0))), 8),
+               device=next((str(r["device"]) for r in w if r.get("device")), ""))
+    for k in ("states", "edges", "rollouts", "matrix_mb", "build_s", "synth_s"):
+        out[k] = mean(k)
+    return out
 
 
 def _sail(task: tuple[str, str, str | None, int]) -> dict:
@@ -269,13 +331,7 @@ class Rollouts:
         for m in metas:
             groups.setdefault((m["agent"], m["map"]), []).append(m)
         for (a, mp), ms in groups.items():
-            self._write_group(folder.group(a, mp), ms, keys[(a, mp)])
+            folder.write_group(a, mp, ms)
+            write_json(folder.group(a, mp) / "key.json", keys[(a, mp)], sort_keys=True)
         errors = sum(m["status"] == "error" for m in metas)
         return dict(ran=len(metas) - cached, cached=cached, errors=errors)
-
-    @staticmethod
-    def _write_group(group: Path, metas: list[dict], key: dict) -> None:
-        metas = sorted(metas, key=lambda m: (m["start"], m["seed"]))
-        (group / "episodes.jsonl").write_text(
-            "".join(json.dumps(m, sort_keys=True) + "\n" for m in metas), encoding="utf-8")
-        write_json(group / "key.json", key, sort_keys=True)

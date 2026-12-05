@@ -15,7 +15,7 @@ Wraps a map dataset ([dataset-format](../reference/dataset-format.md)) so the si
 
 ### Environment
 
-`Environment(ds)` copies the needed variables into numpy arrays once.
+`Environment(ds)` copies the needed variables into numpy arrays once; `Environment.from_file(path)` opens a map file first (`utils.maps.load_map`).
 
 | Member | Meaning |
 |---|---|

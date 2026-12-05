@@ -176,6 +176,7 @@ class _Sol:
     M: np.ndarray
     L: np.ndarray
     T_exp: np.ndarray       # [nk, D, C] expected active steps at t = 0
+    Js: np.ndarray | None = None    # float32 [keep, nk, D, C]: J at the first ``keep`` steps
 
 
 def _gather(V: np.ndarray, kp: np.ndarray) -> np.ndarray:
@@ -187,10 +188,11 @@ def _gather(V: np.ndarray, kp: np.ndarray) -> np.ndarray:
 
 def solve_lagrange(model: WindowModel, prog: Progress, mu: float, gamma: float = 1.0,
                    shield: tuple[np.ndarray, np.ndarray, float] | None = None,
-                   H: int | None = None, time_weight: float = 0.0) -> _Sol:
+                   H: int | None = None, time_weight: float = 0.0, keep: int = 0) -> _Sol:
     """Maximise J - (time_weight / H) * E[T] - mu Pr(lost) (mu = inf: Pr(lost)
     first, then J - (time_weight / H) * E[T]). ``shield`` = (V_safe, pi_safe,
-    threshold): where V_safe < threshold the action is pi_safe."""
+    threshold): where V_safe < threshold the action is pi_safe. ``keep`` > 0 also keeps
+    J at the first ``keep`` window steps (``Js``)."""
     H = H or model.horizon
     D, C, A, nk, m = model.n_damage, model.n_cells, model.n_actions, prog.n_k, prog.n_cp
     J = np.broadcast_to(prog.terminal[:, None, :], (nk, D, C)).copy()
@@ -201,6 +203,8 @@ def solve_lagrange(model: WindowModel, prog: Progress, mu: float, gamma: float =
     pol = np.zeros((H, nk, D, C), dtype=np.int8)
     pol[:, m] = model.wait
     order = _order(model)
+    keep = min(keep, H)
+    Js = np.empty((keep, nk, D, C), dtype=np.float32) if keep else None
 
     g = step_discounts(model, gamma)
     lost_row = np.concatenate([np.zeros(nk), np.zeros(nk), np.ones(nk)])[None]
@@ -234,7 +238,21 @@ def solve_lagrange(model: WindowModel, prog: Progress, mu: float, gamma: float =
         M[:m] = np.take_along_axis(Qm, b, axis=0)[0]
         L[:m] = np.take_along_axis(Ql, b, axis=0)[0]
         T_exp[:m] = np.take_along_axis(Qt, b, axis=0)[0]
-    return _Sol(pol, J, M, L, T_exp)
+        if t < keep:
+            Js[t] = J
+    return _Sol(pol, J, M, L, T_exp, Js)
+
+
+def value_steps(model: WindowModel, prog: Progress, plan: WindowPlan, steps: int, gamma: float = 1.0,
+                time_weight: float = 0.0) -> np.ndarray | None:
+    """float32 [steps, nk, D, C]: J of the plan's policy at its first ``steps`` window steps,
+    for every progress, damage level and cell (0 where the window MDP cannot reach), by
+    solving again with the plan's mu. None for an aborted or finished plan and for
+    other solvers (the LP)."""
+    if plan.aborted or plan.mu is None or plan.method != "lagrange":
+        return None
+    shield = (plan.V_safe, plan.pi_safe, 1.0 - plan.delta)
+    return solve_lagrange(model, prog, plan.mu, gamma, shield, time_weight=time_weight, keep=steps).Js
 
 
 def synthesize(model: WindowModel, prog: Progress, s0: tuple[int, int, int], delta: float,

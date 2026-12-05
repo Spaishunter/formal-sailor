@@ -45,7 +45,7 @@ Everything the viewer shows about the planner comes from the runner, so the view
 | `risk_key()` | hashable; the risk map is redrawn when it changes |
 | `risk_legend() -> (threshold, label)` | the colour scale runs 0 to 2 × threshold, so the threshold is mid-scale; the colour-bar label |
 
- `eval-policy` also reads an optional `planned_states()` (rows `hours, iy, ix, p`, or None) for view (e) of its report ([evaluation.rollouts](../evaluation/evaluation.rollouts.md)). `planner.execute.MissionRunner` and `rhplan.base.runner.RHMissionRunner` provide every hook.
+ `eval-policy` also reads an optional `planned_states()` (rows `hours, iy, ix, p`, or None) and `value_maps()` (`hours`, `cells`, `values [S, C]`: the value per cell of the plan in force at each MDP step, or None) for the figures of its report, and an optional `episode_stats()` (a dict with `windows`, one record per replan with what the plan predicted and what it cost, and `monitor_steps`; or None for a controller that does not plan) for the predictions and compute of the review ([evaluation.rollouts](../evaluation/evaluation.rollouts.md)). `planner.execute.MissionRunner` and `rhplan.base.runner.RHMissionRunner` provide every hook.
 
 ## Gotchas
 

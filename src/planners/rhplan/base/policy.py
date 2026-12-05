@@ -18,13 +18,15 @@ The online planner ``extensions.brue.BRUEPolicy`` is a child of ``MDPPolicy`` to
 
 from __future__ import annotations
 
+import time
+
 import numpy as np
 
 from simulator.engine.simulation import Simulation
 from simulator.utils.timeutil import minute_str
 from ...baselines.base import Policy, State, register
 from .config import RHScenario
-from .synth import WindowPlan, forward_eval
+from .synth import WindowPlan, forward_eval, value_steps
 
 
 class MDPPolicy(Policy):
@@ -62,14 +64,21 @@ class MDPPolicy(Policy):
     def replan(self, ctx, s: State) -> None:
         s0 = (s.k, s.d, max(s.c, 0))
         was_aborted = self._aborted
+        # the window MDP first (built or loaded), so that synth_s times the synthesis alone
+        store = getattr(ctx, "store", None)
+        model = store.get(ctx.issue, s0[2]) if store is not None else None
+        t1 = time.perf_counter()
         self.plan = plan = self.window_plan(ctx, s, s0)
+        t2 = time.perf_counter()
         if plan.aborted and not was_aborted:
             self._aborted = True
             ctx.log.append((s.step * ctx.sc.step_hours, f"abort: {plan.reason}"))
         ctx.windows.append(dict(issue=minute_str(ctx.issue), step=s.step, k=s.k, d=s.d, delta=plan.delta,
                                 mu=plan.mu, pr_mis=plan.pr_mis, pr_lost=plan.pr_lost,
                                 pr_lost_exec=plan.pr_lost_exec, lowest_loss=plan.lowest_loss,
-                                aborted=plan.aborted, value=plan.value))
+                                aborted=plan.aborted, value=plan.value,
+                                synth_s=round(t2 - t1, 4),
+                                **(model.stats() if model is not None else {})))
 
     def decide(self, ctx, s: State) -> int:
         """The action at MDP step ``s``; counts the steps the monitor intervenes
@@ -138,6 +147,10 @@ class RHPolicy(MDPPolicy):
         #: with ``record_plans``: (MDP step of the replan, [C] peak probability that the
         #: window plan puts the drone in each cell at some step of the window)
         self.planned: list[tuple[int, np.ndarray]] = []
+        #: with ``record_plans``: (MDP step, [C] J of the plan in force at that step for the
+        #: drone's progress and damage), one per step of the executed parts
+        self.values: list[tuple[int, np.ndarray]] = []
+        self._J: np.ndarray | None = None
         self.spent = 0.0
 
     def window_delta(self, sc: RHScenario) -> float:
@@ -158,7 +171,12 @@ class RHPolicy(MDPPolicy):
             model = ctx.planner.store.get(ctx.issue, plan.s0[2])
             where = forward_eval(model, ctx.planner.prog, plan, cells=True)["cells"]
             self.planned.append((s.step, where.max(axis=0)))
+            self._J = value_steps(model, ctx.planner.prog, plan, ctx.sc.replan_steps,
+                                  ctx.sc.time_discount, ctx.sc.time_weight)
         self.spent += plan.pr_lost_exec
 
     def choose(self, ctx, s) -> int:
+        if self.record_plans and self._J is not None and s.t_window < self._J.shape[0]:
+            if not self.values or self.values[-1][0] != s.step:
+                self.values.append((s.step, self._J[s.t_window, s.k, s.d]))
         return self.plan.action(s.t_window, s.k, s.d, s.c, self.rng)

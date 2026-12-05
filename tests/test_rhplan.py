@@ -346,6 +346,14 @@ def test_runner_records_where_the_plans_expect_the_drone(small):
     assert all(1e-3 <= r["p"] <= 1 + 1e-9 and rs.index[r["iy"], r["ix"]] >= 0 for r in rows)
     base = rs.cells[rs.base]
     assert any(r["hours"] == 0 and (r["iy"], r["ix"]) == tuple(base) and r["p"] > 0.99 for r in rows)  # departs there
+    # the value maps: J of the plan in force at every MDP step of the executed parts; at
+    # departure, in the drone's cell, it is the first plan's value
+    assert off.value_maps() is None
+    vm = run.value_maps()
+    assert vm["values"].shape == (vm["hours"].size, rs.n_cells) and vm["cells"].shape == (rs.n_cells, 2)
+    assert vm["hours"][0] == 0 and np.all(np.diff(vm["hours"]) > 0)
+    assert abs(vm["values"][0, rs.base] - run.ctx.windows[0]["value"]) < 1e-5
+    assert (vm["values"][0] > 0).sum() < (vm["values"][-1] > 0).sum() or vm["hours"].size == 1
     # the cell marginals of the forward pass: alive or done mass, which is 1 - Pr(lost so far)
     plan = run.controller.plan
     ev = forward_eval(store.get(plan.issue, plan.s0[2]), pl.prog, plan, cells=True)
@@ -1141,15 +1149,17 @@ def test_opencpn_policy_sails_the_plugin_route(monkeypatch, tmp_path):
     assert Path(fake.calls[0][0]["route"]["boatFile"]).is_file()
 
 
-def test_runner_uses_numpy_in_worker_processes(monkeypatch):
+def test_default_device_is_numpy_in_worker_processes(monkeypatch):
     """eval-policy --workers N builds one runner per worker process; on a GPU they
     would all allocate on the same device, so workers build with numpy."""
-    from planners.rhplan import view
-    monkeypatch.setattr(view, "default_device", lambda: "auto")
-    monkeypatch.setattr(view.multiprocessing, "parent_process", lambda: None)
-    assert view.runner_device() == "auto"
-    monkeypatch.setattr(view.multiprocessing, "parent_process", lambda: object())
-    assert view.runner_device() == "numpy"
+    import multiprocessing
+    from simulator.utils import device
+    monkeypatch.setattr(device, "available", lambda: True)
+    monkeypatch.setattr(device, "resolve_device", lambda d: "cuda")
+    monkeypatch.setattr(multiprocessing, "parent_process", lambda: None)
+    assert device.default_device() == "auto"
+    monkeypatch.setattr(multiprocessing, "parent_process", lambda: object())
+    assert device.default_device() == "numpy"
 
 
 def test_vessel_class_overrides_only_damage_parameters():

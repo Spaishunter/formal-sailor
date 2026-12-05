@@ -1,0 +1,31 @@
+{
+  "comment": "eval-maps test map 'bench_upwind': known optimum: a steady wind dead from the checkpoint. Expected: tack outside the 45 deg no-go cone instead of waiting or pointing at the goal.",
+  "name": "test map bench_upwind",
+  "base_xy_km": [
+    -20.0,
+    0.0
+  ],
+  "checkpoints": [
+    {
+      "x_km": 20.0,
+      "y_km": 0.0
+    }
+  ],
+  "checkpoint_pass_km": 1.0,
+  "step_hours": 3,
+  "window_days": 2,
+  "replan_hours": 24,
+  "n_headings": 8,
+  "samples_side": 2,
+  "delta": 0.05,
+  "forecast": {
+    "kind": "perfect"
+  },
+  "time_discount": 0.98,
+  "max_days": 3,
+  "test": [
+    "2025-06-01",
+    "2025-06-01"
+  ],
+  "start_every_h": 24
+}

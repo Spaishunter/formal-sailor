@@ -1,0 +1,30 @@
+{
+  "comment": "eval-maps test map 'bench_storm_barrier': known optimum: a stationary storm (radius 12.5 km, gusts 34 m/s) on the direct line between base and checkpoint. Expected: detour around the storm (more than 10 km off the line) within the loss bound.",
+  "name": "test map bench_storm_barrier",
+  "base_xy_km": [
+    -20.0,
+    0.0
+  ],
+  "checkpoints": [
+    {
+      "x_km": 20.0,
+      "y_km": 0.0
+    }
+  ],
+  "checkpoint_pass_km": 1.0,
+  "step_hours": 3,
+  "window_days": 2,
+  "replan_hours": 24,
+  "n_headings": 8,
+  "samples_side": 2,
+  "delta": 0.05,
+  "forecast": {
+    "kind": "perfect"
+  },
+  "max_days": 3,
+  "test": [
+    "2025-06-01",
+    "2025-06-01"
+  ],
+  "start_every_h": 24
+}

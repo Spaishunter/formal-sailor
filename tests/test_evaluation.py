@@ -25,7 +25,7 @@ from simulator.evaluation.folder import EvalFolder
 from simulator.evaluation.metrics import REGISTRY, Episode, evaluate, metric
 from simulator.evaluation.reportlib import rank_marks
 from simulator.evaluation.rollouts import Rollouts
-from simulator.evaluation.stats import mean_ci, paired_test
+from simulator.evaluation.stats import paired_delta
 from simulator.evaluation.watch import Watch
 from simulator.utils.angles import bearing_deg
 from simulator.utils.maps import sha256_file
@@ -271,19 +271,6 @@ def test_new_metric_registers_with_a_decorator():
 
 
 # --- statistics -----------------------------------------------------------------------
-def test_intervals_and_paired_tests_are_deterministic():
-    n, m, lo, hi = mean_ci(np.array([1, 1, 0, 1, np.nan]), binary=True)
-    assert (n, m) == (4, 0.75) and 0.2 < lo < 0.75 < hi <= 1
-    v = np.arange(20, dtype=float)
-    assert mean_ci(v, False) == mean_ci(v, False)
-    _, mean, lo, hi = mean_ci(v, False)
-    assert lo < mean == 9.5 < hi
-    assert paired_test(np.ones(10), np.zeros(10), True) == (10, pytest.approx(2 * 0.5 ** 10))
-    assert paired_test(v, v, False) == (20, 1.0)
-    pairs, p = paired_test(v, v + 1 + 0.01 * v, False)
-    assert pairs == 20 and p < 0.01
-
-
 # --- maps -----------------------------------------------------------------------------
 def test_map_checksum(setup):
     spec = EvalConfig.load(setup.config).maps[0]
@@ -434,7 +421,7 @@ def test_forecast_per_seed_reaches_the_policy_source(setup, monkeypatch):
     assert seen and all(f == s for s, f in seen)                    # and the episodes sail again
 
 
-def test_route_plot_has_the_five_views(setup):
+def test_route_plot_views_and_weather_series(setup):
     import matplotlib
     matplotlib.use("Agg")
     from simulator.evaluation.reportlib import Report
@@ -446,18 +433,43 @@ def test_route_plot_has_the_five_views(setup):
     top = rep.top_episodes(m)
     assert 0 < len(top) <= 5 and all(e["agent"] == "policy" for e in top)
     assert [e["outcome"] == "success" for e in top] == sorted((e["outcome"] == "success" for e in top), reverse=True)
-    assert len(rep.exposure(m)) <= 10
-    fig = rep.route_plot(m)
+    shown = rep.mission_top(m)                          # (a): the policy first, then at most 5 others
+    assert shown[0]["agent"] == "policy" and 1 < len(shown) <= 6
+    assert all((e["start"], e["seed"]) == (start, seed) for e in shown)
+    # steady fields under (a) and (b): the test map's wind changes, so none is drawn unless it holds still
+    env = rep.env(m)
+    steady = rep.static_fields(m)
+    still = np.allclose(env.wind_from_e, env.wind_from_e[:1]) and np.allclose(env.wind_from_n, env.wind_from_n[:1])
+    assert ("wind" in steady) == still and set(steady) <= {"wind", "current"}
+    wind = rep.wind_field(m)                                # a synthetic map: its wind is drawn under (a)
+    assert wind is not None and wind[1] == ("steady wind" if "wind" in steady else "wind at departure (changes)")
+    env.wind_from_e[:] = env.wind_from_e[:1]               # make the wind steady: it is drawn under (a)
+    env.wind_from_n[:] = env.wind_from_n[:1]
+    assert rep.wind_field(m)[1] == "steady wind"
+    (cu, cv), note = rep.current_field(m)                   # the current is always drawn under (b)
+    assert note in ("no current", "steady current", "current at departure (changes)") and cu.shape == env.land.shape
+    assert note != "no current" or not cu.any()
+    u, v = rep.static_fields(m)["wind"]
+    assert u.shape == env.land.shape and np.allclose(u, -env.wind_from_e[0])
+    import polars as pl                                    # damage points: where the damage rose
+    tr = pl.DataFrame(dict(hours=[0.0, 1, 2, 3], x_km=[0.0, 1, 2, 3], y_km=[0.0] * 4, damage=[0.0, 0, 1, 1]))
+    assert rep.damage_points(tr)["hours"].to_list() == [2.0]
+    fig = rep.route_plot(m)                             # several runs per map: (c) is there; no hazard view
     titles = [ax.get_title(loc="left") for ax in fig.axes]
-    assert [t[:3] for t in titles if t[:1] == "("] == ["(a)", "(b)", "(c)", "(d)", "(e)"]
-    assert rep.planned_states(m) is None                            # the test source makes no plans
-    # with recorded plans, view (e) shows them on the grid: highest p per cell over the replans
-    ref = next(e for e in rep._eps(m, "policy") if (e["start"], e["seed"]) == (start, seed))
-    pl.DataFrame({"hours": [0.0, 24.0, 24.0], "iy": [3, 3, 4], "ix": [5, 5, 6], "p": [0.2, 0.7, 0.4]}).write_parquet(
-        EvalFolder(setup.tmp / "out").states_file(ref["traj"]))
-    grid, ep = rep.planned_states(m)
-    assert grid[3, 5] == 0.7 and grid[4, 6] == 0.4 and np.isnan(grid[0, 0]) and ep["seed"] == seed
-    assert len(rep.route_plot(m).axes) >= 6
+    assert [t[:3] for t in titles if t[:1] == "("] == ["(a)", "(b)", "(c)"]
+    # the series on the same figure: 8 hazard panels, each with a value panel under it
+    labels = [t.get_text() for ax in fig.axes for t in ax.texts]
+    assert sum(t.startswith("+") for t in labels) == 8
+    assert sum(t.startswith("no value map") for t in labels) == 8
+    assert rep.value_maps("policy", m, start, seed) is None
+    ref = rep.episode("policy", m, start, seed)
+    pl.DataFrame({"hours": [0.0, 0.0, 24.0], "iy": [3, 4, 3], "ix": [5, 6, 5], "value": [0.2, 0.7, 0.4]},
+                 schema_overrides={"iy": pl.Int32, "ix": pl.Int32, "value": pl.Float32}).write_parquet(
+        EvalFolder(setup.tmp / "out").side_file(ref["traj"], "values"))
+    assert rep.value_maps("policy", m, start, seed).height == 3
+    fig = rep.weather_series(m)
+    assert any(t.get_text().startswith("plan value at +0 h") for ax in fig.axes for t in ax.texts)
+
 
 
 def test_table_marks_best_and_second():
@@ -485,10 +497,15 @@ def test_report_renders_to_pdf(setup):
     assert pdf.read_bytes()[:4] == b"%PDF" and not (report / "report.pdf").exists()
     qmd = (report / "report.qmd").read_text(encoding="utf-8")
     heads = [line for line in qmd.splitlines() if line.startswith("# ")]
-    assert heads[:2] == ["# Overview", "# Maps"] and "paired" not in qmd.lower()
+    assert heads[:6] == ["# Summary", "# The configuration", "# How does the policy behave?",
+                         "# Compute cost", "# How does it compare with the policies tested before?",
+                         "# How the policy works"]
+    assert "interval" not in qmd.lower() and "p_value" not in qmd    # no confidence intervals, no tests
     # notes sit inside the section they are about, not in one of their own
     assert "# Notes" not in qmd
-    assert qmd.index("# Overview") < qmd.index("include notes/overview.qmd") < qmd.index("# Maps")
+    assert (qmd.index("# How does it compare") < qmd.index("include notes/overview.qmd")
+            < qmd.index("# How the policy works") < qmd.index("include notes/inside.qmd"))
+    assert qmd.index("# Summary") < qmd.index("include notes/change.qmd") < qmd.index("include notes/verdict.qmd")
     body = qmd[:qmd.index("\\appendix")]
     ids = [m["id"] for m in setup.cfg["maps"]]
     for i in ids:
@@ -497,5 +514,180 @@ def test_report_renders_to_pdf(setup):
     notes = report / "notes" / f"map-{ids[0]}.qmd"
     assert notes.exists()
     notes.write_text("My finding.", encoding="utf-8")
+    # your own Python cells in notes/inside.qmd run in the report's kernel, with rep
+    (report / "notes" / "inside.qmd").write_text(
+        "```{python}\nfrom pathlib import Path\nPath('custom_ran.txt').write_text(str(len(rep.agents)))\n```\n",
+        encoding="utf-8")
     args.skip_run = True
     assert cli.Evaluation(args, SOURCES).run() == 0 and notes.read_text(encoding="utf-8") == "My finding."
+    assert (report / "custom_ran.txt").read_text() == "2"
+
+
+# --- the review: earlier policies, plan records, paired differences --------------------
+def _flags(s, out, *extra):
+    return _args(s, "--out", str(out), *extra)
+
+
+def test_shared_helpers(tmp_path):
+    """The JSON-lines files, an eval folder's groups and side files, a map's scenario."""
+    from simulator.engine.environment import Environment
+    from simulator.evaluation.config import MapSpec
+    from simulator.utils.jsonio import read_jsonl, write_jsonl
+    write_jsonl(tmp_path / "x.jsonl", [{"b": 1, "a": 2}, {"c": 3}])
+    assert read_jsonl(tmp_path / "x.jsonl") == [{"a": 2, "b": 1}, {"c": 3}]
+    f = EvalFolder(tmp_path / "eval")
+    assert f.read_group("pol", "m") is None
+    f.group("pol", "m").mkdir(parents=True)
+    f.write_group("pol", "m", [dict(start="b", seed=0), dict(start="a", seed=1)])
+    assert [m["start"] for m in f.read_group("pol", "m")] == ["a", "b"]       # sorted by (start, seed)
+    rel = f.trajectory_rel("pol", "m", "2025-01-01T00:00", 0)
+    assert {f.side_file(rel, k).name for k in f.SIDES} == {
+        Path(rel).stem + f"_{k}.parquet" for k in ("states", "values", "windows")}
+    with pytest.raises(ValueError):
+        f.side_file(rel, "plans")
+    mp = tmp_path / "map.nc"
+    synthetic_map(size=8, cell_km=5.0, hours=6).to_netcdf(mp)
+    assert Environment.from_file(mp).x_km.size == 8
+    sc = tmp_path / "sc.json"
+    sc.write_text(json.dumps({"delta": 0.02}))
+    spec = MapSpec(id="m", source=mp, sha256=sha256_file(mp), seeds=[0], scenario=sc)
+    assert spec.settings() == {"delta": 0.02}
+    assert MapSpec(id="m", source=mp, sha256=sha256_file(mp), seeds=[0]).settings() == {}
+
+
+def test_history_absorbs_earlier_policies(setup):
+    root = setup.tmp / "evals"
+    assert cli.Evaluation(_flags(setup, root / "a", "--settings", "policy={crash_seed: 9}"), SOURCES).run() == 0
+    assert cli.Evaluation(_flags(setup, root / "b"), SOURCES).run() == 0
+    b = EvalFolder(root / "b")
+    agents = b.agents()
+    assert [a.group for a in agents] == ["policy", "earlier", "baseline"]
+    earlier = agents[1]
+    assert earlier.name.startswith("pol@") and earlier.settings == {"crash_seed": 9}
+    assert earlier.origin["eval"] == str((root / "a").resolve()) and earlier.label == earlier.name
+    rows = [json.loads(x) for x in (b.group(earlier.name, "tiny") / "episodes.jsonl").read_text().splitlines()]
+    assert len(rows) == 4 and all(r["agent"] == earlier.name and r["imported_from"] for r in rows)
+    assert all((b.rollouts / r["traj"]).exists() for r in rows if r["traj"])
+    h = json.loads(b.history_file.read_text())
+    assert [x["agent"] for x in h["absorbed"]] == [earlier.name]
+    assert not any(x.get("agent") == "wobbly" for x in h["skipped"])      # baselines are never absorbed
+    # the earlier policy counts in the metrics, paired with this policy on the same runs
+    em = b.table("episode_metrics")
+    assert set(em["agent"].unique()) == {"policy", earlier.name, "wobbly"}
+    assert not b.table("paired").filter(pl.col("agent") == earlier.name).is_empty()
+    # the same configuration at the same commit as a policy sailed now is not absorbed twice
+    assert cli.Evaluation(_flags(setup, root / "c"), SOURCES).run() == 0
+    h = json.loads(EvalFolder(root / "c").history_file.read_text())
+    assert [x["agent"] for x in h["absorbed"]] == [earlier.name]
+    assert any("same configuration and code" in x["reason"] for x in h["skipped"])
+    # a changed map (another sha256) shares no episode
+    maps = json.loads((root / "a" / "maps" / "resolved.json").read_text())
+    maps["tiny"]["sha256"] = SHA
+    (root / "a" / "maps" / "resolved.json").write_text(json.dumps(maps))
+    assert cli.Evaluation(_flags(setup, root / "d", "--settings", "policy={crash_seed: 5}"), SOURCES).run() == 0
+    h = json.loads(EvalFolder(root / "d").history_file.read_text())
+    assert any(x.get("agent") == "policy" and "no episode" in x["reason"] for x in h["skipped"])
+    # running an evaluation again drops what it imported before: an import from a map that
+    # changed since must not stay behind under an earlier policy
+    stale = EvalFolder(root / "d").group("gone@0000000", "tiny")
+    stale.mkdir(parents=True)
+    (stale / "episodes.jsonl").write_text("{}\n")
+    assert cli.Evaluation(_flags(setup, root / "d", "--settings", "policy={crash_seed: 5}"), SOURCES).run() == 0
+    assert not stale.parent.exists()
+    # --no-history leaves them out
+    assert cli.Evaluation(_flags(setup, root / "e", "--no-history"), SOURCES).run() == 0
+    assert [a.name for a in EvalFolder(root / "e").agents()] == ["policy", "wobbly"]
+    # an evaluation from before agents.json: the policy is run.json's, the others the config's
+    # baselines with a policy folder (here none); sailed at another commit, so it is absorbed
+    old = EvalFolder(root / "old")
+    shutil.copytree(root / "e", old.root)
+    run = json.loads(old.run_file.read_text())
+    run.update(policy=str(old.agents()[0].folder), git=dict(commit="0123abc" + "0" * 33, dirty=False))
+    old.run_file.write_text(json.dumps(run))
+    cfg = yaml.safe_load(old.config_file.read_text())
+    cfg["baselines"] = [dict(name="wobbly", policy=None, controller="wobbly", settings=None)]
+    old.config_file.write_text(yaml.safe_dump(cfg))
+    old.agents_file.unlink()
+    assert cli.Evaluation(_flags(setup, root / "f"), SOURCES).run() == 0
+    h = json.loads(EvalFolder(root / "f").history_file.read_text())
+    legacy = [x for x in h["absorbed"] if x["eval"] == str(old.root.resolve())]
+    assert [x["agent"] for x in legacy] == ["pol@0123abc"] and legacy[0]["episodes"] == 4
+
+
+def test_plan_records_are_saved_and_measured(setup, monkeypatch):
+    windows = [dict(issue="2025-03-01T00:00", pr_mis=0.9, pr_lost=0.02, pr_lost_exec=0.01, value=0.8,
+                    aborted=False, states=100, edges=1000, rollouts=5000, matrix_mb=1.5, build_s=2.0,
+                    synth_s=0.1, device="numpy"),
+               dict(issue="2025-03-02T00:00", pr_mis=0.95, pr_lost=0.01, pr_lost_exec=0.02, value=0.85,
+                    aborted=False, states=300, edges=3000, rollouts=7000, matrix_mb=2.5, build_s=4.0,
+                    synth_s=0.3, device="numpy")]
+
+    def stats(self):                    # the policy plans, the wobbly baseline does not
+        return None if self.wobble else dict(windows=windows, monitor_steps=3)
+    monkeypatch.setattr(StraightRunner, "episode_stats", stats, raising=False)
+    assert cli.Evaluation(_args(setup), SOURCES).run() == 0
+    f = EvalFolder(setup.tmp / "out")
+    ep = next(json.loads(x) for x in (f.group("policy", "tiny") / "episodes.jsonl").read_text().splitlines()
+              if json.loads(x)["status"] == "ok")
+    plan = ep["plan"]
+    assert plan["replans"] == 2 and plan["monitor_steps"] == 3 and plan["edges"] == 2000
+    assert plan["pred_loss"] == pytest.approx(1 - 0.99 * 0.98)
+    assert pl.read_parquet(f.side_file(ep["traj"], "windows")).height == 2
+    em = f.table("episode_metrics")
+    pol, wob = em.filter(pl.col("agent") == "policy"), em.filter(pl.col("agent") == "wobbly")
+    assert (pol["edges_per_window"] == 2000).all() and (pol["synth_s_per_window"] - 0.2).abs().max() < 1e-9
+    assert wob["edges_per_window"].is_nan().all() and wob["wall_s"].is_not_nan().all()
+
+
+def test_paired_delta_and_plan_metrics_without_plans():
+    assert paired_delta(np.array([1.0, 2.0, np.nan]), np.array([2.0, np.nan, 5.0])) == (1, 1.0)
+    n, d = paired_delta(np.array([np.nan]), np.array([1.0]))
+    assert n == 0 and math.isnan(d)
+    ep = Episode({"outcome": "success", "hours": 3.0, "k_final": 1, "n_checkpoints": 1},
+                 pl.DataFrame({"t_s": [0.0], "x_km": [0.0], "y_km": [0.0], "damage": [0.0], "sog_mps": [0.0]}))
+    for name in ("pred_loss", "edges_per_window", "states_per_window", "build_s_per_window", "monitor_steps"):
+        assert math.isnan(REGISTRY[name].fn(ep)), name
+
+
+def test_review_tables_and_figures(setup):
+    import matplotlib
+    matplotlib.use("Agg")
+    from simulator.evaluation.reportlib import Report
+    root = setup.tmp / "evals"
+    assert cli.Evaluation(_flags(setup, root / "a", "--settings", "policy={crash_seed: 9}"), SOURCES).run() == 0
+    assert cli.Evaluation(_flags(setup, root / "b", "--compare", f"other={setup.policy}",
+                                 "--settings", "other={crash_seed: 1}"), SOURCES).run() == 0
+    rep = Report(root / "b")
+    assert rep.current == ["policy", "other"] and rep.earlier[0].startswith("pol@") and rep.baselines == ["wobbly"]
+    for table in (rep.headline_table(), rep.rank_table(), rep.settings_table(), rep.history_table(),
+                  rep.safety_table(), rep.paired_table(), rep.paired_map_table(), rep.compute_table(),
+                  rep.best_table(), rep.metric_table()):
+        assert isinstance(table, str) and table
+    assert "crash" in rep.settings_table() and "best earlier policy" in rep.headline_table()
+    # compute costs on one map (the largest here, no Melissa): no replans or wall time, its parameters named
+    mid = rep.compute_map()
+    assert mid in [s.id for s in rep.cfg.maps] and f"**{mid}**" in rep.compute_params()
+    assert "Replans" not in rep.compute_table() and "Wall" not in rep.compute_table()
+    # the configuration: a few words per policy, vertical heads, a note per setting
+    from simulator.evaluation.reportlib import describe_settings
+    assert describe_settings({}) == "the map scenarios as they are"
+    assert describe_settings({"window_days": 5, "n_headings": 16, "coarsen": True, "coarse_growth": 0.5,
+                              "naive_navigation": "direct"}) ==         "5-day window, 16 headings, coarse states (growth 0.5), direct navigation"
+    assert describe_settings({"late_step_hours": [6, 12], "late_est_dt_s": 600.0}) ==         "day 2 in 6 h, then 12 h steps (rollouts at 600 s)"
+    sizes = rep.map_size_table()                           # resolution and size per map against the cost
+    assert "Grid" in sizes and "MDP step" in sizes and all(s.id.replace("_", r"\_") in sizes for s in rep.cfg.maps)
+    st = rep.settings_table()
+    assert "What it is" in st and "rotatebox{90}{Commit}" in st and "- `crash_seed`" in st
+    # the evaluated policy is named by its folder and written in bold, in tables and figures
+    name = rep.label("policy")
+    assert not name.startswith("policy (") and rep.tlabel("policy") == r"\textbf{" + name + "}"
+    assert rep.tlabel("policy") in rep.headline_table()
+    ticks = rep.outcome_bars().axes[0].get_yticklabels()
+    assert [t.get_fontweight() for t in ticks if t.get_text().startswith(name + " ")] == ["bold"]
+    for fig in (rep.outcome_bars(), rep.calibration_plot(), rep.tradeoff_plot(), rep.compute_bars(),
+                rep.heatmap(), rep.plan_timelines()):
+        assert fig.axes
+    start, seed = rep.reference_mission("tiny")
+    assert rep.trajectory("policy", "tiny", start, seed).height > 1
+    assert rep.windows("policy", "tiny", start, seed) is None        # the test source makes no plans
+    assert set(rep.agent_table()["group"]) == {"policy", "earlier", "baseline"}

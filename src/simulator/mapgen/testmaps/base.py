@@ -40,6 +40,22 @@ PLANNER = dict(checkpoint_pass_km=1.0, step_hours=1, window_days=2, replan_hours
                coarsen=True)
 
 
+def scaled(layout: list[str], k: int) -> list[str]:
+    """A layout ``k`` times larger with the same shape: every character becomes a k x k
+    block, so each passage is k cells (MDP states) wide. The base and the checkpoints
+    ("B", digits) stay single cells, at the block's centre (its lower right for even
+    ``k``), with water around them."""
+    out = []
+    for row in layout:
+        for i in range(k):
+            line = ""
+            for ch in row:
+                mark = ch == "B" or ch.isdigit()
+                line += "".join(ch if not mark or (i, j) == (k // 2, k // 2) else "." for j in range(k))
+            out.append(line)
+    return out
+
+
 def day(k: int, hour: int = 0) -> str:
     """The departure ``k`` days after ``START`` at ``hour`` UTC (ISO)."""
     return f"2025-06-{1 + k:02d}T{hour:02d}:00"
@@ -63,6 +79,13 @@ class BehaviourMap:
     learn_h: float = 0.0         # with ``belief``: hours after leaving when the next day's forecast is out
     delta: float | None = None   # the best path may risk losing the drone with this probability
                                  # (the weather must not change during a mission)
+    planner: dict | None = None  # planner settings of the scenario; None = ``PLANNER``
+    raw: bool = False            # ``weather`` returns every variable of the map (``weather_dataset``)
+                                 # instead of wind and gusts (the benchmark maps, ``bench``)
+
+    @property
+    def planner_settings(self) -> dict:
+        return PLANNER if self.planner is None else self.planner
 
     # --- geometry (row 0 of the arrays is the south) ----------------------------------
     @property
@@ -76,7 +99,7 @@ class BehaviourMap:
     def days(self) -> int:
         """Map length: the last departure, the mission and one forecast window, plus a day."""
         last = (np.datetime64(self.starts[-1], "h") - np.datetime64(START, "h")).astype(int)
-        return int(np.ceil(last / 24)) + self.max_days + PLANNER["window_days"] + 1
+        return int(np.ceil(last / 24)) + self.max_days + self.planner_settings["window_days"] + 1
 
     @property
     def size(self) -> int:
@@ -109,23 +132,29 @@ class BehaviourMap:
         """The expected best path per departure, computed on the true weather
         (``paths.search.best_path``, or with ``delta`` ``paths.search.risk_path``: the fastest route
         within the loss bound); None where no safe route fits in ``max_days``."""
+        believed = type(env)(self.dataset(self.belief)) if self.belief else None
+        return [self.best_path(env, s, believed) for s in self.starts]
+
+    def best_path(self, env, start: str, believed=None):
+        """The expected best path of one departure ``start`` (see ``best_paths``); ``believed``,
+        the environment of the ``belief`` weather, is built when not given."""
         from ..paths.search import best_path, informed_path, risk_path
         if self.delta is not None:
-            return [risk_path(env, self.where("B"), self.checkpoints, s, self.max_days * 24.0, self.radius_km,
-                              self.delta, static=True) for s in self.starts]
+            return risk_path(env, self.where("B"), self.checkpoints, start, self.max_days * 24.0,
+                             self.radius_km, self.delta, static=True)
         if self.belief:
-            believed = type(env)(self.dataset(self.belief))
-            return [informed_path(env, believed, self.learn_h, self.where("B"), self.checkpoints, s,
-                                  self.max_days * 24.0, self.radius_km) for s in self.starts]
-        return [best_path(env, self.where("B"), self.checkpoints, s, self.max_days * 24.0, self.radius_km,
-                          self.max_wait_h) for s in self.starts]
+            believed = believed if believed is not None else type(env)(self.dataset(self.belief))
+            return informed_path(env, believed, self.learn_h, self.where("B"), self.checkpoints, start,
+                                 self.max_days * 24.0, self.radius_km)
+        return best_path(env, self.where("B"), self.checkpoints, start, self.max_days * 24.0, self.radius_km,
+                         self.max_wait_h)
 
     # --- outputs ----------------------------------------------------------------------
     def dataset(self, weather=None) -> xr.Dataset:
         hours = self.days * 24 + 1
         tt = np.arange(hours, dtype=float)
         f = (weather or self.weather)(self, tt)
-        return assemble(self, tt, **f)
+        return assemble_raw(self, tt, f) if self.raw else assemble(self, tt, **f)
 
     def forecast_archive(self) -> xr.Dataset | None:
         """With ``belief``: what the forecasts issued on a departure day say about the days
@@ -136,7 +165,7 @@ class BehaviourMap:
         ds = self.dataset(self.belief)
         day = ds["time"].values.astype("datetime64[D]")
         issued = np.array([s[:10] for s in self.starts], dtype="datetime64[D]")
-        leads = np.arange(1, PLANNER["window_days"] + 1)
+        leads = np.arange(1, self.planner_settings["window_days"] + 1)
         use = np.stack([np.isin(day - np.timedelta64(int(k), "D"), issued) for k in leads])
         dims = ("lead_day", "time", "y", "x")
         out = xr.Dataset({v: (dims, np.where(use[:, :, None, None], ds[v].values[None], np.float32(np.nan)))
@@ -155,7 +184,7 @@ class BehaviourMap:
             comment=f"eval-maps test map '{self.name}': {self.purpose}. Expected: {self.expected}.",
             name=f"test map {self.name}", base_xy_km=list(self.where("B")),
             checkpoints=[dict(zip(("x_km", "y_km"), self.where(c))) for c in cps],
-            **{**PLANNER, "max_days": self.max_days,
+            **{**self.planner_settings, "max_days": self.max_days,
                "test": [self.starts[0][:10], self.starts[-1][:10]],
                "start_every_h": _spacing(self.starts), **extra})
 
@@ -192,6 +221,12 @@ def assemble(tm: BehaviourMap, tt: np.ndarray, wind_e, wind_n, gusts, current_u=
         "swell_height": 0.5, "swell_direction": 100.0, "swell_period": 10.0,
         "current_u": current_u, "current_v": current_v,
     }
+    return assemble_raw(tm, tt, data)
+
+
+def assemble_raw(tm: BehaviourMap, tt: np.ndarray, data: dict) -> xr.Dataset:
+    """The map dataset of ``tm`` from every weather variable (``weather_dataset``), with the
+    test-map attributes and a title that carries a hash of the data."""
     times = hourly_times(START, tt)
     ds = weather_dataset(data, times, tm.km, tm.km, tm.land, "", CELL_KM, time_step_hours=1,
                          eval_purpose=tm.purpose, eval_expected=tm.expected,

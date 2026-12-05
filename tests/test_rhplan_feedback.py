@@ -164,3 +164,14 @@ def test_cli_bench(tmp_path):
     from planners.rhplan.cli import main
     assert main(["bench", "--out", str(tmp_path), "--kind", "channel"]) == 0
     assert (tmp_path / "channel" / "tracks.png").exists()
+
+
+def test_window_model_stats_count_states_and_edges():
+    m, _ = _fork_window(H=4)
+    st = m.stats()
+    assert st["edges"] == sum(T.nnz for T in m.T) and st["window_steps"] == 4 and st["cells"] == 4
+    assert st["states"] == 4 * (m.n_cp + 1) * m.n_damage * m.n_cells + 2      # no coarse groups: every cell
+    assert st["matrix_mb"] > 0 and m.stats() == st                            # computed once, kept on the model
+    m.meta["groups"] = [4, 4, 2, 1]                                           # coarse steps: fewer states
+    m.__dict__.pop("_stats")
+    assert m.stats()["states"] == (m.n_cp + 1) * m.n_damage * 11 + 2

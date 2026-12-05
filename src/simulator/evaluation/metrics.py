@@ -111,3 +111,77 @@ def nogo_time(ep: Episode) -> float:
     twa = ep.traj["twa_deg"].to_numpy()[1:]           # the angle of the step ending at each point
     inside = np.abs(twa) < float(ep.meta.get("pointing_deg", 45.0))   # NaN (moored) is False
     return float(np.diff(t)[inside].sum() / 3600.0)
+
+
+# --- what the planner predicted and what it cost -----------------------------------
+# From the episode meta ``plan`` (``rollouts.plan_summary`` of the runner's optional
+# ``episode_stats()``): NaN for a controller that does not plan and for episodes sailed
+# before the plan records existed.
+def _plan(ep: Episode, key: str) -> float:
+    v = (ep.meta.get("plan") or {}).get(key)
+    return float("nan") if v is None else float(v)
+
+
+@metric(higher_is_better=None,
+        description="loss probability the plans predicted for the parts they executed: "
+                    "1 - prod(1 - Pr(lost in the executed part)) over the replans")
+def pred_loss(ep: Episode) -> float:
+    return _plan(ep, "pred_loss")
+
+
+@metric(higher_is_better=None, description="replans (window plans) during the mission")
+def replans(ep: Episode) -> float:
+    return _plan(ep, "replans")
+
+
+@metric(higher_is_better=None,
+        description="MDP steps at which the runtime monitor overrode the mission policy (outside R_delta)")
+def monitor_steps(ep: Episode) -> float:
+    return _plan(ep, "monitor_steps")
+
+
+@metric(higher_is_better=None, description="windows whose plan aborted to the safest policy")
+def aborted_windows(ep: Episode) -> float:
+    return _plan(ep, "aborted_windows")
+
+
+@metric(higher_is_better=False,
+        description="distinct states of a window MDP (step, checkpoint progress, damage, cell or "
+                    "coarse group), mean over the replans")
+def states_per_window(ep: Episode) -> float:
+    return _plan(ep, "states")
+
+
+@metric(higher_is_better=False,
+        description="transitions (nonzero entries of the step matrices) of a window MDP, mean over the replans")
+def edges_per_window(ep: Episode) -> float:
+    return _plan(ep, "edges")
+
+
+@metric(higher_is_better=False, description="simulated rollouts that built a window MDP, mean over the replans")
+def rollouts_per_window(ep: Episode) -> float:
+    return _plan(ep, "rollouts")
+
+
+@metric(higher_is_better=False, unit="MB", description="size of a window MDP's matrices, mean over the replans")
+def matrix_mb(ep: Episode) -> float:
+    return _plan(ep, "matrix_mb")
+
+
+@metric(higher_is_better=False, unit="s",
+        description="seconds to build a window MDP (recorded at the build, also for a cached model), "
+                    "mean over the replans")
+def build_s_per_window(ep: Episode) -> float:
+    return _plan(ep, "build_s")
+
+
+@metric(higher_is_better=False, unit="s", description="seconds to synthesise a window plan, mean over the replans")
+def synth_s_per_window(ep: Episode) -> float:
+    return _plan(ep, "synth_s")
+
+
+@metric(higher_is_better=False, unit="s",
+        description="wall-clock seconds of the episode (cached window MDPs load instead of building)")
+def wall_s(ep: Episode) -> float:
+    v = ep.meta.get("wall_s")
+    return float("nan") if v is None else float(v)

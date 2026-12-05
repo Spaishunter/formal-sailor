@@ -16,7 +16,7 @@ Map generators that need no network, for everything that sails on a map: the tes
 | Module | Main names | Meaning |
 |---|---|---|
 | [mapgen.synthetic](mapgen.synthetic.md) | `synthetic_map`, `synthetic_season`, `weather_dataset` | made-up maps: a small three-day map and a long seeded season; the dataset builder the test maps share |
-| [mapgen.testmaps](mapgen.testmaps.md) (folder) | `behaviour_maps()`, `BehaviourMap`, `build_all`, `eval-maps` | eight small maps that each test one sailing behaviour, one module per map |
+| [mapgen.testmaps](mapgen.testmaps.md) (folder) | `behaviour_maps()`, `BehaviourMap`, `build_all`, `eval-maps` | twelve small maps that each test one sailing behaviour (eight behaviour maps, four known-optimal benchmarks), one module per map |
 | [mapgen.paths.search](mapgen.paths.search.md) | `best_path`, `risk_paths`, `informed_path`, `BestPath` | the expected best path on any map, on its true weather |
 | [mapgen.paths.playback](mapgen.paths.playback.md) | `sail`, `play` | sail a best path in the engine and animate it (`eval-maps --play`) |
 

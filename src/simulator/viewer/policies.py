@@ -15,7 +15,9 @@ A runner is duck-typed: ``step() -> bool``, ``sim``, ``done``, ``k``, ``hours``,
 What the viewer shows about the planner comes from the runner too, never from its
 internals: ``info_lines()``, ``brief_lines()`` and the risk background
 (``risk_map()``, ``risk_key()``, ``risk_legend()``), all optional (see
-``doc/codedoc/viewer/viewer.policies.md``).
+``doc/codedoc/viewer/viewer.policies.md``). ``eval-policy`` reads two more optional
+methods: ``planned_states()`` and ``episode_stats()`` (one record per replan with what
+the plan predicted and what it cost).
 """
 
 from __future__ import annotations

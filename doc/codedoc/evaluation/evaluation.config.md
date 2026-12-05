@@ -22,6 +22,7 @@ The evaluation config: a YAML file validated with pydantic v2, so a mistake stop
 | `EvalConfig.map_files(log=print) -> {id: Path}` | every map checked (`MapSpec.path`); recorded by `EvalFolder.save_maps` ([evaluation.folder](evaluation.folder.md)) |
 | `EvalConfig.map(map_id) -> MapSpec` | one map; `ConfigError` if there is none |
 | `EvalConfig.config_hash()`, `dump()` | sha256 of the canonical JSON; the config as plain data |
+| `MapSpec.settings() -> dict` | the map's scenario JSON (`{}` without one or if the file is missing); the report reads a map's planner settings (δ, window, step) from it |
 | `MapSpec.path() -> Path` | the map file (absolute), checked against `sha256`; `MapError` if it is missing or differs |
 | `MapSpec.episodes() -> [(start, seed)]` | the runs sailed on the map: with `runs` = n, run i departs at start i mod (number of starts) with the i-th seed, so `dev` sails the first start with the first seed and `full` cycles the starts with a new seed each run; with `runs` None every start with every seed |
 | `ConfigError`, `MapError` | a bad config file or flag; a missing or changed map file |

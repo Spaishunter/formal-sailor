@@ -111,6 +111,28 @@ class WindowModel:
     def row(self, a: int, d: int, c: int) -> int:
         return (a * self.n_damage + d) * self.n_cells + c
 
+    def stats(self) -> dict:
+        """What the window MDP costs (computed once, kept on the model): ``states``, the
+        distinct (step, k, d, cell or coarse group) states plus *lost* and *done*;
+        ``edges``, the transitions (nonzeros of the step matrices); ``rollouts``;
+        ``matrix_mb``, the size of the matrices; ``build_s`` and ``device`` of the
+        build (from ``meta``, also for a model loaded from the cache); ``cells``,
+        ``window_steps``."""
+        st = self.__dict__.get("_stats")
+        if st is None:
+            groups = self.meta.get("groups") or [self.n_cells] * self.horizon
+            mats = self.T + (self.T0 or [])
+            st = dict(states=int(sum((self.n_cp + 1) * self.n_damage * g for g in groups)) + 2,
+                      edges=int(sum(m.nnz for m in self.T)),
+                      rollouts=int(self.meta.get("rollouts", 0)),
+                      matrix_mb=round(sum(m.data.nbytes + m.indices.nbytes + m.indptr.nbytes
+                                          for m in mats) / 1e6, 3),
+                      build_s=float(self.meta.get("seconds", float("nan"))),
+                      device=str(self.meta.get("device", "")),
+                      cells=int(self.n_cells), window_steps=int(self.horizon))
+            self.__dict__["_stats"] = st
+        return dict(st)
+
     def outcome(self, col: int) -> tuple[int, int, int] | None:
         """(mask, d', c') of a column, None for lost."""
         if col == self.lost_col:

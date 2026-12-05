@@ -9,32 +9,32 @@ Part of [evaluation](evaluation.md).
 
 ## Purpose
 
-Stage 3: compute the metrics from the saved rollouts, then means, 95 % intervals and paired tests of each baseline against the policy.
+Stage 3: compute the metrics from the saved rollouts, then the means per agent and the paired differences against the policy. No confidence intervals and no significance tests: the review reports plain means, differences and counts.
 
 ## Public API
 
 | Name | Meaning |
 |---|---|
 | `Statistics(cfg, folder)` | the stage on an [EvalFolder](evaluation.folder.md) |
-| `Statistics.episode_metrics() -> pl.DataFrame` | one row per finished episode (`agent, map, start, seed, outcome`, one column per metric) → `metrics/episode_metrics.parquet`; `RuntimeError` if no episode finished |
-| `Statistics.summarise() -> {summary, per_map, episodes}` | aggregate tables → `metrics/*.parquet` |
-| `mean_ci(values, binary, seed=0) -> (n, mean, low, high)` | Wilson ([utils.stats](../utils/utils.stats.md)) for 0/1 values, else a percentile bootstrap of the mean (2000 resamples, seeded) |
-| `paired_test(x, y, binary) -> (pairs, p)` | exact McNemar (binomial test on the discordant pairs) or Wilcoxon signed-rank; NaN pairs dropped; identical samples give p = 1 |
-
-`summary` / `per_map` columns: `map` (`all` in summary), `metric, agent, n, mean, ci_low, ci_high, pairs, p_value, marker, best`; `marker` is `*` below p = 0.05 and `**` below 0.01.
+| `Statistics.episode_metrics() -> pl.DataFrame` | one row per finished episode (`agent, map, start, seed, outcome`, one column per metric of the config and of `REVIEW_METRICS`) → `metrics/episode_metrics.parquet`; `RuntimeError` if no episode finished |
+| `Statistics.summarise() -> {summary, per_map, paired, episodes}` | aggregate tables → `metrics/*.parquet` |
+| `Statistics.paired_deltas(df) -> pl.DataFrame` | `map` (and `all`), `agent, metric, pairs, delta`: the mean of (agent − policy) over the (map, start, seed) where both values exist, for `PAIRED_METRICS` (time to goal, path length, final damage, checkpoints) → `metrics/paired.parquet` |
+| `paired_delta(x, y) -> (pairs, mean of y − x)` | over the pairs where both are finite; NaN without pairs |
+| `REVIEW_METRICS` | the metrics the review sections of the report need (outcomes, predictions, compute), computed for every episode whatever the config lists |
+`summary` / `per_map` columns: `map` (`all` in summary), `metric, agent, n, mean` (n = the episodes with a finite value).
 
 ## How it works
 
-Pairs are joined on (map, start, seed). Crashed episodes are not in `episode_metrics`, so a pair with a crash on either side drops out of the test; `episodes.parquet` keeps them for the report.
+Pairs are joined on (map, start, seed). Crashed episodes are not in `episode_metrics`, so a pair with a crash on either side drops out of the paired difference; `episodes.parquet` keeps them for the report.
 
 ## Gotchas
 
-- The bootstrap treats episodes as independent. Episodes from the same start sail the same weather; with many seeds per start the interval is optimistic. Prefer more starts over more seeds.
-- No correction for multiple tests: one test per metric and baseline.
+- Episodes from the same start sail the same weather, so many seeds per start say less than as many starts. Read a difference together with its number of pairs.
+- A mean over few episodes (`--preset dev`: one per map) is one run; use `--preset full` before trusting a difference.
 
 ## Tests
 
-`test_intervals_and_paired_tests_are_deterministic`; `test_pipeline_end_to_end` checks that `--skip-run` and a rerun give the same `summary.parquet`.
+`test_paired_delta_and_plan_metrics_without_plans`; `test_pipeline_end_to_end` checks that `--skip-run` and a rerun give the same `summary.parquet`.
 
 ## Related
 

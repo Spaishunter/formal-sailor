@@ -14,7 +14,6 @@ import shlex
 from collections.abc import Callable
 
 from ..engine.environment import Environment
-from ..utils.maps import load_map
 from ..viewer.policies import PolicySource, RunOptions, find_source
 from .config import ConfigError, EvalConfig
 from .folder import EvalFolder
@@ -40,9 +39,11 @@ class Watch:
         if not 0 <= run < len(runs):
             raise ValueError(f"--eval-run {run}: map {spec.id} has runs 0..{len(runs) - 1}")
         start, seed = runs[run]
-        env = Environment(load_map(self.folder.maps()[spec.id]))
+        env = Environment.from_file(self.folder.maps()[spec.id])
         found = []
         for a in self.folder.agents():
+            if a.is_earlier:                    # recorded with older code: not sailed again
+                continue
             opts = RunOptions(a.scenario(spec, self.folder), start, seed,
                               seed if self.cfg.forecast_per_seed else None)
             found.append((a.name, find_source(a.folder, registered).runner_factory(

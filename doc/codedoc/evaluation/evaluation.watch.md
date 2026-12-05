@@ -26,7 +26,7 @@ sailor-sim view --eval data/results/eval/eval_maps-full --eval-map melissa --eva
 
 ## How it works
 
-Each agent of `agents.json` gets what it had in the rollouts ([evaluation.rollouts](evaluation.rollouts.md)): the scenario from `Agent.scenario` ([evaluation.agents](evaluation.agents.md)) (the map's scenario with the agent's `--settings`, rewritten to `out/scenarios/`), the run's start and seed, and the forecast seed (= seed when `forecast_per_seed`). The map is the resolved file in `out/maps/resolved.json`. The runners come from the policy sources' `runner_factory` ([viewer.policies](../viewer/viewer.policies.md)), the same path the rollouts take, so the boats sail the tracks of the saved trajectories.
+Earlier policies ([evaluation.history](evaluation.history.md)) are left out: they sailed with older code. Each other agent of `agents.json` gets what it had in the rollouts ([evaluation.rollouts](evaluation.rollouts.md)): the scenario from `Agent.scenario` ([evaluation.agents](evaluation.agents.md)) (the map's scenario with the agent's `--settings`, rewritten to `out/scenarios/`), the run's start and seed, and the forecast seed (= seed when `forecast_per_seed`). The map is the resolved file in `out/maps/resolved.json`. The runners come from the policy sources' `runner_factory` ([viewer.policies](../viewer/viewer.policies.md)), the same path the rollouts take, so the boats sail the tracks of the saved trajectories.
 
 ## Gotchas
 

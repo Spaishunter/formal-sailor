@@ -24,7 +24,7 @@ Deterministic single-goal (`m = 1`) synthetic maps and `RHScenario` configuratio
 
 ## How it works
 
-Each map is uniform or simple fields on a 13 × 13 grid of 5 km cells without land, built by `weather_dataset` of [mapgen.synthetic](../mapgen/mapgen.synthetic.md) (the axes from `centred_axis` and `hourly_times` of [utils.maps](../utils/utils.maps.md), the wind components from `direction_to_uv`), so it has the layout and attributes of every other map.
+Each map is uniform or simple fields on a 13 × 13 grid of 5 km cells without land. The maps and their scenarios are the benchmark test maps of [mapgen.testmaps](../mapgen/mapgen.testmaps.md) (`bench_channel`, `bench_storm_barrier`, `bench_moving_front`, `bench_upwind`): `make_*_benchmark` returns `tm.dataset()` and `RHScenario.from_dict(tm.scenario())`. So `eval-maps` writes the same maps to `data/maps/eval/bench_*.nc`, and `eval-policy` sails them beside the other maps of `data/scenarios/eval_maps.yaml` against every baseline ([evaluation](../evaluation/evaluation.md)); `evaluate_benchmark` remains the quick first-window check.
 
 ## Tests
 

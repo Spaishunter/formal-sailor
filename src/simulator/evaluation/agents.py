@@ -25,7 +25,7 @@ if TYPE_CHECKING:
 
 POLICY = "policy"           # agent name of the evaluated policy
 # part of every cache key; raise it when the rollouts save something else for the same episode
-ROLLOUT_VERSION = 4
+ROLLOUT_VERSION = 6
 
 
 def package_version() -> str:
@@ -47,6 +47,9 @@ class Agent:
     folder: Path                     # the policy folder its planner's source loads
     controller: str | None = None    # a comparison controller of that source
     settings: dict | None = field(default=None, hash=False)   # laid over the map's scenario
+    #: an earlier policy absorbed from another evaluation (``history``): its folder, the git
+    #: commit and dirty flag, the date and its name there; None = sails in this run
+    origin: dict | None = field(default=None, hash=False)
 
     @property
     def is_policy(self) -> bool:
@@ -58,10 +61,21 @@ class Agent:
         return self.controller is None
 
     @property
+    def is_earlier(self) -> bool:
+        """An earlier policy: its episodes were copied from another evaluation, not sailed."""
+        return self.origin is not None
+
+    @property
+    def group(self) -> str:
+        """``policy`` (the evaluated one and the ``--compare`` configurations sailed now),
+        ``earlier`` or ``baseline``: the order of every table of the report."""
+        return "earlier" if self.is_earlier else "policy" if self.is_own else "baseline"
+
+    @property
     def label(self) -> str:
         """The name the report shows."""
         if self.is_policy:
-            return f"policy ({self.folder.name})"
+            return self.folder.name                   # drawn bold in the report
         return self.name if self.controller in (None, self.name) else f"{self.name} ({self.controller})"
 
     # --- from the flags, to and from agents.json --------------------------------------

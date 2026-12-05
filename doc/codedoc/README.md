@@ -106,11 +106,20 @@ Each module of `src/simulator/mapbuilder/` has a note named after its import pat
 
 - [evaluation.config](evaluation/evaluation.config.md): the YAML config (maps, metrics, report), validated with pydantic; the maps' sha256 check
 - [evaluation.agents](evaluation/evaluation.agents.md): who sails, from the `eval-policy` flags (`--compare`, `--settings`, `--baselines`)
-- [evaluation.rollouts](evaluation/evaluation.rollouts.md): policy and baselines on every (map, start, seed), trajectories as parquet, baseline cache
+- [evaluation.rollouts](evaluation/evaluation.rollouts.md): policy and baselines on every (map, start, seed), trajectories and plan records as parquet, baseline cache
+- [evaluation.history](evaluation/evaluation.history.md): the earlier policies of other evaluations, absorbed into a review without sailing
+- [evaluation.bestpaths](evaluation/evaluation.bestpaths.md): the expected best paths of the test maps, cached
 - [evaluation.metrics](evaluation/evaluation.metrics.md): the metric registry (`@metric`)
-- [evaluation.stats](evaluation/evaluation.stats.md): metrics, 95 % intervals, paired tests
+- [evaluation.stats](evaluation/evaluation.stats.md): metrics, means, paired differences
 - [evaluation.report](evaluation/evaluation.report.md): the generated Quarto document, rendered with LaTeX
 - [evaluation.reportlib](evaluation/evaluation.reportlib.md): tables and figures of the report
+  - [evaluation.reportlib.base](evaluation/evaluation.reportlib.base.md): `ReportBase`, the data and the shared orderings
+  - [evaluation.reportlib.tables](evaluation/evaluation.reportlib.tables.md): the LaTeX tables
+  - [evaluation.reportlib.compute](evaluation/evaluation.reportlib.compute.md): what the window MDPs cost
+  - [evaluation.reportlib.mapviews](evaluation/evaluation.reportlib.mapviews.md): the figures on a map
+  - [evaluation.reportlib.charts](evaluation/evaluation.reportlib.charts.md): the other figures
+  - [evaluation.reportlib.latex](evaluation/evaluation.reportlib.latex.md): LaTeX text, tables and number formats
+  - [evaluation.reportlib.settings](evaluation/evaluation.reportlib.settings.md): what the scenario settings mean
 - [evaluation.cli](evaluation/evaluation.cli.md): the `eval-policy` command
 - [evaluation.folder](evaluation/evaluation.folder.md): `EvalFolder`, the output folder of an evaluation that every stage reads and writes through
 - [evaluation.watch](evaluation/evaluation.watch.md): `watch.sh` of an evaluation, its runs re-sailed in the viewer (`sailor-sim view --eval`)
