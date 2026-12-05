@@ -9,13 +9,14 @@ Part of [utils](utils.md).
 
 ## Purpose
 
-Select hours on a map's time axis by date range: the train and test periods of a scenario.
+Select hours on a map's time axis by date range (the train and test periods of a scenario), and name a time to the minute.
 
 ## Public API
 
 | Function | Returns |
 |---|---|
 | `period_mask(times, (start, end))` | bool per hour: `start` 00:00 to the end of `end` (inclusive dates); `""` leaves that end open |
+| `minute_str(t)` | `t` (any `datetime64` or ISO string) to the minute, `2025-10-03T06:00`: the departures and forecast issues in results, logs and figure titles |
 
 ## How it works
 

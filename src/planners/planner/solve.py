@@ -18,7 +18,7 @@ level, then one sparse product per level.
 from __future__ import annotations
 
 from collections.abc import Callable
-from dataclasses import dataclass, field
+from dataclasses import dataclass
 
 import numpy as np
 import scipy.sparse as sp
@@ -69,9 +69,6 @@ class Mission:
             elif t > hi:
                 kk[k, :] = self.failed
         return kk
-
-    def step_k(self, k: int, t: int, c: int) -> int:
-        return int(self.next_k(t, c + 1)[k, c]) if c >= 0 else k
 
 
 @dataclass

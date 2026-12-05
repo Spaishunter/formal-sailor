@@ -5,7 +5,7 @@ dict ``shared`` instead of pickling it with every task. With the fork start
 method (Linux, macOS) the workers inherit it; Windows has no fork, so with
 spawn ``shared`` is pickled once per worker and installed by ``_init_worker``.
 Objects that hold large caches should leave them out of their pickle
-(``__getstate__``, e.g. ``rhplan.runner.ModelStore``).
+(``__getstate__``, e.g. ``rhplan.base.planner.ModelStore``).
 """
 
 from __future__ import annotations

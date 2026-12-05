@@ -13,7 +13,7 @@ Interactive matplotlib window that runs a [engine.simulation](../engine/engine.s
 
 ## Public API
 
-`Viewer(sim, field="wind", speed_index=2, overlays=None, runner=None, state_names=None, restart=None, label="")` builds the figure and draws the first frame. `overlays` is a dict `{name: on}` that overrides the defaults in `OVERLAYS`. It raises `KeyError` for an unknown overlay and `ValueError` for an unknown field. `show()` starts a `FuncAnimation` (50 ms per frame) and opens the window. `label` is shown first in the title and as the window title (`sailor-sim view --policy` passes the policy folder's name). `restart` is a function returning a fresh `Simulation` (or a fresh `MissionRunner` in policy mode); with it, `r` and the restart button start the run again, and `restarts` counts how often.
+`Viewer(sim, field="wind", speed_index=2, overlays=None, runner=None, restart=None, label="")` builds the figure and draws the first frame. `overlays` is a dict `{name: on}` that overrides the defaults in `OVERLAYS`. It raises `KeyError` for an unknown overlay and `ValueError` for an unknown field. `show()` starts a `FuncAnimation` (50 ms per frame) and opens the window. `label` is shown first in the title and as the window title (`sailor-sim view --policy` passes the policy folder's name). `restart` is a function returning a fresh `Simulation` (or a fresh `MissionRunner` in policy mode); with it, `r` and the restart button start the run again, and `restarts` counts how often.
 
 | Member | Meaning |
 |---|---|
@@ -69,20 +69,20 @@ The title shows the vessel, the UTC time, the status or PAUSED, and the simulate
 
 ## Risk overlays
 
-- **risk** (`damage_risk(ti)`): probability of a damage event within one hour in every cell, 1 − exp(−λ), with λ from the vessel's hazard model ([engine.vessel](../engine/engine.vessel.md): base rate, gusts above the limit, waves above the limit) for beam seas, the worst heading. Colour scale 0 to the largest value of the map. No arrows.
-- **return risk** (`return_risk()`, policy mode only): 1 − V_ret*(t, w, d, c) of the planner for the drone's current MDP step, weather state and damage, i.e. the probability of not getting home from each cell under the return policy. Scale 0 to 2(1 − p), so the runtime monitor's threshold 1 − p is mid-scale: darker cells are where the monitor would switch to the return policy. Redrawn when the step, weather state or damage level changes.
+- **risk** (`damage_risk(ti)`): probability of a damage event within one hour in every cell, 1 − exp(−λ), with λ from the vessel's hazard model (`Vessel.hazard_grid(..., beam=1)`, [engine.vessel](../engine/engine.vessel.md): base rate, gusts above the limit, waves above the limit) for beam seas, the worst heading. Colour scale 0 to the largest value of the map. No arrows.
+- **return risk** (`return_risk()`, policy mode, if the runner has `risk_map()`): the runner's risk map, scaled 0 to twice the threshold of its `risk_legend()` so the threshold is mid-scale, redrawn when `risk_key()` changes ([viewer.policies](viewer.policies.md)). For the original planner it is 1 − V_ret*(t, w, d, c) for the drone's MDP step, weather state and damage (threshold 1 − p: darker cells are where the monitor would switch to the return policy); for the receding-horizon planner 1 − V_safe of the current window (threshold δ: the edge of R_δ).
 
 ## Policy mode
 
 With `runner` (a [planner.execute › MissionRunner](../planner/planner.execute.md#missionrunner)) the viewer steps the runner instead of the simulation, so the runner's controller sails the drone; `sim` is taken from the runner and the vessel's keys, buttons and sliders are off. Extra drawing:
 
 - the base cell (black square) and, per checkpoint, the cells that count as visiting it (`ResolvedScenario.checkpoint_cells`, e.g. a 3 × 3 block), numbered and shaded: green = visited, yellow = next, red = later, grey = a window was missed (automaton failed);
-- in the info panel: mission time and MDP step, the goal (next checkpoint and its window, or return), the weather state (`state_names`), the policy action, the V_ret* monitor value against p and whether the return policy is in force, the predicted Pr(mis) and Pr(ret), and the last three mission-log lines;
+- in the info panel: the runner's `info_lines()`. For the original planner: mission time and MDP step, the goal (next checkpoint and its window, or return), the weather state name, the policy action, the V_ret* monitor value against p and whether the return policy is in force, the predicted Pr(mis) and Pr(ret), and the last three mission-log lines;
 - in the title: MISSION COMPLETE, or the outcome and checkpoints reached, once the runner is done.
 
 ### Receding-horizon planner
 
-With an `rhplan.runner.RHMissionRunner` ([rhplan.runner › Missions](../rhplan/rhplan.runner.md#missions)) the same mode works through hooks the runner provides: the info panel shows `info_lines()` (mission time and window step, next checkpoint, the forecast in use, the policy action, the monitor: mission policy, safest policy outside R_δ, or ABORTED, and the window plan's Pr(mis) and Pr(lost) against δ); the `return risk` overlay (`h`) shows `risk_map()`, 1 − V_safe of the current window at the drone's damage level, scaled 0 to 2δ so the edge of R_δ is mid-scale. Checkpoints have no windows, so none turns grey.
+With an `rhplan.base.runner.RHMissionRunner` ([rhplan.base.runner › Missions](../rhplan/rhplan.base.runner.md#missions)) the same hooks give: the info panel (mission time and window step, next checkpoint, the forecast in use, the policy action, the monitor: mission policy, safest policy outside R_δ, or ABORTED, and the window plan's Pr(mis) and Pr(lost) against δ); the `return risk` overlay (`h`) shows 1 − V_safe of the current window at the drone's damage level, scaled 0 to 2δ so the edge of R_δ is mid-scale. Checkpoints have no windows, so none turns grey.
 
 ## How it works
 

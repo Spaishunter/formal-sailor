@@ -24,7 +24,7 @@ Wraps a map dataset ([dataset-format](../reference/dataset-format.md)) so the si
 | `time_at(t_s)`, `time_index(t_s)`, `seconds_since_start(when)` | conversions between simulation seconds, `datetime64` and the time index (step at or before `t_s`) |
 | `duration_s`, `half_extent_km`, `cell_km` | geometry and time span |
 | `land` | bool `[y, x]`, the dataset's `land_mask` |
-| `attribution` | the dataset's `attribution` attribute, shown by the viewer |
+| `attribution` | the dataset's `attribution` attribute, shown by the viewer; for a dataset without one the map builder's Open-Meteo credit (`ATTRIBUTION`, imported from [mapbuilder.sources](../mapbuilder/mapbuilder.sources.md)) |
 | `wind_speed`, `wave_height`, `current_u`, … | the raw arrays `[time, y, x]` (read-only use) |
 
 ### EnvSample
@@ -33,13 +33,7 @@ Frozen dataclass: `time, iy, ix, in_bounds, is_land, wind_speed, wind_from_deg, 
 
 Directions follow [conventions › Directions](../reference/conventions.md#directions): wind, waves and swell say where they come **from**; the current is given as east/north components of the water motion.
 
-### synthetic_map
-
-`synthetic_map(size=30, cell_km=5, hours=72, wind_speed=7, wind_from_deg=45, start=...)` returns a made-up dataset with the same variable names: wind veering 90° and strengthening over the period, a storm (high gusts and waves) in the north-east, a 4 × 4-cell island west of the centre, and a uniform current. Marine values are NaN on the island. It has no Open-Meteo data, so its `attribution` says "synthetic". Used by the tests and by `sailor-sim --synthetic`.
-
-### synthetic_season
-
-`synthetic_season(size=20, cell_km=5, days=60, seed=0, start="2025-06-01T00:00", storm_every_days=6, coast_cells=2, jet_at=0.7, jet_speed=1.6)` returns a long made-up map that resembles the proposal's area: a wavy coast along the western edge, a northward jet like the Gulf Stream at `jet_at` of the width, trade-like background wind (Ornstein–Uhlenbeck speed and direction), and storms larger than the map that arrive on average every `storm_every_days` days, build up over about a day and cross with counter-clockwise flow. Waves follow the wind with a 4 h lag and are higher where the wind blows against the jet. Same variables as a real map, float32, seeded. Used by the planner's tests and demo ([planner](../planner/planner.md)).
+The made-up maps (`synthetic_map`, `synthetic_season`) live in [mapgen.synthetic](../mapgen/mapgen.synthetic.md).
 
 ## How it works
 

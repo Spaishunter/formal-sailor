@@ -1,25 +1,24 @@
 """Tables and figures of the evaluation report, for the cells of
-``report/report.qmd``. Reads only the output folder (``run.json``,
-``metrics/*.parquet``, ``rollouts/``, ``maps/resolved.json``)."""
+``report/report.qmd``. Reads only the output folder (``EvalFolder``)."""
 
 from __future__ import annotations
 
 import json
 import math
-import textwrap
 from functools import cached_property
 from pathlib import Path
 
 import matplotlib.pyplot as plt
 import numpy as np
 import polars as pl
-import yaml
 
 from ..engine.environment import Environment
 from ..engine.saildrone import SaildroneHull
 from ..utils.maps import load_map
-from ..utils.plotting import draw_land
-from .config import POLICY
+from ..utils.plotting import credit, draw_land
+from ..utils.timeutil import minute_str
+from .agents import POLICY
+from .folder import EvalFolder
 from .metrics import REGISTRY
 
 # Okabe-Ito: distinguishable with colour-vision deficiencies; the policy is first
@@ -30,7 +29,8 @@ RANKS = ["#1757ac", "#2370cd", "#338ced", "#6aabf1", "#9dc8f7"]
 
 # short column heads of the built-in metrics; others use their name
 HEADS = {"success_rate": "Success", "loss_rate": "Loss", "time_to_goal": "Time", "path_length": "Path",
-         "checkpoint_hits": "Checkpoints", "final_damage": "Damage", "mean_sog": "Speed"}
+         "checkpoint_hits": "Checkpoints", "final_damage": "Damage", "mean_sog": "Speed",
+         "nogo_time": "No-go"}
 _TEX = {"\\": r"\textbackslash{}", "&": r"\&", "%": r"\%", "$": r"\$", "#": r"\#", "_": r"\_",
         "{": r"\{", "}": r"\}", "~": r"\textasciitilde{}", "^": r"\textasciicircum{}"}
 
@@ -73,41 +73,40 @@ def rank_marks(values: list[str], higher_is_better: bool | None) -> list[str]:
 
 
 class Report:
+    """The tables and figures of the evaluation in ``out``."""
+
     def __init__(self, out: str | Path):
-        self.out = Path(out)
-        self.run = json.loads((self.out / "run.json").read_text(encoding="utf-8"))
-        self.cfg = yaml.safe_load((self.out / "config.resolved.yaml").read_text(encoding="utf-8"))
-        m = self.out / "metrics"
-        self.summary = pl.read_parquet(m / "summary.parquet")
-        self.per_map = pl.read_parquet(m / "per_map.parquet")
-        self.episodes = pl.read_parquet(m / "episodes.parquet")
-        self.ep_metrics = pl.read_parquet(m / "episode_metrics.parquet")
-        self.metrics = self.cfg["metrics"]
+        self.folder = EvalFolder(Path(out))
+        self.run = self.folder.run_info()
+        self.cfg = self.folder.config()
+        self.summary = self.folder.table("summary")
+        self.per_map = self.folder.table("per_map")
+        self.episodes = self.folder.table("episodes")
+        self.ep_metrics = self.folder.table("episode_metrics")
+        self.metrics = self.cfg.metrics
         # our own policies (policy folders) first, then the baseline controllers
-        self.own = [POLICY] + [b["name"] for b in self.cfg["baselines"] if b.get("policy")]
-        self.baselines = [b["name"] for b in self.cfg["baselines"] if not b.get("policy")]
+        self.by_name = {a.name: a for a in self.folder.agents()}
+        self.own = [n for n, a in self.by_name.items() if a.is_own]
+        self.baselines = [n for n, a in self.by_name.items() if not a.is_own]
         self.agents = self.own + self.baselines
         self.colors = {a: PALETTE[i % len(PALETTE)] for i, a in enumerate(self.agents)}
         self.styles = {a: ("-", "--", ":")[i // len(PALETTE) % 3] for i, a in enumerate(self.agents)}
-        self.maps = json.loads((self.out / "maps" / "resolved.json").read_text(encoding="utf-8"))
+        self.maps = self.folder.maps()
 
     def label(self, agent: str) -> str:
-        if agent == POLICY:
-            return f"policy ({Path(self.run['policy']).name})"
-        b = next(b for b in self.cfg["baselines"] if b["name"] == agent)
-        return agent if b.get("controller") in (None, agent) else f"{agent} ({b['controller']})"
+        return self.by_name[agent].label
 
     # --- run information -------------------------------------------------------------
     def run_table(self) -> str:
         """The few facts at the start: git commit, version, planner, date, configuration."""
         r = self.run
-        per = sum(len(m["seeds"]) * len(m["starts"] or [None]) for m in self.cfg["maps"])
+        per = sum(len(m.episodes()) for m in self.cfg.maps)
         dirty = " (uncommitted changes)" if r["git"]["dirty"] else ""
         rows = [("Git commit", r["git"]["commit"][:10] + dirty), ("Version", r["version"]),
                 ("Planner", f"{r['source']}, {'/'.join(Path(r['policy']).parts[-2:])}"),
                 ("Date", r["date_utc"]),
-                ("Configuration", f"{Path(r['config_path']).name}: {len(self.cfg['maps'])} maps, "
-                                  f"{len(self.agents)} policies, {per} episodes each")]
+                ("Configuration", f"{Path(r['config_path']).name}, preset {r.get('preset', 'all')}: "
+                                  f"{len(self.cfg.maps)} maps, {len(self.agents)} policies, {per} episodes each")]
         return tabular(["Run", ""], [[tex(a), tex(b)] for a, b in rows], "ll")
 
     def details_table(self) -> str:
@@ -119,18 +118,18 @@ class Report:
                 ("Report made", r.get("report_date_utc", r["date_utc"])),
                 ("Stage times", ", ".join(f"{k} {v:.0f} s" for k, v in r["stage_s"].items())),
                 ("Episodes", f"{c.get('ran', 0)} sailed, {c.get('cached', 0)} from the baseline cache, "
-                             f"{c.get('reused', 0)} (agent, map) groups reused, "
                              f"{c.get('errors', 0)} crashed")]
         return tabular(["Item", "Value"], [[tex(a), tex(b)] for a, b in rows], "ll")
 
     def maps_table(self) -> str:
         rows = []
-        for m in self.cfg["maps"]:
-            st = m["starts"]
-            rows.append([tex(m["id"]), tex(m["sha256"][:16]), str(len(m["seeds"])), str(len(st) if st else 1),
+        for m in self.cfg.maps:
+            runs = m.episodes()
+            st = sorted({s for s, _ in runs if s})
+            rows.append([tex(m.id), tex(m.sha256[:16]), str(len(runs)), str(len({s for s, _ in runs})),
                          tex(f"{st[0][:10]} to {st[-1][:10]}" if st else "policy default"),
-                         tex("scenario" if m["time_limit_h"] is None else f"{m['time_limit_h']:.0f}")])
-        return tabular(["Map", "sha256", "Seeds", "Starts", "First and last start", "Limit [h]"], rows, "llrrlr")
+                         tex("scenario" if m.time_limit_h is None else f"{m.time_limit_h:.0f}")])
+        return tabular(["Map", "sha256", "Runs", "Starts", "First and last start", "Limit [h]"], rows, "llrrlr")
 
     # --- metric tables: policies in rows, metrics in columns ---------------------------
     @cached_property
@@ -217,18 +216,7 @@ class Report:
         return tabular(["Map", "Start", "Seed", "Outcome", "Checkpoints", "Hours", "Last event"], rows,
                        "llrlrrl") if rows else "No policy episodes to rank."
 
-    # --- which policy is best ----------------------------------------------------------
-    def best(self, map_id: str, agents: list[str]) -> str | None:
-        """The best of ``agents`` on a map: most successes, then fewest losses,
-        then the shortest mean time of the successes."""
-        def score(a: str):
-            e = self.episodes.filter((pl.col("map") == map_id) & (pl.col("agent") == a) & (pl.col("status") == "ok"))
-            ok = e.filter(pl.col("outcome") == "success")
-            n = max(e.height, 1)
-            return (-ok.height / n, e.filter(pl.col("outcome") == "lost").height / n,
-                    ok["hours"].mean() if ok.height else math.inf)
-        return min(agents, key=score) if agents else None
-
+    # --- episodes ------------------------------------------------------------------
     def crashes(self) -> list[dict]:
         return self.episodes.filter(pl.col("status") == "error").to_dicts()
 
@@ -252,11 +240,11 @@ class Report:
 
     def env(self, map_id: str) -> Environment:
         if map_id not in self._envs:
-            self._envs[map_id] = Environment(load_map(self.maps[map_id]["path"]))
+            self._envs[map_id] = Environment(load_map(self.maps[map_id]))
         return self._envs[map_id]
 
     def _traj(self, rel: str, columns=("x_km", "y_km")) -> pl.DataFrame:
-        return pl.read_parquet(self.out / "rollouts" / rel, columns=list(columns))
+        return self.folder.trajectory(rel, list(columns))
 
     def _marks(self, ax, ep: dict) -> None:
         cps = json.loads(ep["checkpoints"]) if isinstance(ep["checkpoints"], str) else ep["checkpoints"]
@@ -267,21 +255,15 @@ class Report:
         if base:
             ax.plot(*base, "s", ms=8, color="black", zorder=5, label="base")
 
-    def route_agents(self, map_id: str) -> list[str]:
-        """The best own policy and the best baseline on the map."""
-        return [a for a in (self.best(map_id, self.own), self.best(map_id, self.baselines)) if a]
-
     def _eps(self, map_id: str, agent: str | None = None) -> list[dict]:
         df = self.episodes.filter((pl.col("map") == map_id) & (pl.col("status") == "ok"))
         return (df if agent is None else df.filter(pl.col("agent") == agent)).to_dicts()
 
     def reference_mission(self, map_id: str) -> tuple[str | None, int] | None:
-        """(start, seed) of the mission view 1 shows: the config's first departure
-        and first seed, so every agent sails the same weather and damage draws."""
-        spec = next(m for m in self.cfg["maps"] if m["id"] == map_id)
-        start = (spec.get("starts") or [None])[0]
-        seeds = spec["seeds"]
-        seed = int(str(seeds).split("..")[0]) if isinstance(seeds, str) else int(seeds[0])
+        """(start, seed) of the mission view (a) shows: the map's first run (the config's
+        first departure and seed), so every agent sails the same weather and damage draws."""
+        start, seed = self.cfg.map(map_id).episodes()[0]
+        start = start or "default"
         keys = {(e["start"], e["seed"]) for e in self._eps(map_id)}
         return (start, seed) if (start, seed) in keys else (min(keys, key=str) if keys else None)
 
@@ -294,10 +276,8 @@ class Report:
     def hazard(self, map_id: str) -> np.ndarray:
         """Damage events per hour [t, y, x] for the Saildrone, from gusts and waves
         (the beam-sea term, which depends on the heading, left out)."""
-        env, v = self.env(map_id), SaildroneHull
-        wave = np.nan_to_num(env.wave_height)
-        return (v.damage_base_per_h + v.damage_gust_coeff * np.maximum(env.wind_gusts - v.damage_gust_limit_mps, 0) ** 2
-                + v.damage_wave_coeff * np.maximum(wave - v.damage_wave_limit_m, 0) ** 2)
+        env = self.env(map_id)
+        return SaildroneHull.hazard_grid(env.wind_gusts, env.wave_height)
 
     def worst_hour(self, map_id: str) -> int:
         """Time index at which the sea of the map is most hazardous, within the hours
@@ -332,6 +312,26 @@ class Report:
                     break
         return sorted(pts, key=lambda p: -p["rate"])[:k]
 
+    def planned_states(self, map_id: str) -> tuple[np.ndarray, dict] | None:
+        """Where the evaluated policy's plans expected the drone on the reference mission:
+        ``[y, x]`` the highest probability, over all replans and window steps, that a plan
+        put the drone in the cell (NaN where no plan did), and the episode. None when the
+        policy recorded no plans (a planner without window plans, or older rollouts)."""
+        ref = self.reference_mission(map_id)
+        ep = next((e for e in self._eps(map_id, POLICY) if ref and (e["start"], e["seed"]) == ref), None)
+        if ep is None:
+            return None
+        f = self.folder.states_file(ep["traj"])
+        if not f.exists():
+            return None
+        df = pl.read_parquet(f)
+        env = self.env(map_id)
+        grid = np.full(env.land.shape, np.nan)
+        if df.height:
+            g = df.group_by(["iy", "ix"]).agg(pl.col("p").max())
+            grid[g["iy"].to_numpy(), g["ix"].to_numpy()] = g["p"].to_numpy()
+        return grid, ep
+
     def _frame(self, ax, map_id: str, title: str) -> None:
         env = self.env(map_id)
         draw_land(ax, env)
@@ -349,11 +349,12 @@ class Report:
         ax.plot(t["x_km"][-1], t["y_km"][-1], "x" if e["outcome"] == "lost" else ".", color=color, ms=6, zorder=z + 1)
 
     def route_plot(self, map_id: str):
-        """Four views of the paths on a map: (a) every agent once, on one mission; (b) the
+        """Five views of the paths on a map: (a) every agent once, on one mission; (b) the
         top 5 episodes of the evaluated policy; (c) all its episodes; (d) the hazard at
-        the most hazardous hour with its 10 most exposed track points."""
-        fig, axes = plt.subplots(2, 2, figsize=(7.2, 8.0))
-        (a, b), (c, d) = axes
+        the most hazardous hour with its 10 most exposed track points; (e) the states the
+        policy's plans aimed for on the mission of (a), with the track it sailed."""
+        fig, axes = plt.subplots(3, 2, figsize=(7.2, 11.4))
+        (a, b), (c, d), (e_ax, key) = axes
         ref = self.reference_mission(map_id)
         when = "" if ref is None else f"{ref[0] or 'default start'}, seed {ref[1]}"
         self._frame(a, map_id, f"(a) Every policy, one mission ({when})")
@@ -377,7 +378,7 @@ class Report:
         base = SaildroneHull.damage_base_per_h
         d.imshow(haz, origin="lower", extent=(-env.half_extent_km, env.half_extent_km) * 2, cmap="Oranges",
                  vmin=0, vmax=max(float(np.nanmax(haz)), 0.5), zorder=1)
-        self._frame(d, map_id, f"(d) Hazard at its worst, {str(env.times[ti])[:16]}")
+        self._frame(d, map_id, f"(d) Hazard at its worst, {minute_str(env.times[ti])}")
         if np.nanmax(haz) <= 10 * base:
             d.text(0.5, 0.5, "no damaging weather on this map", transform=d.transAxes, ha="center", fontsize=7, color="0.3")
         pts = [p for p in self.exposure(map_id) if p["rate"] > 10 * base]
@@ -391,18 +392,36 @@ class Report:
         cb = fig.colorbar(sm, ax=d, fraction=0.04, pad=0.02)
         cb.set_label("damage events per hour", fontsize=6)
         cb.ax.tick_params(labelsize=6)
+        self._planned_view(fig, e_ax, map_id, when)
         hs = [plt.Line2D([], [], color=self.colors[ag], ls=self.styles[ag], lw=2, label=self.label(ag))
               for ag in self.agents]
         hs += [plt.Line2D([], [], color="black", marker="s", ls="", ms=6, label="base"),
                plt.Line2D([], [], color="black", marker="x", ls="", ms=6, label="lost"),
                plt.Line2D([], [], color="black", marker="o", ls="", ms=6, label="most exposed points (d)")]
+        key.axis("off")                                      # the sixth panel holds the legend
+        key.legend(handles=hs, loc="center", ncol=1 if len(hs) <= 14 else 2, fontsize=6.5, frameon=False)
         # the attribution is required; wrapped, because a long one would widen the figure
-        lines = textwrap.wrap(env.attribution, 170)
-        fig.text(0.99, 0.0, "\n".join(lines), ha="right", va="bottom", fontsize=5, color="0.4")
-        y = 0.01 + 0.012 * len(lines)                        # the legend sits above it
-        fig.legend(handles=hs, loc="lower center", ncol=4, fontsize=6.5, frameon=False, bbox_to_anchor=(0.5, y))
-        fig.tight_layout(rect=(0, y + 0.01 + 0.022 * math.ceil(len(hs) / 4), 1, 1))
+        lines = credit(fig, env, width=170, fontsize=5)
+        fig.tight_layout(rect=(0, 0.01 + 0.009 * lines, 1, 1))
         return fig
+
+    def _planned_view(self, fig, ax, map_id: str, when: str) -> None:
+        """View (e): the planned states of the reference mission, and its track."""
+        env, got = self.env(map_id), self.planned_states(map_id)
+        h = env.half_extent_km
+        if got is not None:
+            grid, ep = got
+            ax.imshow(grid, origin="lower", extent=(-h, h, -h, h), cmap="Purples", vmin=0, vmax=1, zorder=1)
+        self._frame(ax, map_id, f"(e) States the plans aimed for ({when})")
+        if got is None:
+            ax.text(0.5, 0.5, "no plans recorded\n(the policy has no window plans,\nor the rollouts are older)",
+                    transform=ax.transAxes, ha="center", va="center", fontsize=7, color="0.3")
+            return
+        self._path(ax, ep, self.colors[POLICY], 1.4, z=4)
+        sm = plt.cm.ScalarMappable(cmap="Purples", norm=plt.Normalize(0, 1))
+        cb = fig.colorbar(sm, ax=ax, fraction=0.04, pad=0.02)
+        cb.set_label("planned P(drone in cell), peak", fontsize=6)
+        cb.ax.tick_params(labelsize=6)
 
     def distribution_plots(self):
         """One panel per metric: box plot with the episodes as points for

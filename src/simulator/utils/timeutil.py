@@ -14,3 +14,9 @@ def period_mask(times: np.ndarray, period: tuple[str, str]) -> np.ndarray:
     if end:
         m &= times < np.datetime64(end, "ns") + np.timedelta64(1, "D")
     return m
+
+
+def minute_str(t) -> str:
+    """``t`` (any ``datetime64`` or ISO string) to the minute, e.g. ``2025-10-03T06:00``:
+    how results and titles name a departure or a forecast issue."""
+    return str(np.datetime64(t, "m"))

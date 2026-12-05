@@ -10,12 +10,13 @@ import numpy as np
 import pytest
 import scipy.sparse as sp
 
-from simulator.engine import Environment, Saildrone, Simulation, Status, synthetic_map, synthetic_season
+from simulator.engine import Environment, Saildrone, Simulation, Status
+from simulator.mapgen.synthetic import synthetic_map, synthetic_season
 from simulator.engine.environment import EnvSample
 from simulator.engine.batch import ALIVE, BatchSim
 from planners.planner.estimate import N_DAMAGE, TransitionModel, estimate
-from planners.planner.execute import (MissionRunner, PolicyController, ThresholdController,
-                                      WaypointController, load_policy, run_mission)
+from planners.planner.execute import (MissionRunner, PlannerPolicy, ReturnThresholdPolicy,
+                                      ReturnWaypointPolicy, load_policy, run_mission)
 from planners.planner.scenario import Checkpoint, Scenario
 from planners.planner.solve import (Mission, almost_sure_region, forward_eval, simulate_mdp, solve,
                                     solve_return, synthesize, synthesize_all, tradeoff)
@@ -428,8 +429,8 @@ def test_near_tie_breaking_keeps_the_guarantee(small):
 def test_controllers_run_missions(small):
     env, rs, mission, st, ret, model = (small[k] for k in ("env", "rs", "mission", "st", "ret", "model"))
     plans = synthesize_all(model, mission, 0.9, 0, ret)
-    ctls = [PolicyController(plans, ret.V_ret, model.headings_deg, 0.9), WaypointController(),
-            ThresholdController()]
+    ctls = [PlannerPolicy(plans, ret.V_ret, model.headings_deg, 0.9), ReturnWaypointPolicy(),
+            ReturnThresholdPolicy()]
     for c in ctls:
         r = run_mission(env, rs, mission, c, st, env.times[24 * 17], seed=0, keep_track=True)
         assert r.outcome in {"home", "lost", "timeout", "refused"}
@@ -471,9 +472,10 @@ def test_stored_policy_drives_runner_and_viewer(small, tmp_path):
     ref = run_mission(env, rs, mission, load_policy(tmp_path / "res").controller, pol.levels, t0,
                       seed=3)
     def new_runner():
-        return MissionRunner(env, rs, mission, pol.controller, pol.levels, t0, seed=3)
+        return MissionRunner(env, rs, mission, pol.controller, pol.levels, t0, seed=3,
+                             state_names=pol.state_names)
     runner = new_runner()
-    v = Viewer(None, runner=runner, state_names=pol.state_names, restart=new_runner)
+    v = Viewer(None, runner=runner, restart=new_runner)
     v.update(None)
     v.on_key(SimpleNamespace(key="r"))                       # restart: a fresh mission
     assert v.runner is not runner and v.runner.i == 0 and v.sim is v.runner.sim
@@ -516,8 +518,8 @@ def test_multi_viewer_sails_policies_in_lockstep(small, tmp_path):
     for name in ("a", "b"):
         pol = load_policy(tmp_path / name)
         pols.append((name, lambda pol=pol: MissionRunner(env, rs, mission, pol.controller,
-                                                         pol.levels, t0, seed=1),
-                     pol.state_names))
+                                                         pol.levels, t0, seed=1,
+                                                         state_names=pol.state_names)))
     v = MultiViewer(pols)
     assert len(v.runners) == 2 and len(v.boats) == 2
     for _ in range(5):

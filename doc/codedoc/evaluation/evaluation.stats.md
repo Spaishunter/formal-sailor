@@ -15,13 +15,13 @@ Stage 3: compute the metrics from the saved rollouts, then means, 95 % intervals
 
 | Name | Meaning |
 |---|---|
-| `compute_metrics(out, cfg) -> pl.DataFrame` | one row per finished episode (`agent, map, start, seed, outcome`, one column per metric) → `metrics/episode_metrics.parquet`; `RuntimeError` if no episode finished |
-| `compute_stats(out, cfg) -> {summary, per_map, episodes}` | aggregate tables → `metrics/*.parquet` |
+| `Statistics(cfg, folder)` | the stage on an [EvalFolder](evaluation.folder.md) |
+| `Statistics.episode_metrics() -> pl.DataFrame` | one row per finished episode (`agent, map, start, seed, outcome`, one column per metric) → `metrics/episode_metrics.parquet`; `RuntimeError` if no episode finished |
+| `Statistics.summarise() -> {summary, per_map, episodes}` | aggregate tables → `metrics/*.parquet` |
 | `mean_ci(values, binary, seed=0) -> (n, mean, low, high)` | Wilson ([utils.stats](../utils/utils.stats.md)) for 0/1 values, else a percentile bootstrap of the mean (2000 resamples, seeded) |
 | `paired_test(x, y, binary) -> (pairs, p)` | exact McNemar (binomial test on the discordant pairs) or Wilcoxon signed-rank; NaN pairs dropped; identical samples give p = 1 |
-| `marker(p)` | `*` below 0.05, `**` below 0.01 |
 
-`summary` / `per_map` columns: `map` (`all` in summary), `metric, agent, n, mean, ci_low, ci_high, pairs, p_value, marker, best`.
+`summary` / `per_map` columns: `map` (`all` in summary), `metric, agent, n, mean, ci_low, ci_high, pairs, p_value, marker, best`; `marker` is `*` below p = 0.05 and `**` below 0.01.
 
 ## How it works
 

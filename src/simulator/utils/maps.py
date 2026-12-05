@@ -2,6 +2,9 @@
 
 from __future__ import annotations
 
+import hashlib
+from pathlib import Path
+
 import numpy as np
 import xarray as xr
 
@@ -40,7 +43,28 @@ def concat_maps(maps: list[xr.Dataset]) -> xr.Dataset:
     return ds
 
 
+def centred_axis(size: int, cell_km: float) -> np.ndarray:
+    """Cell centres (km) of a ``size``-cell axis centred on 0: the ``x`` and ``y`` of a map."""
+    return (np.arange(size) - (size - 1) / 2.0) * float(cell_km)
+
+
+def hourly_times(start, hours) -> np.ndarray:
+    """``datetime64[ns]`` times at whole hours from ``start``: ``hours`` steps, or
+    the given hour offsets when ``hours`` is an array."""
+    offsets = np.arange(hours) if np.ndim(hours) == 0 else np.asarray(hours).astype(int)
+    return np.datetime64(start, "ns") + offsets * np.timedelta64(1, "h")
+
+
 def map_extent(half_extent_km: float) -> list[float]:
     """``[west, east, south, north]`` in km from the centre, for ``imshow(extent=...)``."""
     h = half_extent_km
     return [-h, h, -h, h]
+
+
+def sha256_file(path: Path, chunk: int = 1 << 20) -> str:
+    """The sha256 of a file (hex), read in chunks: how the evaluation configs pin a map."""
+    h = hashlib.sha256()
+    with open(path, "rb") as f:
+        while b := f.read(chunk):
+            h.update(b)
+    return h.hexdigest()

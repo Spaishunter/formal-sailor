@@ -30,7 +30,7 @@ For every weather state w, action a (K headings, then wait), damage level d and 
 | `observed` | state had training data |
 | `meta` | samples, seed, vessel, λ0, outcome shares per state, notes, seconds |
 | `row(a, d, c)`, `outcome(col)`, `lost_col` | index helpers |
-| `save(path)`, `TransitionModel.load(path)` | `.npz` |
+| `save(path)`, `TransitionModel.load(path)` | `.npz` (matrices through [planners.utils.sparse](../planners-utils/planners.utils.sparse.md)) |
 
 ## How it works
 

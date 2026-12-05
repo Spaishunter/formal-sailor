@@ -1,10 +1,13 @@
-"""The map background shared by the planners' result figures (``planner.figures``,
-``rhplan.figures``). Arguments are duck-typed: ``env`` is an
-``engine.environment.Environment``, ``rs`` a ``planner.scenario.ResolvedScenario``.
+"""The map background shared by the result figures (``planner.figures``,
+``rhplan.figures``, the evaluation report, the viewer, the map previews). Arguments
+are duck-typed: ``env`` is an ``engine.environment.Environment`` (or a map dataset
+for ``attribution`` and ``credit``), ``rs`` a ``planner.scenario.ResolvedScenario``.
 Every figure must carry the map's attribution (``credit``).
 """
 
 from __future__ import annotations
+
+import textwrap
 
 import numpy as np
 
@@ -37,9 +40,29 @@ def action_arrows(ax, x: np.ndarray, y: np.ndarray, actions: np.ndarray,
     return mv
 
 
-def credit(fig, env, left: bool = False) -> None:
-    """The map's data attribution in small grey text at the bottom of the figure."""
-    if left:
-        fig.text(0.01, 0.005, env.attribution, fontsize=6, color="0.4")
-    else:
-        fig.text(0.99, 0.005, env.attribution, ha="right", va="bottom", fontsize=6, color="0.4")
+def attribution(env) -> str:
+    """The data credit a map carries: ``env.attribution`` of an ``Environment``, or the
+    ``attribution`` attribute of a map dataset (the text the map builder wrote)."""
+    if hasattr(env, "attribution"):
+        return str(env.attribution)
+    return str(env.attrs.get("attribution", ""))
+
+
+def credit(fig, env, left: bool = False, width: int | None = None, fontsize: float = 6) -> int:
+    """The map's data attribution in small grey text at the bottom of the figure,
+    wrapped at ``width`` characters if given; returns the number of lines."""
+    text = attribution(env)
+    lines = textwrap.wrap(text, width) if width else [text]
+    x, ha = (0.01, "left") if left else (0.99, "right")
+    fig.text(x, 0.005, "\n".join(lines), ha=ha, va="bottom", fontsize=fontsize, color="0.4")
+    return len(lines)
+
+
+def save_figure(fig, path, env=None, dpi: int = 110, left: bool = False, **savefig_kw) -> None:
+    """Save ``fig`` to ``path`` and close it; with ``env``, first add its data credit
+    (``credit``, at the bottom ``left`` or right)."""
+    import matplotlib.pyplot as plt
+    if env is not None:
+        credit(fig, env, left=left)
+    fig.savefig(path, dpi=dpi, **savefig_kw)
+    plt.close(fig)

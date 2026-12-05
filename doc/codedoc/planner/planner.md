@@ -56,7 +56,7 @@ flowchart LR
 | **Harbour**: a drone that sails into the base cell moors there | otherwise a 3 h step overshoots a 5 km base cell and "reach base" is never certain; same rule in [engine.simulation](../engine/engine.simulation.md) and [engine.batch](../engine/engine.batch.md) |
 | Planner **refuses to start** when the constrained Pr(mission) ≤ `min_mission` | V_ret(s0) = 1 whenever docking at departure is allowed, so the proposal's feasibility test can never fail by itself; the best return probability over the actions that leave is reported as well |
 | Optional **wind sectors** in the weather state (`wind_sectors`) | with three levels only, the policy cannot see the wind direction and the chain loses its persistence; see the results in `data/results/` |
-| Synthetic season map ([engine.environment › synthetic_season](../engine/engine.environment.md#synthetic_season)) | develop and test without spending API quota; real maps plug in unchanged |
+| Synthetic season map ([mapgen.synthetic › synthetic_season](../mapgen/mapgen.synthetic.md#synthetic_season)) | develop and test without spending API quota; real maps plug in unchanged |
 
 ## Modules
 

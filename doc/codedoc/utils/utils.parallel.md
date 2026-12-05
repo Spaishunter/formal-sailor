@@ -32,7 +32,7 @@ The setup is not pickled with every task: the caller puts it into `shared` befor
 
 ## Gotchas
 
-- **Large caches.** Under spawn everything in `shared` is pickled for every worker. Objects with big in-memory caches leave them out of the pickle: `rhplan.runner.ModelStore.__getstate__` drops its model LRU, and the worker reloads models from the disk cache ([rhplan.runner › ModelStore](../rhplan/rhplan.runner.md#modelstore)).
+- **Large caches.** Under spawn everything in `shared` is pickled for every worker. Objects with big in-memory caches leave them out of the pickle: `rhplan.base.runner.ModelStore.__getstate__` drops its model LRU, and the worker reloads models from the disk cache ([rhplan.base.planner › ModelStore](../rhplan/rhplan.base.planner.md#modelstore)).
 - **GPU.** A GPU context does not survive into a worker process. The planners build GPU models in the main process and use numpy in workers ([engine.batch_torch › Gotchas](../engine/engine.batch_torch.md#gotchas)).
 - **Memory.** Each spawned worker holds its own copy of the setup: about 0.9 GB per worker on the 60 × 60 Melissa map. Pick `--workers` to fit the RAM.
 - `shared` is one dict for the whole process. A pipeline that runs a second evaluation (the δ trade-off) updates it before the next `pmap`, which makes a new pool.

@@ -31,7 +31,7 @@ The time-stepping loop: one vessel on one map, fixed step `dt_s`, seeded random 
 | `t_s`, `time`, `x_km`, `y_km` | current state (seconds since the map's first step, `datetime64`, km) |
 | `sog_mps`, `cog_deg` | speed and course over ground of the last step |
 | `status`, `running` | a `Status` |
-| `track` | list of `TrackPoint(t_s, x_km, y_km, heading_deg, speed_mps, sog_mps, cog_deg, damage)`, starting with the initial state |
+| `track` | list of `TrackPoint(t_s, x_km, y_km, heading_deg, speed_mps, sog_mps, cog_deg, damage, twa_deg)`, starting with the initial state; `twa_deg` is the signed true wind angle (`Vessel.true_wind_angle`, + starboard) of the step that ended at the point, from the sample the step used; NaN for the first point and for steps held moored in the base. Only recorded, not used by the physics, so `BatchSim` has no copy |
 | `events` | list of `(t_s, message)`: damage events, repairs, mooring and the reason for stopping |
 | `cell`, `in_base` | current `(iy, ix)`; inside the base cell |
 | `moored`, `harbour` | hold position in the base cell; moor automatically on entering it (default True) |
@@ -40,6 +40,8 @@ The time-stepping loop: one vessel on one map, fixed step `dt_s`, seeded random 
 ### Status
 
 `RUNNING`, `GROUNDED` (entered a `land_mask` cell), `OUT_OF_BOUNDS`, `LOST` (damage reached 1), `END_OF_DATA` (reached the last time step), `NO_DATA` (NaN marine data at the vessel's cell), `HOME` (docked at the base).
+
+`LOST_STATUSES` (a frozenset: `LOST`, `OUT_OF_BOUNDS`, `GROUNDED`, `NO_DATA`) are the statuses that end a mission with the drone lost; both planners' mission runners read it ([planners.utils.mission](../planners-utils/planners.utils.mission.md)).
 
 ### Base cell
 
@@ -62,7 +64,7 @@ Each `step()`:
 
 ## Tests
 
-`tests/test_engine.py`: start on land or off the map raises; pure current drift; a beam reach converges to the polar speed with no sideways drift; grounding; leaving the map; end of data after the expected number of steps; a storm destroys the vessel, reproducibly with a seed. See [testing](../reference/testing.md).
+`tests/test_engine.py`: start on land or off the map raises; pure current drift; a beam reach converges to the polar speed with no sideways drift; the track records the true wind angle (`test_track_records_the_true_wind_angle`); grounding; leaving the map; end of data after the expected number of steps; a storm destroys the vessel, reproducibly with a seed. See [testing](../reference/testing.md).
 
 ## Related
 

@@ -7,13 +7,13 @@ cells of whatever map the planner runs on (``Scenario.resolve``).
 
 from __future__ import annotations
 
-import json
 from dataclasses import asdict, dataclass, field
 from pathlib import Path
 
 import numpy as np
 
 from simulator.engine.environment import Environment
+from simulator.utils.jsonio import read_json
 
 
 @dataclass(frozen=True)
@@ -100,7 +100,7 @@ class Scenario:
 
     @classmethod
     def load(cls, path: str | Path) -> Scenario:
-        return cls.from_dict(json.loads(Path(path).read_text(encoding="utf-8")))
+        return cls.from_dict(read_json(path))
 
     def to_dict(self) -> dict:
         return asdict(self)

@@ -4,7 +4,7 @@ This file provides guidance to Claude Code (claude.ai/code) when working with co
 
 ## Project
 
-Sailing-drone simulator for a university course (Formal Methods in Robotics & AI), built by a team of three. The code is two packages. **`simulator`** holds the **map builder** (`src/simulator/mapbuilder/`, component 1, done), the **engine** (`src/simulator/engine/`: vessels, damage, base cell, simulation loop, and the batch/GPU copies of the physics), the **viewer** (`src/simulator/viewer/`, `sailor-sim`), the policy **evaluation** (`src/simulator/evaluation/`, `eval-policy`: policy vs baselines over maps × seeds, polars + Quarto/LaTeX PDF) and shared **utils** (`src/simulator/utils/`). **`planners`** holds the **planner** (`src/planners/planner/`, `sailor-plan`: the original course proposal's MDP abstraction, synthesis, runtime monitor and evaluation) and **receding-horizon planner** (`src/planners/rhplan/`, `sailor-rhplan`: the updated proposal `doc/reports/proposal2.tex`, daily forecast-driven window MDPs with a loss bound δ). A **forecast layer** for wind (`sailor-map forecasts`, archived GFS runs) and a **Copernicus provider** for large maps (`sailor-map build --provider copernicus`) exist too. Optional later: forecasts for waves and currents, and storm cells. Avoid heavyweight frameworks (no ROS or Gazebo).
+Sailing-drone simulator for a university course (Formal Methods in Robotics & AI), built by a team of three. The code is two packages. **`simulator`** holds the **map builder** (`src/simulator/mapbuilder/`, component 1, done), the **engine** (`src/simulator/engine/`: vessels, damage, base cell, simulation loop, and the batch/GPU copies of the physics), the **map generators** (`src/simulator/mapgen/`: synthetic maps, the behaviour test maps of `eval-maps` one module each, expected best paths), the **viewer** (`src/simulator/viewer/`, `sailor-sim`), the policy **evaluation** (`src/simulator/evaluation/`, `eval-policy`: policy vs baselines over maps × seeds, polars + Quarto/LaTeX PDF) and shared **utils** (`src/simulator/utils/`). **`planners`** holds the **planner** (`src/planners/planner/`, `sailor-plan`: the original course proposal's MDP abstraction, synthesis, runtime monitor and evaluation) and **receding-horizon planner** (`src/planners/rhplan/`, `sailor-rhplan`: the updated proposal `doc/reports/proposal2.tex`, daily forecast-driven window MDPs with a loss bound δ; `base/` is the planner over the reachable states only, `extensions/` the optional coarse states, LP, Pareto sweep, BRUE and benchmarks) and the shared **baselines** (`src/planners/baselines/`: `Policy`, the parent class of every policy, and the baseline policies) and **planner utils** (`src/planners/utils/`: reusable parts such as the forecasts and the geometry over the water cells). A **forecast layer** for wind (`sailor-map forecasts`, archived GFS runs) and a **Copernicus provider** for large maps (`sailor-map build --provider copernicus`) exist too. Optional later: forecasts for waves and currents, and storm cells. Avoid heavyweight frameworks (no ROS or Gazebo).
 
 ## Git: only when explicitly asked
 
@@ -37,7 +37,8 @@ Never commit, push or create a new branch unless the user explicitly asks for th
 
 ```bash
 uv pip install --python .venv -e ".[dev]"   # or pip install -e ".[dev]" inside .venv (Python >= 3.11)
-.venv/bin/pytest                            # all tests; the network is always mocked
+.venv/bin/pytest                            # the fast tests (default skips -m slow); the network is always mocked
+.venv/bin/pytest -m slow                    # the slow ones (best-path searches, Quarto, benchmarks; ~6 min); -m "" runs all
 .venv/bin/pytest tests/test_build.py::test_second_build_makes_zero_network_calls   # one test
 sailor-map build --start 2025-03-01 --end 2025-03-14 --lat 26.5 --lon -91.0 --cell-km 5 --size 30 [--dry-run]
 sailor-map build ... --provider copernicus   # bulk ERA5 + Copernicus Marine; needs ".[copernicus]" and credentials
@@ -50,8 +51,10 @@ sailor-plan synth-season data/maps/synthetic_season.nc             # planner dem
 sailor-plan run data/maps/synthetic_season.nc --scenario data/scenarios/synthetic.json --out data/results/synthetic --workers 6
 sailor-rhplan run data/maps/synthetic_season.nc --scenario data/scenarios/rh_synthetic.json --out data/results/rh_synthetic --workers 6   # updated proposal (proposal2.tex)
 sailor-sim view data/maps/synthetic_season.nc --policy data/results/rh_synthetic --start 2025-10-21   # watch the receding-horizon planner
-eval-policy --policy data/results/rh_synthetic --config data/scenarios/eval_synthetic.yaml --workers 6   # policy vs baselines over maps x seeds, PDF report (needs ".[eval]" + quarto)
-eval-maps && eval-policy --policy data/results/rh_synthetic --config data/scenarios/eval_testmaps.yaml --workers 6   # eight behaviour test maps, a development benchmark (eval-maps --play NAME|all shows the expected best paths)
+eval-policy --policy data/results/coarse_test/fine --config data/scenarios/eval_maps.yaml --baselines waypoint,isochrone --workers 6   # policy vs baselines over maps x seeds, PDF report (needs ".[eval]" + quarto)
+eval-policy --config data/scenarios/eval_maps.yaml --policy P --compare NAME=FOLDER --settings "NAME={window_days: 5}" --baselines all [--preset dev|full]   # the YAML holds only maps/seeds/metrics; agents come from flags; dev (default) = 1 run per agent and map, full = 10
+scripts/eval_policies.sh [dev|full]   # every receding-horizon configuration as flags; then: bash data/results/eval/eval_maps-dev/watch.sh MAP_ID RUN (re-sail a run in the viewer)
+eval-maps && eval-policy --policy data/results/rh_synthetic --config data/scenarios/eval_testmaps.yaml --baselines all --workers 6   # eight behaviour test maps, a development benchmark (eval-maps --play NAME|all shows the expected best paths)
 uv pip install --python .venv -e ".[gpu]"   # optional: PyTorch, GPU rollouts (CUDA / Apple MPS); Intel Arc/XPU: pip install torch --index-url https://download.pytorch.org/whl/xpu
 ```
 
