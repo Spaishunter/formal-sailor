@@ -92,6 +92,7 @@ def test_titles_differ_so_model_caches_do_not_mix():
     assert len(set(titles)) == len(titles)
 
 
+@pytest.mark.slow                  # expected-best-path search: run with pytest -m slow
 def test_two_gaps_needs_the_forecast(envs):
     m, env = MAPS["two_gaps"], envs["two_gaps"]
 
@@ -111,6 +112,7 @@ def test_two_gaps_needs_the_forecast(envs):
     assert env.sample(later, 2.5, n).wind_speed < 1 < 8 < env.sample(later, 2.5, s).wind_speed
 
 
+@pytest.mark.slow                  # expected-best-path search: run with pytest -m slow
 def test_two_gaps_wrong_gap_misses_the_time_limit():
     m = MAPS["two_gaps"]
     wall = m.layout[0]
@@ -194,6 +196,7 @@ def _sailed(env, m, paths):
     return out
 
 
+@pytest.mark.slow                  # expected-best-path search: run with pytest -m slow
 def test_wind_channel_trades_time_for_risk(envs):
     """Departure 3 (the evaluated one): the safe strip is the slow way, the straight line the
     fast one that loses the drone; in between, each looser loss bound buys time."""
@@ -217,6 +220,7 @@ def test_wind_channel_trades_time_for_risk(envs):
     assert len({round(r, 3) for r in rates if r > 1e-3}) >= 4
 
 
+@pytest.mark.slow                  # expected-best-path search: run with pytest -m slow
 def test_storm_maze_needs_the_gaps(envs, paths):
     m, env = MAPS["storm_maze"], envs["storm_maze"]
     for start, sim in zip(m.starts, _sailed(env, m, paths["storm_maze"])):
@@ -229,6 +233,7 @@ def test_storm_maze_needs_the_gaps(envs, paths):
     assert storm_km >= 30                                             # straight across: about 4 h of storm
 
 
+@pytest.mark.slow                  # expected-best-path search: run with pytest -m slow
 def test_turn_back_only_when_the_storm_blocks_the_way(envs, paths):
     m, env = MAPS["turn_back"], envs["turn_back"]
     first, late, none = paths["turn_back"]

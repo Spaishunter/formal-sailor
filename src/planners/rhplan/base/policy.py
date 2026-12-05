@@ -5,7 +5,10 @@ that sail by a plan on the window MDP.
   (``window_plan``), logs it in ``ctx.windows`` and remembers an abort; at
   every MDP step it picks an action index (``choose``; the runtime monitor
   counts the steps outside R_delta) and sails it: one of the K headings, or
-  wait (heave to). Outside the MDP cells it waits.
+  wait (heave to). Outside the MDP cells it waits. With the scenario's
+  ``naive_navigation`` a heading action is a pointer instead, which the
+  controller of ``extensions.navigation`` turns into a heading every engine
+  step from the wind at the drone, as in the window MDP's rollouts.
 - ``RHPolicy`` (``rh-policy``): the planner of the proposal with the risk
   budget (``per_window`` or ``carry``), the shield inside the plan, and the
   abort to the safest policy when the bound cannot be met.
@@ -38,6 +41,9 @@ class MDPPolicy(Policy):
         self.monitor_steps = 0
         self.action = ""
         self.mode = "wait"
+        self.pointer = None              # naive navigation: the action's direction
+        self.nav_state: dict = {}
+        self._nav_key, self._nav = None, None
 
     @property
     def aborted(self) -> bool:
@@ -72,10 +78,28 @@ class MDPPolicy(Policy):
             self.monitor_steps += 1
         return self.choose(ctx, s)
 
+    def navigation(self, sc: RHScenario):
+        """The scenario's naive navigation controller (cached), or None."""
+        if self._nav_key != sc.naive_navigation:
+            self._nav_key, self._nav = sc.naive_navigation, sc.navigation()
+        return self._nav
+
+    def _steer_pointer(self, nav, sim: Simulation) -> None:
+        """Turn the pointer into the heading from the wind at the drone, as the
+        rollouts of the window MDP do every engine step."""
+        one = lambda v: np.array([float(v)])  # noqa: E731
+        h, self.nav_state = nav.steer(one(self.pointer), one(sim.sample().wind_from_deg),
+                                      one(sim.t_s), one(sim.x_km), one(sim.y_km),
+                                      self.nav_state, type(sim.vessel))
+        h = float(h[0])
+        self.steer(sim, h, f"pointer {self.pointer:.0f} deg -> heading {h:.0f} deg ({nav.name})")
+
     def act(self, ctx, sim: Simulation, s: State) -> None:
         if not s.boundary:
             if self.mode == "wait":
                 self.hold(sim)
+            elif self.mode == "pointer":
+                self._steer_pointer(self.navigation(ctx.sc), sim)
             return
         if s.c < 0:
             self.mode = "wait"
@@ -87,8 +111,16 @@ class MDPPolicy(Policy):
             self.hold(sim, "wait")
         else:
             h = float(ctx.sc.headings_deg[a])
-            self.mode = "heading"
-            self.steer(sim, h, f"heading {h:.0f} deg")
+            nav = self.navigation(ctx.sc)
+            if nav is None:
+                self.mode = "heading"
+                self.steer(sim, h, f"heading {h:.0f} deg")
+            else:
+                # a fresh controller state at every step boundary, as in each rollout
+                self.mode, self.pointer = "pointer", h
+                self.nav_state = nav.start(np.array([float(sim.t_s)]), np.array([float(sim.x_km)]),
+                                           np.array([float(sim.y_km)]))
+                self._steer_pointer(nav, sim)
 
 
 @register(baseline=False)

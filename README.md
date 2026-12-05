@@ -213,7 +213,8 @@ update its note in the same commit.
 ## Tests
 
 ```bash
-pytest                                   # everything, ~4 s
+pytest                                   # the fast tests (skips @pytest.mark.slow)
+pytest -m slow                           # the slow ones (~6 min); pytest -m "" runs everything
 pytest tests/test_build.py -k cache      # a subset
 ```
 

@@ -474,6 +474,7 @@ def test_required_failures_exit_non_zero(setup):
 
 
 @pytest.mark.skipif(shutil.which("quarto") is None, reason="quarto not installed")
+@pytest.mark.slow                  # Quarto render: run with pytest -m slow
 def test_report_renders_to_pdf(setup):
     args = cli.parser().parse_args(["--policy", str(setup.policy), "--config", str(setup.config),
                                     "--out", str(setup.tmp / "out"), "--baselines", "wobbly",

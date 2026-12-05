@@ -16,7 +16,7 @@ GPU rollouts. `TorchBatchSim` is a PyTorch copy of [engine.batch](engine.batch.m
 | Name | Meaning |
 |---|---|
 | `TorchBatchSim(env, vessel, water, base_cell=None, dt_s=60, device="auto", dtype=None)` | same constructor as `BatchSim` plus the device; dtype float64 where the device supports it (`supports_float64`), else float32 (MPS, Intel Arc integrated graphics) |
-| `run(t0_s, x0_km, y0_km, heading_deg, damage0, duration_s, rng=None, speed0=None, roll_damage=False, cell_bits=None, edge_margin_km=0, land_margin_km=0, margin_exempt=None)` | same arguments and `BatchResult` as `BatchSim.run`; `roll_damage=True` raises `NotImplementedError` |
+| `run(t0_s, x0_km, y0_km, heading_deg, damage0, duration_s, rng=None, speed0=None, roll_damage=False, cell_bits=None, edge_margin_km=0, land_margin_km=0, margin_exempt=None, steer=None)` | same arguments and `BatchResult` as `BatchSim.run`; `roll_damage=True` raises `NotImplementedError`. `steer` gets tensors of all particles, stopped ones included (their headings are ignored) |
 | `available()`, `resolve_device("auto")`, `default_device()` | re-exported from [utils.device](../utils/utils.device.md) |
 
 PyTorch is optional: `pip install -e ".[gpu]"`.
@@ -38,7 +38,7 @@ The rules are those of [engine.batch › How it works](engine.batch.md#how-it-wo
 
 ## Tests
 
-`test_torch_batch_matches_numpy[cpu]` (identical to numpy), `[cuda]`, `[xpu]`, `[mps]` (each skipped without that GPU), and `test_device_selection_and_precision` in `tests/test_rhplan.py`. See [testing](../reference/testing.md).
+`test_torch_batch_matches_numpy[cpu]` (identical to numpy), `[cuda]`, `[xpu]`, `[mps]` (each skipped without that GPU), and `test_device_selection_and_precision` in `tests/test_rhplan.py`; `test_torch_steer_matches_numpy` (each navigation controller, CPU) in `tests/test_navigation.py`. See [testing](../reference/testing.md).
 
 ## Related
 

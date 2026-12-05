@@ -72,6 +72,7 @@ class ModelStore:
                        if sc.coarsen else {}),
                     **(dict(late=[list(sc.late_step_hours), sc.late_est_dt_s])
                        if sc.late_step_hours else {}),
+                    **({"nav": sc.navigation().settings()} if sc.naive_navigation else {}),
                     # synthetic draws (also the archive's waves and currents): models
                     # built from older draws are not reused
                     **({"draws": SYNTHETIC_DRAWS} if self.fc.kind in ("synthetic", "archive") else {}))

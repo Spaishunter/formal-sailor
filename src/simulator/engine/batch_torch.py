@@ -124,9 +124,11 @@ class TorchBatchSim:
     def run(self, t0_s, x0_km, y0_km, heading_deg, damage0, duration_s: float, rng=None,
             speed0=None, roll_damage: bool = False, cell_bits: np.ndarray | None = None,
             edge_margin_km: float = 0.0, land_margin_km: float = 0.0,
-            margin_exempt: np.ndarray | None = None) -> BatchResult:
+            margin_exempt: np.ndarray | None = None, steer=None) -> BatchResult:
         """Same arguments and result as ``BatchSim.run``; only
-        ``roll_damage=False`` (hazard integration) is implemented."""
+        ``roll_damage=False`` (hazard integration) is implemented. ``steer``
+        receives tensors (stopped particles included; their headings are
+        ignored)."""
         if roll_damage:
             raise NotImplementedError("TorchBatchSim integrates the hazard; use BatchSim for rolls")
         torch = self.torch
@@ -153,6 +155,7 @@ class TorchBatchSim:
             bits = cb[iy * self.nx + ix]
         speed = None if speed0 is None else f(np.broadcast_to(speed0, (n,))).clone()
         dt_h = self.dt_s / 3600.0
+        nav = steer.start(t.clone(), x.clone(), y.clone()) if steer is not None else None
         near = None
         if land_margin_km > 0:
             nr = near_land_raster(np.asarray(self.water.cpu()).reshape(self.ny, self.nx),
@@ -162,7 +165,11 @@ class TorchBatchSim:
         for _ in range(int(round(duration_s / self.dt_s))):
             s = self._sample(t, iy, ix)
             wind_from = torch.rad2deg(torch.atan2(s["wind_from_e"], s["wind_from_n"])) % 360.0
-            heading = torch.where(wait, wind_from, hd)
+            if nav is None:
+                heading = torch.where(wait, wind_from, hd)
+            else:
+                h_nav, nav = steer.steer(hd, wind_from, t, x, y, nav, self.v)
+                heading = torch.where(wait, wind_from, h_nav)
             target = self._target_speed(s, heading, damage)
             if speed is None:
                 speed = target.clone()
