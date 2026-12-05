@@ -3,6 +3,8 @@ are synthetic, models hand-built or estimated on ~8 x 8 cells."""
 
 from __future__ import annotations
 
+from pathlib import Path
+
 import numpy as np
 import pytest
 import scipy.sparse as sp
@@ -756,6 +758,20 @@ def test_store_keys_reachable_models_by_cell(small, season):
     m2 = store.get(env.times[48], (rs.base + 5) % rs.n_cells)
     assert m2 is not m1 and m2.meta["origin"] != rs.base
 
+
+
+def test_store_keeps_its_model_when_another_process_saved_it(small, season, tmp_path, monkeypatch):
+    # Windows: os.replace onto a model file another worker has open raises PermissionError
+    env, rs, sc = small["env"], small["rs"], small["sc"]
+    store = ModelStore(make_forecaster(season, sc.forecast), rs, sc, cache_dir=tmp_path)
+
+    def busy(self, target):
+        Path(target).write_bytes(b"saved by another worker")
+        raise PermissionError(5, "Access is denied")
+    monkeypatch.setattr(Path, "replace", busy)
+    m = store.get(env.times[48])
+    assert m.T and not list(store.dir.glob("*.tmp.npz"))
+    assert store.get(env.times[48]) is m
 
 # --- the naive tacking sailor -------------------------------------------------------------
 def _naive_runner(ds, base, cps, **kw):

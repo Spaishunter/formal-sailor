@@ -123,7 +123,14 @@ class ModelStore:
                 # once (missions in parallel, eval-policy) each rename a complete file
                 tmp = path.with_name(f"{key}.{os.getpid()}.tmp.npz")
                 m.save(tmp)
-                tmp.replace(path)
+                try:
+                    tmp.replace(path)
+                except PermissionError:
+                    # Windows: another process saved the same model and has it open
+                    # (os.replace cannot overwrite an open file); keep ours in memory
+                    tmp.unlink(missing_ok=True)
+                    if not path.exists():
+                        raise
         self.mem[key] = m
         while len(self.mem) > self.keep:
             self.mem.popitem(last=False)

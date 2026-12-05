@@ -52,13 +52,13 @@ The drone departs moored in the base cell (with `base_repair`) at `start_time`. 
 
 ## Gotchas
 
-- The disk cache is safe for concurrent writers: a model is saved to a temporary file per process (`<key>.<pid>.tmp.npz`) and renamed, so workers that build the same model at the same time (e.g. `eval-policy --workers N` without prebuilt models) do not trip over each other.
+- The disk cache is safe for concurrent writers: a model is saved to a temporary file per process (`<key>.<pid>.tmp.npz`) and renamed, so workers that build the same model at the same time (e.g. `eval-policy --workers N` without prebuilt models) do not trip over each other. On Windows the rename fails (PermissionError) when another worker saved the same model and has the file open; the store then drops its temporary file and keeps its own copy in memory.
 - Mission start times must lie on the replanning lattice of the other missions (`start_every_h` a multiple of `replan_hours`) for the models to be shared.
 - With `budget = "carry"` the window bound shrinks with each day, so a long mission may end in an abort once the budget is spent; that is the intended behaviour of a whole-mission guarantee.
 
 ## Tests
 
-`test_controllers_and_levels_run`, `test_carry_budget_shrinks_the_window_bound`, `test_store_keys_reachable_models_by_cell`, `test_coarse_settings_are_checked_and_key_the_store`, `test_damage_overrides_change_the_model_and_its_cache_key`, `test_mission_runner_sails_the_true_damage_model`, `test_naive_tacks_upwind_on_a_timer`, `test_naive_sails_around_an_island`. See [testing](../reference/testing.md).
+`test_controllers_and_levels_run`, `test_carry_budget_shrinks_the_window_bound`, `test_store_keys_reachable_models_by_cell`, `test_coarse_settings_are_checked_and_key_the_store`, `test_damage_overrides_change_the_model_and_its_cache_key`, `test_mission_runner_sails_the_true_damage_model`, `test_store_keeps_its_model_when_another_process_saved_it`, `test_naive_tacks_upwind_on_a_timer`, `test_naive_sails_around_an_island`. See [testing](../reference/testing.md).
 
 ## Related
 
