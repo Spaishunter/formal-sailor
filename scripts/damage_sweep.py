@@ -10,6 +10,10 @@ thresholds kept, and every agent sails against that "true" damage model:
                   (version B, misspecification; the same as ``policy`` at f = 1)
 - the comparison controllers (waypoint, threshold, naive, isochrone, line-following)
 
+With ``--param NAME`` (one of ``DAMAGE_PARAMS``, e.g. ``damage_gust_limit_mps``)
+the sweep instead sets that parameter to each of ``--values`` and keeps the
+others nominal.
+
 Each factor is one eval-policy run in ``<out>/runs/f<f>``, with its config in
 ``<out>/configs`` and the map scenarios (``damage`` set) in ``<out>/scenarios``;
 ``<out>/summary.csv`` and ``<out>/per_map.csv`` collect the success and loss
@@ -19,6 +23,8 @@ rates of all runs. Run from the repository root:
         --base-config data/scenarios/eval_step_hours.yaml \
         --maps maze,storm_window,wind_channel,storm_maze,turn_back \
         --factors 0.25,0.5,1,2,4 --out data/results/eval/damage_sweep --workers 5
+
+    python scripts/damage_sweep.py --policy data/results/diag/maze         --param damage_gust_limit_mps --values 16,19,22,26,30,34         --out data/results/eval/damage_sweep_gust_limit --workers 5
 
 ``--summarize-only`` rebuilds the CSV files from the finished runs.
 """
@@ -33,20 +39,34 @@ from pathlib import Path
 import polars as pl
 import yaml
 
-from simulator.engine import VESSELS
+from simulator.engine import DAMAGE_PARAMS, VESSELS
 
+COLUMN = "factor"            # the summary column of the swept setting
 SCALED = ("damage_base_per_h", "damage_gust_coeff", "damage_wave_coeff")
 CONTROLLERS = ("waypoint", "threshold", "naive", "isochrone", "line-following")
 
 
+PARAM: str | None = None      # --param: sweep this parameter's value instead of scaling the rates
+
+
 def tag(f: float) -> str:
-    return f"f{f:g}"
+    return f"{'v' if PARAM else 'f'}{f:g}"
+
+
+def label(f: float) -> str:
+    return f"{PARAM.removeprefix('damage_')}={f:g}" if PARAM else f"damage rates x{f:g}"
+
+
+def is_nominal(f: float, vessel: str = "saildrone") -> bool:
+    return f == (float(getattr(VESSELS[vessel], PARAM)) if PARAM else 1.0)
 
 
 def scaled(vessel: str, f: float) -> dict[str, float]:
-    """The damage overrides for factor ``f`` ({} at f = 1)."""
+    """The damage overrides for setting ``f`` ({} for the nominal model)."""
     base = VESSELS[vessel]
-    return {} if f == 1 else {k: float(getattr(base, k)) * f for k in SCALED}
+    if is_nominal(f, vessel):
+        return {}
+    return {PARAM: f} if PARAM else {k: float(getattr(base, k)) * f for k in SCALED}
 
 
 def write_config(base_cfg: dict, maps: list[str], f: float, policy: Path, out: Path) -> Path:
@@ -60,20 +80,20 @@ def write_config(base_cfg: dict, maps: list[str], f: float, policy: Path, out: P
         sc = json.loads(Path(m["scenario"]).read_text(encoding="utf-8"))
         dmg = scaled(sc.get("vessel", "saildrone"), f)
         sc["damage"], sc["true_damage"] = dmg, {}
-        sc["name"] = f"{sc.get('name', m['id'])} (damage rates x{f:g})"
+        sc["name"] = f"{sc.get('name', m['id'])} ({label(f)})"
         p = out / "scenarios" / tag(f) / f"{m['id']}.json"
         p.parent.mkdir(parents=True, exist_ok=True)
         p.write_text(json.dumps(sc, indent=2), encoding="utf-8")
         cfg_maps.append({**m, "source": str(Path(m["source"]).resolve()), "scenario": str(p.resolve())})
     baselines = []
-    if f != 1:
+    if not is_nominal(f):
         true = scaled("saildrone", f)
         baselines.append({"name": "rh-nominal", "policy": str(policy.resolve()),
                           "settings": {"damage": {}, "true_damage": true}})
     baselines += [{"name": c, "controller": c} for c in CONTROLLERS]
     cfg = {"maps": cfg_maps, "baselines": baselines, "metrics": base_cfg.get("metrics"),
            "report": {**(base_cfg.get("report") or {}),
-                      "title": f"Damage rates x{f:g} (planner with the true and the nominal damage model)"}}
+                      "title": f"{label(f).capitalize()} (planner with the true and the nominal damage model)"}}
     p = out / "configs" / f"{tag(f)}.yaml"
     p.parent.mkdir(parents=True, exist_ok=True)
     p.write_text("# written by scripts/damage_sweep.py\n" + yaml.safe_dump(cfg, sort_keys=False),
@@ -86,10 +106,10 @@ def summarize(out: Path, factors: list[float]) -> pl.DataFrame:
     for f in factors:
         m = out / "runs" / tag(f) / "metrics" / "episode_metrics.parquet"
         if not m.exists():
-            print(f"  no results for x{f:g} ({m})")
+            print(f"  no results for {label(f)} ({m})")
             continue
-        d = pl.read_parquet(m).with_columns(factor=pl.lit(f))
-        if f == 1:      # B is A at the nominal factor
+        d = pl.read_parquet(m).with_columns(pl.lit(f).alias(COLUMN))
+        if is_nominal(f):      # B is A at the nominal factor
             d = pl.concat([d, d.filter(pl.col("agent") == "policy").with_columns(agent=pl.lit("rh-nominal"))])
         frames.append(d)
     if not frames:
@@ -98,8 +118,8 @@ def summarize(out: Path, factors: list[float]) -> pl.DataFrame:
     rates = [pl.len().alias("n"), pl.col("success_rate").mean().round(3).alias("success"),
              pl.col("loss_rate").mean().round(3).alias("loss"),
              pl.col("final_damage").mean().round(3).alias("final_damage")]
-    summary = eps.group_by("factor", "agent").agg(rates).sort("agent", "factor")
-    per_map = eps.group_by("factor", "map", "agent").agg(rates).sort("map", "agent", "factor")
+    summary = eps.group_by(COLUMN, "agent").agg(rates).sort("agent", COLUMN)
+    per_map = eps.group_by(COLUMN, "map", "agent").agg(rates).sort("map", "agent", COLUMN)
     summary.write_csv(out / "summary.csv")
     per_map.write_csv(out / "per_map.csv")
     eps.write_parquet(out / "episodes.parquet")
@@ -111,12 +131,18 @@ def main(argv: list[str] | None = None) -> int:
     p.add_argument("--policy", type=Path, required=True, help="any sailor-rhplan run folder")
     p.add_argument("--base-config", type=Path, default=Path("data/scenarios/eval_step_hours.yaml"))
     p.add_argument("--maps", default="maze,storm_window,wind_channel,storm_maze,turn_back")
-    p.add_argument("--factors", default="0.25,0.5,1,2,4")
+    p.add_argument("--factors", default="0.25,0.5,1,2,4", help="rate factors (without --param)")
+    p.add_argument("--param", choices=DAMAGE_PARAMS, help="sweep this parameter's value instead")
+    p.add_argument("--values", help="values of --param")
     p.add_argument("--out", type=Path, default=Path("data/results/eval/damage_sweep"))
     p.add_argument("--workers", type=int, default=4)
     p.add_argument("--summarize-only", action="store_true")
     a = p.parse_args(argv)
-    factors = [float(x) for x in a.factors.split(",")]
+    global PARAM, COLUMN
+    if bool(a.param) != bool(a.values):
+        p.error("--param and --values go together")
+    PARAM, COLUMN = a.param, (a.param.removeprefix("damage_") if a.param else "factor")
+    factors = [float(x) for x in (a.values or a.factors).split(",")]
     maps = [m.strip() for m in a.maps.split(",") if m.strip()]
     a.out.mkdir(parents=True, exist_ok=True)
     if not a.summarize_only:
@@ -124,11 +150,11 @@ def main(argv: list[str] | None = None) -> int:
         base_cfg = yaml.safe_load(a.base_config.read_text(encoding="utf-8"))
         for f in factors:
             cfg = write_config(base_cfg, maps, f, a.policy, a.out)
-            print(f"== damage rates x{f:g}: {cfg}", flush=True)
+            print(f"== {label(f)}: {cfg}", flush=True)
             rc = eval_policy(["--policy", str(a.policy), "--config", str(cfg), "--out",
                               str(a.out / "runs" / tag(f)), "--workers", str(a.workers), "--no-report"])
             if rc:
-                print(f"eval-policy failed for x{f:g} (exit {rc})", file=sys.stderr)
+                print(f"eval-policy failed for {label(f)} (exit {rc})", file=sys.stderr)
                 return rc
     s = summarize(a.out, factors)
     with pl.Config(tbl_rows=100, tbl_cols=10):
