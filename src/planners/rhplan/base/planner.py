@@ -21,7 +21,7 @@ from ...utils.forecast import SYNTHETIC_DRAWS, Forecaster
 from ...planner.scenario import ResolvedScenario
 from .abstraction import WindowModel, build_window
 from .config import RHScenario
-from .synth import Progress, WindowPlan, solve_safety, synthesize
+from .synth import Progress, WindowPlan, pr_progress, solve_safety, synthesize
 
 
 def time_key(when) -> str:
@@ -122,18 +122,41 @@ class RHPlanner:
         self.store, self.rs, self.sc = store, rs, sc
         self.prog = Progress.build(rs, sc, cell_km)
 
+    def progress(self, s0: tuple[int, int, int]) -> Progress:
+        """The progress (mission automaton and end-of-window value) of a window from s0:
+        with ``progress_mode = "subgoal"`` the window's progress state is the goal."""
+        if self.sc.progress_mode == "subgoal":
+            return self.prog.for_window(s0[0], s0[2], self.sc.subgoal_leg_km)
+        return self.prog
+
+    def with_progress(self, model: WindowModel, plan: WindowPlan) -> WindowPlan:
+        """``plan`` with ``pr_progress``: Pr(the window's progress state, or the next
+        checkpoint, by its end), whatever ``progress_mode`` the plan maximised; and
+        ``pr_progress_exec``, the same by the next replan (what a mission observes)."""
+        goal = self.goal(plan.s0)
+        plan.pr_progress = pr_progress(model, self.prog, plan, goal)
+        plan.pr_progress_exec = pr_progress(model, self.prog, plan, goal, self.sc.replan_steps)
+        return plan
+
+    def goal(self, s0: tuple[int, int, int]) -> np.ndarray:
+        """The progress state of a window from s0 = (k, d, c): bool [C]."""
+        return self.prog.subgoal(s0[0], s0[2], self.sc.subgoal_leg_km)
+
     def plan(self, when, s0: tuple[int, int, int], delta: float) -> WindowPlan:
         model = self.store.get(when, s0[2])
+        prog = self.progress(s0)
         if self.sc.method == "lp":
             from ..extensions.lp import solve_lp
-            return solve_lp(model, self.prog, s0, delta, self.sc.time_discount, shield=True,
+            plan = solve_lp(model, prog, s0, delta, self.sc.time_discount, shield=True,
                             exec_steps=self.sc.replan_steps, time_weight=self.sc.time_weight)
-        return synthesize(model, self.prog, s0, delta, self.sc.time_discount,
-                          exec_steps=self.sc.replan_steps, time_weight=self.sc.time_weight)
+        else:
+            plan = synthesize(model, prog, s0, delta, self.sc.time_discount,
+                              exec_steps=self.sc.replan_steps, time_weight=self.sc.time_weight)
+        return self.with_progress(model, plan)
 
     def safe_plan(self, when, s0: tuple[int, int, int], delta: float, reason: str) -> WindowPlan:
         model = self.store.get(when, s0[2])
         V, pi = solve_safety(model)
         p = WindowPlan(model.issue, delta, s0, V, pi, aborted=True, reason=reason)
         p.pr_lost = float(1 - V[0, s0[1], s0[2]])
-        return p
+        return self.with_progress(model, p)

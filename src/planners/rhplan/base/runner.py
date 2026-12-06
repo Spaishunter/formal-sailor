@@ -28,7 +28,7 @@ from ...utils.mission import MissionRunnerBase
 from .abstraction import n_damage_levels
 from .config import RHScenario
 from .planner import ModelStore, RHPlanner, time_key
-from .policy import RHPolicy
+from .policy import RHPolicy, close_window
 from .synth import sample_step
 
 @dataclass(kw_only=True)
@@ -163,6 +163,8 @@ class RHMissionRunner(MissionRunnerBase):
             outcome = "aborted"
         r = self.result
         r.outcome, r.lost_reason, r.k_final = outcome, reason, self.k
+        st = self.state()
+        close_window(self.ctx, self.k, st.c, alive=outcome != "lost")
         r.monitor_steps = getattr(self.controller, "monitor_steps", 0)
         return self._close()
 
@@ -275,6 +277,7 @@ def run_mission_mdp(rs: ResolvedScenario, sc: RHScenario, store: ModelStore, pla
             break
         mask, d, c = out
         k = int(planner.prog.kp[k, mask])
+    close_window(ctx, k, c, alive=outcome != "lost")
     if k >= m:
         outcome = "success"
     elif outcome == "timeout" and ctl.aborted:

@@ -28,7 +28,7 @@ as a graph fixed point on the support of the lambda_0 = 0 model, for comparison.
 
 from __future__ import annotations
 
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 
 import numpy as np
 import scipy.sparse as sp
@@ -51,6 +51,9 @@ class Progress:
     kp: np.ndarray              # int [m + 1, 2^m]: k after passing the checkpoints in a mask
     terminal: np.ndarray        # float [m + 1, C]: value of ending a window in (k, c)
     start_k: int                # k at departure (the start cell may be a checkpoint)
+    dist: np.ndarray | None = None      # float [m, C]: distance over water to checkpoint k
+    leg: np.ndarray | None = None       # float [m]: length of leg k (from the previous checkpoint)
+    theta: float = 0.0                  # terminal_weight
 
     @property
     def n_k(self) -> int:
@@ -70,13 +73,16 @@ class Progress:
         start = rs.base if start_cell is None else start_cell
         dist = water_distances(rs, cell_km)
         term = np.zeros((m + 1, C))
+        legs = np.full(m, float(cell_km))
+        for k in range(m):
+            prev = (np.array([start]) if k == 0 else np.flatnonzero(rs.checkpoint_cells[k - 1]))
+            leg = max(float(np.min(dist[k][prev])), cell_km)
+            legs[k] = leg if np.isfinite(leg) else cell_km
         if sc.progress_mode != "none":
             for k in range(m):
-                prev = (np.array([start]) if k == 0 else np.flatnonzero(rs.checkpoint_cells[k - 1]))
-                leg = max(float(np.min(dist[k][prev])), cell_km)
-                if not np.isfinite(leg):
-                    leg = cell_km
-                if sc.progress_mode == "clip":
+                leg = legs[k]
+                # "subgoal" scores like "clip"; for_window replaces the row of the window's k
+                if sc.progress_mode in ("clip", "subgoal"):
                     frac = np.clip(1.0 - dist[k] / leg, 0.0, 1.0)
                 elif sc.progress_mode == "potential":
                     frac = np.where(np.isfinite(dist[k]), 1.0 / (1.0 + dist[k] / leg), 0.0)
@@ -88,7 +94,49 @@ class Progress:
                 term[k] = sc.terminal_weight * (k + np.nan_to_num(frac, nan=0.0)) / max(m, 1)
         term[m] = 1.0
         mask0 = sum(1 << i for i, cp in enumerate(rs.checkpoint_cells) if cp[start])
-        return cls(m, kp, term, int(kp[0, mask0]))
+        return cls(m, kp, term, int(kp[0, mask0]), dist, legs, float(sc.terminal_weight))
+
+    def subgoal(self, k: int, c: int, leg_km: float) -> np.ndarray:
+        """bool [C]: the progress state of a window that starts in (k, c): the cells at
+        least ``leg_km`` closer over water to checkpoint k than c (at least the
+        checkpoint itself). All False when k is past the last checkpoint."""
+        if k >= self.n_cp:
+            return np.zeros(self.terminal.shape[1], dtype=bool)
+        d = self.dist[k]
+        return np.isfinite(d) & (d <= max(float(d[c]) - leg_km, 0.0))
+
+    def for_window(self, k: int, c: int, leg_km: float) -> Progress:
+        """The progress of a window from (k, c) with the end-of-window value of the
+        progress state (``progress_mode = "subgoal"``): ending the window anywhere in it
+        is worth SUBGOAL_VALUE of a leg, elsewhere SUBGOAL_SHAPING times the "clip"
+        fraction (at most SUBGOAL_SHAPING), so the plan maximises Pr(reaching it) and
+        only then the distance. Passing checkpoint k is worth a whole leg, more than any
+        cell of the row (rows > k unchanged)."""
+        if k >= self.n_cp:
+            return self
+        goal = self.subgoal(k, c, leg_km)
+        frac = np.nan_to_num(np.clip(1.0 - self.dist[k] / self.leg[k], 0.0, 1.0), nan=0.0)
+        row = np.where(goal, SUBGOAL_VALUE, SUBGOAL_SHAPING * frac)
+        term = self.terminal.copy()
+        term[k] = self.theta * (k + row) / max(self.n_cp, 1)
+        return replace(self, terminal=term)
+
+
+#: end-of-window value (in legs) of the progress state, and the weight of the "clip"
+#: fraction outside it (``Progress.for_window``): SUBGOAL_SHAPING < SUBGOAL_VALUE < 1
+SUBGOAL_VALUE = 0.5
+SUBGOAL_SHAPING = 0.1
+
+
+def pr_progress(model: WindowModel, prog: Progress, plan: WindowPlan, goal: np.ndarray,
+                steps: int | None = None) -> float:
+    """Pr(the drone is in the progress state ``goal`` or past checkpoint k0 after ``steps``
+    steps (default: the end of the window), alive), under the plan (aborted plans: pi_safe)."""
+    k0 = plan.s0[0]
+    if k0 >= prog.n_cp:
+        return 1.0
+    dist = forward_eval(model, prog, plan, steps)["dist"]        # [n_k, D, C]
+    return float(dist[k0 + 1:].sum() + dist[k0][:, goal].sum())
 
 
 # --- plans ---------------------------------------------------------------------------
@@ -109,6 +157,8 @@ class WindowPlan:
     value: float = 0.0                          # J at s0
     expected_steps: float = 0.0                 # E[active steps] within the window
     pr_lost_exec: float = 0.0                   # Pr(lost) during the executed part
+    pr_progress: float | None = None            # Pr(progress state or next checkpoint by the window's end)
+    pr_progress_exec: float | None = None       # the same by the end of the executed part (the next replan)
     method: str = "lagrange"
     info: dict = field(default_factory=dict)
 

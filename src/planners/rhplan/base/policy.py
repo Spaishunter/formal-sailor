@@ -27,6 +27,18 @@ from .config import RHScenario
 from .synth import WindowPlan, forward_eval
 
 
+def close_window(ctx, k: int, c: int, alive: bool) -> None:
+    """Fill in ``progressed`` of the last window in ``ctx.windows``: whether the drone,
+    at the next replan or at the end of the mission, is alive and past the window's
+    checkpoint or in its progress state (``RHPlanner.goal``). The observed side of
+    ``pr_progress_exec``."""
+    if not ctx.windows or ctx.windows[-1].get("progressed") is not None or ctx.planner is None:
+        return
+    w = ctx.windows[-1]
+    goal = ctx.planner.goal((w["k"], w["d"], w["c"]))
+    w["progressed"] = bool(alive and (k > w["k"] or (c >= 0 and goal[c])))
+
+
 class MDPPolicy(Policy):
     """Parent of the policies that act on a window MDP (see the module). A child
     implements ``window_plan`` and ``choose``."""
@@ -61,14 +73,17 @@ class MDPPolicy(Policy):
     # --- the loop -----------------------------------------------------------------------------------
     def replan(self, ctx, s: State) -> None:
         s0 = (s.k, s.d, max(s.c, 0))
+        close_window(ctx, s.k, s.c, alive=True)
         was_aborted = self._aborted
         self.plan = plan = self.window_plan(ctx, s, s0)
         if plan.aborted and not was_aborted:
             self._aborted = True
             ctx.log.append((s.step * ctx.sc.step_hours, f"abort: {plan.reason}"))
-        ctx.windows.append(dict(issue=minute_str(ctx.issue), step=s.step, k=s.k, d=s.d, delta=plan.delta,
-                                mu=plan.mu, pr_mis=plan.pr_mis, pr_lost=plan.pr_lost,
-                                pr_lost_exec=plan.pr_lost_exec, lowest_loss=plan.lowest_loss,
+        ctx.windows.append(dict(issue=minute_str(ctx.issue), step=s.step, k=s.k, d=s.d, c=s0[2],
+                                delta=plan.delta, mu=plan.mu, pr_mis=plan.pr_mis, pr_lost=plan.pr_lost,
+                                pr_lost_exec=plan.pr_lost_exec, pr_progress=plan.pr_progress,
+                                pr_progress_exec=plan.pr_progress_exec, progressed=None,
+                                lowest_loss=plan.lowest_loss,
                                 aborted=plan.aborted, value=plan.value))
 
     def decide(self, ctx, s: State) -> int:
