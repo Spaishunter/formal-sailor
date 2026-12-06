@@ -348,6 +348,30 @@ def test_windows_record_whether_they_made_progress(small):
     if r.outcome == "lost":
         assert r.windows[-1]["progressed"] is False
 
+
+def test_close_window_leaves_legs_it_cannot_judge_open(small):
+    from types import SimpleNamespace
+    from planners.rhplan.base.policy import close_window
+    sc, pl = small["sc"], small["planner"]
+    goal = np.zeros(small["rs"].n_cells, bool)
+    goal[3] = True
+    plan = SimpleNamespace(goal=goal)
+
+    def ctx(c=5):
+        return SimpleNamespace(planner=pl, sc=sc, windows=[dict(step=0, k=0, d=0, c=c, progressed=None)])
+    x = ctx(); close_window(x, plan, 0, 3, alive=True, step=sc.replan_steps)
+    assert x.windows[-1]["progressed"] is True                          # in the progress state at the replan
+    x = ctx(); close_window(x, plan, 0, 4, alive=True, step=sc.replan_steps)
+    assert x.windows[-1]["progressed"] is False
+    x = ctx(); close_window(x, plan, 0, 3, alive=True, step=sc.replan_steps - 1)
+    assert x.windows[-1]["progressed"] is None                          # cut short by a timeout: not judged
+    x = ctx(); close_window(x, plan, 1, 4, alive=True, step=1)
+    assert x.windows[-1]["progressed"] is True                          # passed the checkpoint early
+    x = ctx(); close_window(x, plan, 0, 3, alive=False, step=1)
+    assert x.windows[-1]["progressed"] is False                         # lost
+    x = ctx(c=-1); close_window(x, plan, 0, 3, alive=True, step=sc.replan_steps)
+    assert x.windows[-1]["progressed"] is None                          # planned off the MDP cells
+
 def test_runner_records_where_the_plans_expect_the_drone(small):
     from planners.rhplan.base.runner import RHMissionRunner
     env, rs, sc, store, pl = (small[k] for k in ("env", "rs", "sc", "store", "planner"))
@@ -1258,6 +1282,65 @@ def test_subgoal_value_ranks_checkpoint_over_progress_state_over_the_rest(small)
     np.testing.assert_array_equal(w.terminal[1:], prog.terminal[1:])
     assert prog.for_window(m, c0, 10.0) is prog
 
+
+
+def test_weighted_water_distances():
+    from planners.utils.geometry import water_distances
+    env = Environment(synthetic_season())
+    sc = RHScenario(base_xy_km=(-9.0, -3.0), checkpoints=((0.0, 15.0),), forecast=ForecastSpec(kind="synthetic"))
+    rs = sc.resolve(env)
+    d = water_distances(rs, env.cell_km)
+    np.testing.assert_allclose(water_distances(rs, env.cell_km, np.ones(rs.n_cells)), d)
+    np.testing.assert_allclose(water_distances(rs, env.cell_km, np.full(rs.n_cells, 3.0)), 3.0 * d)
+    cost = np.ones(rs.n_cells)
+    cost[rs.base] = 101.0                       # leaving the base costs 50 extra cells of length
+    dw = water_distances(rs, env.cell_km, cost)
+    assert dw[0][rs.base] >= d[0][rs.base] + 50 * env.cell_km - 1e-9
+    assert np.all(dw >= d - 1e-9)
+
+
+class _StormForecast:
+    """A store stand-in: calm everywhere, gusts of ``gust`` m/s in ``cells``."""
+
+    def __init__(self, rs, cells, gust=32.0, hours=24):
+        import xarray as xr
+        g = np.zeros((hours, *rs.index.shape), np.float32)
+        iy, ix = rs.cells[cells].T
+        g[:, iy, ix] = gust
+        self.ds = xr.Dataset({"wind_gusts": (("time", "y", "x"), g),
+                              "wave_height": (("time", "y", "x"), np.zeros_like(g))})
+        self.calls = 0
+
+    def forecast(self, when):
+        self.calls += 1
+        return self.ds
+
+
+def test_weather_aware_progress_state_counts_storms_as_detours(small):
+    env, rs, sc = small["env"], small["rs"], small["sc"]
+    base = RHPlanner(small["store"], rs, sc.replace(progress_mode="subgoal", subgoal_km=10.0), env.cell_km)
+    when = env.times[48]
+    assert base.window_dist(when) is base.prog.dist                     # subgoal_risk_km = 0: water only
+    wsc = sc.replace(progress_mode="subgoal", subgoal_km=10.0, subgoal_risk_km=100.0)
+    pl = RHPlanner(small["store"], rs, wsc, env.cell_km)
+    d = pl.prog.dist[0]
+    # a storm over the cells that are 5-15 km closer to checkpoint 0 than the base
+    band = np.flatnonzero(np.isfinite(d) & (d < d[rs.base] - 5.0) & (d > d[rs.base] - 15.0))
+    assert band.size
+    pl.store = _StormForecast(rs, band)
+    dw = pl.window_dist(when)
+    assert pl.window_dist(when) is dw and pl.store.calls == 1             # one per issue time
+    assert np.all(dw >= pl.prog.dist - 1e-9)
+    assert dw[0][rs.base] > d[rs.base] + 20.0                              # crossing the storm is a detour
+    calm = RHPlanner(small["store"], rs, wsc, env.cell_km)
+    calm.store = _StormForecast(rs, band, gust=0.0)
+    np.testing.assert_allclose(calm.window_dist(when), calm.prog.dist, rtol=5e-3)  # only the base rate
+    goal = pl.goal((0, 0, rs.base), when)
+    np.testing.assert_array_equal(goal, pl.prog.subgoal(0, rs.base, 10.0, dw))
+    w = pl.progress((0, 0, rs.base), when)
+    assert np.allclose(w.terminal[0][goal], pl.prog.theta * SUBGOAL_VALUE / pl.prog.n_cp)
+    with pytest.raises(ValueError, match="subgoal_risk_km"):
+        sc.replace(subgoal_risk_km=-1.0).check()
 
 def test_pr_progress_is_exact_on_the_line():
     model, _ = line_window(H=3, p_slip=0.2, danger=())

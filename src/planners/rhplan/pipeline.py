@@ -198,8 +198,8 @@ def run_rh_pipeline(ds: xr.Dataset, sc: RHScenario, out_dir: str | Path, workers
     fc_first = store.forecast(first)
     model0 = build_window(fc_first, rs, sc, with_zero=True, device=device, origin=rs.base)
     s0 = (planner.prog.start_k, 0, rs.base)
-    plan0 = planner.with_progress(model0, synthesize(model0, planner.progress(s0), s0, sc.plan_delta,
-                                                     sc.time_discount, exec_steps=sc.replan_steps))
+    plan0 = planner.with_progress(model0, synthesize(model0, planner.progress(s0, first), s0, sc.plan_delta,
+                                                     sc.time_discount, exec_steps=sc.replan_steps), first)
     fe = forward_eval(model0, planner.prog, plan0)
     AS = almost_sure_safe(model0)
     R = plan0.V_safe >= 1 - sc.plan_delta
@@ -243,7 +243,7 @@ def run_rh_pipeline(ds: xr.Dataset, sc: RHScenario, out_dir: str | Path, workers
     windows = []
     for r in rows:
         for w in r.pop("_windows"):
-            windows.append(dict(w, level=r["level"], run=r["run"], rep=r["rep"]))
+            windows.append(dict(w, controller=r["controller"], level=r["level"], run=r["run"], rep=r["rep"]))
     rows.sort(key=lambda r: (r["level"], r["run"], r["rep"], r["controller"]))
     summary["metrics"] = summarise(rows)
 

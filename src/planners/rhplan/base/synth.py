@@ -96,26 +96,29 @@ class Progress:
         mask0 = sum(1 << i for i, cp in enumerate(rs.checkpoint_cells) if cp[start])
         return cls(m, kp, term, int(kp[0, mask0]), dist, legs, float(sc.terminal_weight))
 
-    def subgoal(self, k: int, c: int, leg_km: float) -> np.ndarray:
+    def subgoal(self, k: int, c: int, leg_km: float, dist: np.ndarray | None = None) -> np.ndarray:
         """bool [C]: the progress state of a window that starts in (k, c): the cells at
         least ``leg_km`` closer over water to checkpoint k than c (at least the
-        checkpoint itself). All False when k is past the last checkpoint."""
+        checkpoint itself). All False when k is past the last checkpoint. ``dist``
+        ([m, C]) replaces the water distances (the weather-aware ones of
+        ``RHPlanner.window_dist``)."""
         if k >= self.n_cp:
             return np.zeros(self.terminal.shape[1], dtype=bool)
-        d = self.dist[k]
+        d = (self.dist if dist is None else dist)[k]
         return np.isfinite(d) & (d <= max(float(d[c]) - leg_km, 0.0))
 
-    def for_window(self, k: int, c: int, leg_km: float) -> Progress:
+    def for_window(self, k: int, c: int, leg_km: float, dist: np.ndarray | None = None) -> Progress:
         """The progress of a window from (k, c) with the end-of-window value of the
         progress state (``progress_mode = "subgoal"``): ending the window anywhere in it
         is worth SUBGOAL_VALUE of a leg, elsewhere SUBGOAL_SHAPING times the "clip"
         fraction (at most SUBGOAL_SHAPING), so the plan maximises Pr(reaching it) and
         only then the distance. Passing checkpoint k is worth a whole leg, more than any
-        cell of the row (rows > k unchanged)."""
+        cell of the row (rows > k unchanged). ``dist`` as in ``subgoal``, for both."""
         if k >= self.n_cp:
             return self
-        goal = self.subgoal(k, c, leg_km)
-        frac = np.nan_to_num(np.clip(1.0 - self.dist[k] / self.leg[k], 0.0, 1.0), nan=0.0)
+        d = self.dist if dist is None else dist
+        goal = self.subgoal(k, c, leg_km, d)
+        frac = np.nan_to_num(np.clip(1.0 - d[k] / self.leg[k], 0.0, 1.0), nan=0.0)
         row = np.where(goal, SUBGOAL_VALUE, SUBGOAL_SHAPING * frac)
         term = self.terminal.copy()
         term[k] = self.theta * (k + row) / max(self.n_cp, 1)
@@ -159,6 +162,7 @@ class WindowPlan:
     pr_lost_exec: float = 0.0                   # Pr(lost) during the executed part
     pr_progress: float | None = None            # Pr(progress state or next checkpoint by the window's end)
     pr_progress_exec: float | None = None       # the same by the end of the executed part (the next replan)
+    goal: np.ndarray | None = None              # bool [C]: the progress state pr_progress is about
     method: str = "lagrange"
     info: dict = field(default_factory=dict)
 
