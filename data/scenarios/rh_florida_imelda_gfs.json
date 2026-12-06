@@ -1,0 +1,67 @@
+{
+  "comment": "Storm survival off the proposal's coast (doc/reports/proposal/proposal.tex), map from scripts/build_florida_storms.sh: depart Ponce Inlet (a repairing harbour), cross the Gulf Stream to a checkpoint 250 km east-northeast, inside the storm's worst weather, come back to a checkpoint off the inlet. Positions are km from the map centre (29.0 N, 79.5 W); 7-day missions so the last departure plus a 3-day window stays inside the map.",
+  "base_xy_km": [
+    -137.5,
+    12.5
+  ],
+  "checkpoints": [
+    {
+      "x_km": 110.0,
+      "y_km": 20.0
+    },
+    {
+      "x_km": -125.0,
+      "y_km": 9.0
+    }
+  ],
+  "name": "Ponce Inlet across the Gulf Stream into the Imelda swell storm (5 km, GFS, 7-day missions, 3-day windows, 8 headings)",
+  "checkpoint_pass_km": 1.0,
+  "checkpoint_radius_km": 0.0,
+  "step_hours": 1,
+  "window_days": 3,
+  "replan_hours": 24,
+  "max_days": 7,
+  "n_headings": 8,
+  "samples_side": 3,
+  "edge_margin_km": null,
+  "land_margin_km": null,
+  "est_dt_s": 300.0,
+  "base_repair": true,
+  "delta": 0.05,
+  "synth_delta": 0.03,
+  "budget": "per_window",
+  "time_discount": 0.995,
+  "terminal_weight": 0.5,
+  "method": "lagrange",
+  "forecast": {
+    "kind": "archive",
+    "seed": 0,
+    "wind_speed_sd": [
+      0.05,
+      0.05
+    ],
+    "wind_dir_sd_deg": [
+      5.0,
+      5.0
+    ],
+    "wave_sd": [
+      0.05,
+      0.05
+    ],
+    "current_sd_mps": [
+      0.03,
+      0.03
+    ],
+    "timing_sd_h_per_day": 2.0,
+    "corr_h": 12.0,
+    "spatial": 0.5,
+    "archive": "data/maps/map_+29.00_-79.50_5km_N60_20250924-20251010_1h_copernicus_forecasts.nc"
+  },
+  "test": [
+    "2025-09-26",
+    "2025-09-29"
+  ],
+  "start_every_h": 24,
+  "vessel": "saildrone",
+  "dt_s": 60.0
+}

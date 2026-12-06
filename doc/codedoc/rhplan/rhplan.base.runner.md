@@ -15,7 +15,7 @@ The receding-horizon loop in the continuous simulator (levels b and c): get the 
 
 ### RHContext
 
-`RHContext(*, rs, session, ...)`: the `Context` of [baselines.base](../baselines/baselines.base.md#context) with the session ([rhplan.base.session](rhplan.base.session.md): `plan`, `safe_plan`, `model`, `expected_cells`, `prog`), its scenario `sc` (a property) and `windows` (the log of window plans). `base_repair` and `time_limit_h` come from `sc`; `forecast_env()` is the forecast issued at `issue`, built once per issue, so the threshold rule reads the same forecast as the planner, not the recorded weather.
+`RHContext(*, rs, session, ...)`: the `Context` of [baselines.base](../baselines/baselines.base.md#context) with the session ([rhplan.base.session](rhplan.base.session.md): `plan`, `safe_plan`, `model`, `expected_cells`, `prog`), its scenario `sc` (a property) and `windows` (the log of window plans; at the end of a mission, at both levels, `close_window` records whether the last window made its progress). `base_repair` and `time_limit_h` come from `sc`; `forecast_env()` is the forecast issued at `issue`, built once per issue, so the threshold rule reads the same forecast as the planner, not the recorded weather.
 
 ### Missions
 
@@ -38,7 +38,7 @@ The drone departs moored in the base cell (with `base_repair`) at `start_time`; 
 
 ## Tests
 
-`test_controllers_and_levels_run`, `test_runner_records_where_the_plans_expect_the_drone`, `test_carry_budget_shrinks_the_window_bound`, `test_mission_runner_sails_the_true_damage_model`, `test_session_variants_share_the_store_only_outside_the_model`. See [testing](../reference/testing.md).
+`test_controllers_and_levels_run`, `test_windows_record_whether_they_made_progress`, `test_runner_records_where_the_plans_expect_the_drone`, `test_carry_budget_shrinks_the_window_bound`, `test_mission_runner_sails_the_true_damage_model`, `test_session_variants_share_the_store_only_outside_the_model`. See [testing](../reference/testing.md).
 
 ## Related
 

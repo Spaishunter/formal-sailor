@@ -14,6 +14,7 @@ the window MDPs (``run_mission_mdp``), and makes variants with other settings
 from __future__ import annotations
 
 import time
+from collections import OrderedDict
 from dataclasses import dataclass
 from functools import cached_property
 from pathlib import Path
@@ -23,13 +24,14 @@ import numpy as np
 from simulator.engine.environment import Environment
 from ...baselines.base import Policy, State
 from ...utils.forecast import make_forecaster
+from ...utils.geometry import water_distances
 from .abstraction import WindowModel, build_window
-from .config import RHScenario
-from .planner import ModelStore
-from .policy import RHPolicy
+from .config import SUBGOAL_MPS, RHScenario
+from .planner import ModelStore, time_key
+from .policy import RHPolicy, close_window
 from .runner import MissionResult, RHContext, RHMissionRunner
-from .synth import (Progress, WindowPlan, almost_sure_safe, forward_eval, plan_cost, sample_step,
-                    solve_safety, synthesize)
+from .synth import (Progress, WindowPlan, almost_sure_safe, forward_eval, plan_cost, pr_progress,
+                    sample_step, solve_safety, synthesize)
 
 
 @dataclass
@@ -71,6 +73,7 @@ class RHSession:
         self._store_kw = dict(cache_dir=cache_dir, device=device, with_zero=with_zero, keep=keep, log=log)
         self.store = _store or ModelStore(make_forecaster(env.ds, sc.forecast), self.rs, sc, **self._store_kw)
         self.prog = Progress.build(self.rs, sc, env.cell_km)
+        self._dist: OrderedDict[str, np.ndarray] = OrderedDict()
 
     def with_settings(self, **changes) -> RHSession:
         """This session with the scenario fields ``changes`` replaced. It shares the model
@@ -86,6 +89,52 @@ class RHSession:
         in the base cell."""
         return (self.prog.start_k, 0, self.rs.base)
 
+    # --- progress states ------------------------------------------------------------------
+    def window_dist(self, when) -> np.ndarray:
+        """float [m, C]: the distances the progress states are measured in. Over water
+        (``prog.dist``), or with ``subgoal_risk_km`` > 0 weighted by the weather the
+        forecast issued at ``when`` expects: a km through cell c costs
+        1 + subgoal_risk_km x lambda(c) / v, with lambda(c) the damage events per hour of the
+        planner's damage model (``model_vessel().hazard_grid``) averaged over the window and
+        v = SUBGOAL_MPS. So a storm counts as subgoal_risk_km km of detour per expected damage
+        event, and the progress state lies along the safe route, not the short one."""
+        if self.sc.subgoal_risk_km <= 0 or when is None:
+            return self.prog.dist
+        key = time_key(when)
+        if key not in self._dist:
+            fc = self.store.forecast(when)
+            iy, ix = self.rs.cells.T
+            gusts = np.asarray(fc["wind_gusts"].values)[:, iy, ix]
+            waves = np.asarray(fc["wave_height"].values)[:, iy, ix] if "wave_height" in fc else 0.0
+            lam = self.sc.model_vessel().hazard_grid(gusts, waves, 0.5).mean(axis=0)       # [C]
+            cost = 1.0 + self.sc.subgoal_risk_km * lam / (SUBGOAL_MPS * 3.6)
+            self._dist[key] = water_distances(self.rs, self.env.cell_km, cost)
+            while len(self._dist) > 8:
+                self._dist.popitem(last=False)
+        return self._dist[key]
+
+    def progress(self, s0: tuple[int, int, int], when=None) -> Progress:
+        """The progress (mission automaton and end-of-window value) of a window from s0
+        issued at ``when``: with ``progress_mode = "subgoal"`` the window's progress state
+        is the goal."""
+        if self.sc.progress_mode == "subgoal":
+            return self.prog.for_window(s0[0], s0[2], self.sc.subgoal_leg_km, self.window_dist(when))
+        return self.prog
+
+    def goal(self, s0: tuple[int, int, int], when=None) -> np.ndarray:
+        """The progress state of a window from s0 = (k, d, c) issued at ``when``: bool [C]."""
+        return self.prog.subgoal(s0[0], s0[2], self.sc.subgoal_leg_km, self.window_dist(when))
+
+    def with_progress(self, model: WindowModel, plan: WindowPlan, when=None) -> WindowPlan:
+        """``plan`` with ``pr_progress``: Pr(the window's progress state, or the next
+        checkpoint, by its end), whatever ``progress_mode`` the plan maximised;
+        ``pr_progress_exec``, the same by the next replan (what a mission observes);
+        and ``goal``, that progress state."""
+        plan.goal = goal = self.goal(plan.s0, when)
+        plan.pr_progress = pr_progress(model, self.prog, plan, goal)
+        plan.pr_progress_exec = pr_progress(model, self.prog, plan, goal, self.sc.replan_steps)
+        return plan
+
     # --- windows ---------------------------------------------------------------------------
     def model(self, when, origin: int) -> WindowModel:
         """The window MDP of the forecast issued at ``when`` over the states reachable from
@@ -96,21 +145,22 @@ class RHSession:
         """The plan for the window issued at ``when`` from s0 = (k, d, c), with its ``cost``
         (``synth_s`` times the synthesis alone, the model built or loaded first). ``values``:
         also keep J over the executed steps (``plan.J_steps``; not with the LP)."""
-        return self._plan_on(self.model(when, s0[2]), s0, delta, values)
+        return self._plan_on(self.model(when, s0[2]), s0, delta, values, when)
 
-    def _plan_on(self, model: WindowModel, s0, delta: float, values: bool = False) -> WindowPlan:
+    def _plan_on(self, model: WindowModel, s0, delta: float, values: bool = False, when=None) -> WindowPlan:
         sc = self.sc
+        prog = self.progress(s0, when)
         t0 = time.perf_counter()
         if sc.method == "lp":
             from ..extensions.lp import solve_lp
-            plan = solve_lp(model, self.prog, s0, delta, sc.time_discount, shield=True,
+            plan = solve_lp(model, prog, s0, delta, sc.time_discount, shield=True,
                             exec_steps=sc.replan_steps, time_weight=sc.time_weight)
         else:
-            plan = synthesize(model, self.prog, s0, delta, sc.time_discount,
+            plan = synthesize(model, prog, s0, delta, sc.time_discount,
                               exec_steps=sc.replan_steps, time_weight=sc.time_weight,
                               keep=sc.replan_steps if values else 0)
         plan.cost = plan_cost(model, t0)
-        return plan
+        return self.with_progress(model, plan, when)
 
     def safe_plan(self, when, s0: tuple[int, int, int], delta: float, reason: str) -> WindowPlan:
         """The safest policy of the window (an abort), with ``pr_lost`` from s0."""
@@ -120,7 +170,7 @@ class RHSession:
         p = WindowPlan(model.issue, delta, s0, V, pi, aborted=True, reason=reason)
         p.pr_lost = float(1 - V[0, s0[1], s0[2]])
         p.cost = plan_cost(model, t0)
-        return p
+        return self.with_progress(model, p, when)
 
     def expected_cells(self, when, plan: WindowPlan) -> np.ndarray:
         """[C]: the highest probability over the window's steps that ``plan`` (issued at
@@ -138,7 +188,7 @@ class RHSession:
         else:
             model = build_window(self.store.forecast(when), self.rs, self.sc, with_zero=True,
                                  device=self.store.device, origin=self.rs.base)
-        return FirstWindow(when, model, self.prog, self.s0, delta, self._plan_on(model, self.s0, delta))
+        return FirstWindow(when, model, self.prog, self.s0, delta, self._plan_on(model, self.s0, delta, when=when))
 
     # --- missions --------------------------------------------------------------------------
     def run_mission(self, controller: Policy, start_time, seed: int = 0, *, env: Environment | None = None,
@@ -174,6 +224,7 @@ class RHSession:
                 break
             mask, d, c = out
             k = int(prog.kp[k, mask])
+        close_window(ctx, ctl.plan, k, c, alive=outcome != "lost", step=step)
         if k >= m:
             outcome = "success"
         elif outcome == "timeout" and ctl.aborted:

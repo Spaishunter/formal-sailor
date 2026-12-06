@@ -1,7 +1,10 @@
 # The evaluation maps: the 8 synthetic test maps (their scenarios data/scenarios/eval/*.json: 2-day
 # windows, coarse states, so reachable states only; every departure, the telling case first), the 4
 # known-optimal benchmarks of rhplan.extensions.benchmark (bench_*: one departure, perfect forecast) and
-# Hurricane Melissa (rh_melissa_10d_gfs.json: 3-day windows, four departures), seeds 0..9.
+# three real storms with archived GFS forecasts and four departures each: Hurricane Melissa off Jamaica
+# (rh_melissa_10d_gfs.json, 10-day missions) and, off the proposal's Florida coast, the Imelda swell storm
+# and the January 2025 Gulf Stream gale (rh_florida_*_gfs.json, 7-day missions; maps from
+# scripts/build_florida_storms.sh), seeds 0..9.
 # Only what to evaluate on; who sails is chosen with the flags, how much with --preset:
 #   dev (default)  one run per agent and map: the first departure, seed 0
 #   full           10 runs per agent and map: the departures in turn, seeds 0..9
@@ -176,7 +179,7 @@ maps:
   description: Hurricane Melissa off Jamaica, 10-day missions, archived GFS wind forecasts; four departures a day
     apart, --preset dev sails the first, --preset full all of them in turn.
   source: data/maps/map_+17.10_-77.20_5km_N60_20251021-20251110_1h_copernicus.nc
-  sha256: 803c1329a92e2fd25ef011e71bf913373620c282344403276c6ee50189f7e1ad
+  sha256: 033ede878d3cd59838c750001d391405c00f0005f014c2bd3f100000de81e9eb
   time_limit_h: 240
   seeds: 0..9
   starts:
@@ -185,6 +188,40 @@ maps:
   - 2025-10-25T00:00
   - 2025-10-26T00:00
   scenario: data/scenarios/rh_melissa_10d_gfs.json
+- id: florida_imelda
+  description: 'storm survival off the proposal''s coast: from Ponce Inlet across the Gulf Stream to a checkpoint
+    250 km east-northeast, in the storm''s worst weather, and back, into the swell storm of 29 Sep - 1 Oct 2025 (most likely Hurricane Imelda passing to the
+    east): gusts to 29 m/s over 43% of the map and waves to 6.8 m, both above the damage limits, strongest to the
+    east, waves above 4 m for four more days. Expected: stay in or return to the harbour while it passes (or turn
+    back from the crossing) and go out again only when the waves allow. Departures in the config: 28 Sep (meets the
+    storm on the crossing), 27, 29 and 26 Sep; --preset dev sails the first, --preset full all of them in turn.'
+  source: data/maps/map_+29.00_-79.50_5km_N60_20250924-20251010_1h_copernicus.nc
+  sha256: 3defc263fdcd626c4ba23e5d2338e5bae0e5de4949bf88243bcaa8a42348414c
+  time_limit_h: 168
+  seeds: 0..9
+  starts:
+  - 2025-09-28T00:00
+  - 2025-09-27T00:00
+  - 2025-09-29T00:00
+  - 2025-09-26T00:00
+  scenario: data/scenarios/rh_florida_imelda_gfs.json
+- id: florida_jan_gale
+  description: 'storm survival in the proposal''s motivating case: out to a checkpoint 140 km north-northeast, in the gale''s band, and back, into the cold-front gale of
+    22 Jan 2025, a north-northeasterly against the north-flowing Gulf Stream; calm on 21 Jan, gusts to 26 m/s
+    from 00 UTC on 22 Jan for about 18 hours, waves to 4.8 m (damage from gusts alone). Expected: time the
+    crossing around the gale (wait in harbour or sit it out near the coast) rather than detour. Departures in the
+    config: 21 Jan (meets the gale on the crossing), 20, 19 and 18 Jan; --preset dev sails the first, --preset
+    full all of them in turn.'
+  source: data/maps/map_+29.00_-79.50_5km_N60_20250116-20250131_1h_copernicus.nc
+  sha256: 1977e512cc0a887d3f32847b5452dc441c678487dbf557042caef020d138838d
+  time_limit_h: 168
+  seeds: 0..9
+  starts:
+  - 2025-01-21T00:00
+  - 2025-01-20T00:00
+  - 2025-01-19T00:00
+  - 2025-01-18T00:00
+  scenario: data/scenarios/rh_florida_jan_gale_gfs.json
 forecast_per_seed: true
 metrics:
 - success_rate
@@ -196,7 +233,7 @@ metrics:
 - mean_sog
 - nogo_time
 report:
-  title: Policies on the test maps and Melissa
+  title: Policies on the test maps and three real storms
   author: formal-sailor
   worst_k: 5
   worst_by: checkpoint_hits

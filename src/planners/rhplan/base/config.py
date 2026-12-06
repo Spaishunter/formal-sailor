@@ -23,6 +23,10 @@ from simulator.utils.jsonio import read_json
 from ...utils.forecast import ForecastSpec
 from ...planner.scenario import Checkpoint, ResolvedScenario, Scenario
 
+#: progress over water assumed per hour for the automatic sub-goal distance (``subgoal_km = 0``):
+#: 1 m/s, about half of the Saildrone's speed on a reach, to leave room for tacking and detours
+SUBGOAL_MPS = 1.0
+
 
 @dataclass(frozen=True)
 class RHScenario:
@@ -81,7 +85,16 @@ class RHScenario:
     time_discount: float = 0.995        # per step_hours: prefer reaching checkpoints sooner
     terminal_weight: float = 0.5        # weight of the end-of-window progress value
     time_weight: float = 0.0            # step-time penalty weight w_t in J - w_t*E[T]/H - mu*Pr(lost)
-    progress_mode: str = "clip"         # "clip", "potential", "milestones", or "none"
+    progress_mode: str = "clip"         # "clip", "potential", "milestones", "subgoal", or "none"
+    #: progress state of a window: the water cells at least this much closer (over water) to
+    #: the next checkpoint than the window's start cell; 0 = auto (SUBGOAL_MPS for replan_hours).
+    #: "subgoal" maximises Pr(reaching it by the window's end); every mode reports that Pr
+    subgoal_km: float = 0.0
+    #: weather-aware progress state: > 0 measures the distance to the checkpoint with every km
+    #: through a cell costing 1 + subgoal_risk_km x (expected damage events per km there, from
+    #: the window's forecast), so storms count as this many km of detour per expected event;
+    #: 0 = water distance only
+    subgoal_risk_km: float = 0.0
     method: str = "lagrange"            # "lagrange" (bisection on mu) or "lp" (exact)
     # --- weather and evaluation ---------------------------------------------------
     forecast: ForecastSpec = field(default_factory=ForecastSpec)
@@ -130,6 +143,12 @@ class RHScenario:
         """The vessel class the simulator sails (``damage``, then ``true_damage``)."""
         from simulator.engine import vessel_class
         return vessel_class(self.vessel, {**self.damage, **self.true_damage})
+
+    @property
+    def subgoal_leg_km(self) -> float:
+        """Distance to the progress state of a window: ``subgoal_km``, or (0) SUBGOAL_MPS
+        for ``replan_hours``, the progress the next window starts from."""
+        return self.subgoal_km if self.subgoal_km > 0 else SUBGOAL_MPS * 3.6 * self.replan_hours
 
     @property
     def window_hours(self) -> int:
@@ -203,8 +222,12 @@ class RHScenario:
             raise ValueError("method is 'lagrange' or 'lp'")
         if self.time_weight < 0:
             raise ValueError("time_weight must be >= 0")
-        if self.progress_mode not in ("clip", "potential", "milestones", "none"):
-            raise ValueError("progress_mode must be 'clip', 'potential', 'milestones', or 'none'")
+        if self.progress_mode not in ("clip", "potential", "milestones", "subgoal", "none"):
+            raise ValueError("progress_mode must be 'clip', 'potential', 'milestones', 'subgoal', or 'none'")
+        if not 0 <= self.subgoal_km < float("inf"):
+            raise ValueError("subgoal_km must be >= 0 (0 = auto)")
+        if not 0 <= self.subgoal_risk_km < float("inf"):
+            raise ValueError("subgoal_risk_km must be >= 0 (0 = water distance only)")
         if not 0 < self.delta < 1:
             raise ValueError("delta must be in (0, 1)")
         if self.coarse_after_hours is not None and (self.coarse_after_hours < 0

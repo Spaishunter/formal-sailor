@@ -9,7 +9,7 @@ Part of [evaluation](evaluation.md).
 
 ## Purpose
 
-The evaluation config: a YAML file validated with pydantic v2, so a mistake stops the run before anything sails, with the field path of every problem. The file says what the agents are evaluated on (maps, seeds, starts, metrics, report), never who sails: that comes from the `eval-policy` flags ([evaluation.agents](evaluation.agents.md)). The main file is `data/scenarios/eval_maps.yaml`: the 8 test maps (every departure, the telling case first) and Hurricane Melissa (four departures), seeds 0..9. How many of those runs sail is the `--preset` flag, not the file. Stage 1 of the evaluation lives here too: each map file is checked against its sha256 (`MapSpec.path`).
+The evaluation config: a YAML file validated with pydantic v2, so a mistake stops the run before anything sails, with the field path of every problem. The file says what the agents are evaluated on (maps, seeds, starts, metrics, report), never who sails: that comes from the `eval-policy` flags ([evaluation.agents](evaluation.agents.md)). The main file is `data/scenarios/eval_maps.yaml`: the 8 test maps (every departure, the telling case first), the 4 benchmarks and three real storms (four departures each, the telling case first): Hurricane Melissa, and the Imelda swell storm and the January 2025 Gulf Stream gale off Florida (`florida_imelda`, `florida_jan_gale`, built by `scripts/build_florida_storms.sh`), seeds 0..9. How many of those runs sail is the `--preset` flag, not the file. Stage 1 of the evaluation lives here too: each map file is checked against its sha256 (`MapSpec.path`).
 
 ## Public API
 

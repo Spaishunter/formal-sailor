@@ -57,6 +57,7 @@ class WindowRecord:
     step: int = 0                         # MDP step of the replan since departure
     k: int = 0                            # checkpoints visited then
     d: int = 0                            # damage level then
+    c: int = 0                            # the drone's cell then, -1 outside the MDP cells
     # --- what the plan predicted ---------------------------------------------------------
     delta: float | None = None            # the window's loss bound
     mu: float | None = None               # the Lagrange multiplier the synthesis chose
@@ -66,6 +67,10 @@ class WindowRecord:
     lowest_loss: float | None = None      # 1 - V_safe at the start state
     aborted: bool = False                 # the plan is the safest policy (abort)
     value: float | None = None            # J at the start state
+    pr_progress: float | None = None      # Pr(the window's progress state or next checkpoint by its end)
+    pr_progress_exec: float | None = None # the same by the next replan
+    # --- what happened --------------------------------------------------------------------
+    progressed: bool | None = None        # alive and in the progress state at the next replan
     # --- what it cost ---------------------------------------------------------------------
     states: int | None = _cost("states_per_window", "distinct states of a window MDP (step, checkpoint "
                                "progress, damage, cell or coarse group), mean over the replans")

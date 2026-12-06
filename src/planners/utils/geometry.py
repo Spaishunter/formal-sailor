@@ -48,9 +48,11 @@ def clearance_km(rs: ResolvedScenario, cell_km: float) -> np.ndarray:
     return d[iy, ix]
 
 
-def water_distances(rs: ResolvedScenario, cell_km: float) -> np.ndarray:
+def water_distances(rs: ResolvedScenario, cell_km: float, cost: np.ndarray | None = None) -> np.ndarray:
     """float [m, C]: shortest distance over water (8-neighbour moves) from
-    every MDP cell to the nearest cell of each checkpoint (inf if unreachable)."""
+    every MDP cell to the nearest cell of each checkpoint (inf if unreachable).
+    ``cost`` (float [C], >= 1) multiplies the length of a move by the mean of its
+    two cells' costs: a weighted distance (``RHSession.window_dist``)."""
     C = rs.n_cells
     iy, ix = rs.cells.T
     r, c, w = [], [], []
@@ -59,7 +61,10 @@ def water_distances(rs: ResolvedScenario, cell_km: float) -> np.ndarray:
         ok = (iy + dy < rs.index.shape[0]) & (ix + dx >= 0) & (ix + dx < rs.index.shape[1]) & (j >= 0)
         r.append(np.arange(C)[ok])
         c.append(j[ok])
-        w.append(np.full(ok.sum(), cell_km * np.hypot(dy, dx)))
+        length = np.full(ok.sum(), cell_km * np.hypot(dy, dx))
+        if cost is not None:
+            length = length * 0.5 * (cost[np.arange(C)[ok]] + cost[j[ok]])
+        w.append(length)
     g = sp.coo_matrix((np.concatenate(w), (np.concatenate(r), np.concatenate(c))), shape=(C, C)).tocsr()
     out = np.empty((len(rs.checkpoint_cells), C))
     for i, m in enumerate(rs.checkpoint_cells):

@@ -194,6 +194,7 @@ def run_rh_pipeline(ds: xr.Dataset, sc: RHScenario, out_dir: str | Path, workers
     model0, plan0, fe, AS, R = fw.model, fw.plan, fw.forward, fw.almost_sure, fw.region
     summary["first_window"] = dict(
         issue=minute_str(first), mu=plan0.mu, aborted=plan0.aborted, pr_mis=plan0.pr_mis,
+        pr_progress=plan0.pr_progress, subgoal_km=sc.subgoal_leg_km,
         pr_lost=plan0.pr_lost, value=plan0.value, forward_mis=fe["mission"],
         forward_lost=fe["lost"], v_safe_s0=float(plan0.V_safe[0, 0, rs.base]),
         R_delta_share=[float(R[0, d].mean()) for d in range(R.shape[1])],
@@ -230,7 +231,7 @@ def run_rh_pipeline(ds: xr.Dataset, sc: RHScenario, out_dir: str | Path, workers
     windows = []
     for r in rows:
         for w in r.pop("_windows"):
-            windows.append(dict(w.as_dict(), level=r["level"], run=r["run"], rep=r["rep"]))
+            windows.append(dict(w.as_dict(), controller=r["controller"], level=r["level"], run=r["run"], rep=r["rep"]))
     rows.sort(key=lambda r: (r["level"], r["run"], r["rep"], r["controller"]))
     summary["metrics"] = summarise(rows)
 

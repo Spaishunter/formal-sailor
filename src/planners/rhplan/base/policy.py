@@ -28,6 +28,26 @@ from .config import RHScenario
 from .synth import WindowPlan
 
 
+def close_window(ctx, plan: WindowPlan | None, k: int, c: int, alive: bool, step: int | None = None) -> None:
+    """Fill in ``progressed`` of the last window in ``ctx.windows``, made with ``plan``:
+    whether the drone, at the next replan or at the end of the mission (MDP ``step``),
+    is alive and past the window's checkpoint or in its progress state (``plan.goal``,
+    else ``RHSession.goal``). The observed side of ``pr_progress_exec``, so it stays None
+    where that prediction does not apply: a window planned with the drone outside the
+    MDP cells (``c`` = -1), and a leg cut short (a timeout before ``replan_steps``) that
+    neither passed the checkpoint nor lost the drone."""
+    session = getattr(ctx, "session", None)
+    if not ctx.windows or ctx.windows[-1].progressed is not None or session is None:
+        return
+    w = ctx.windows[-1]
+    if w.c < 0:
+        return
+    if alive and k == w.k and step is not None and step - w.step < ctx.sc.replan_steps:
+        return
+    goal = plan.goal if plan is not None and plan.goal is not None else session.goal((w.k, w.d, w.c))
+    w.progressed = bool(alive and (k > w.k or (c >= 0 and goal[c])))
+
+
 class MDPPolicy(Policy):
     """Parent of the policies that act on a window MDP (see the module). A child
     implements ``window_plan`` and ``choose``."""
@@ -62,14 +82,17 @@ class MDPPolicy(Policy):
     # --- the loop -----------------------------------------------------------------------------------
     def replan(self, ctx, s: State) -> None:
         s0 = (s.k, s.d, max(s.c, 0))
+        close_window(ctx, self.plan, s.k, s.c, alive=True, step=s.step)
         was_aborted = self._aborted
         self.plan = plan = self.window_plan(ctx, s, s0)
         if plan.aborted and not was_aborted:
             self._aborted = True
             ctx.log.append((s.step * ctx.sc.step_hours, f"abort: {plan.reason}"))
-        ctx.windows.append(WindowRecord(issue=minute_str(ctx.issue), step=s.step, k=s.k, d=s.d,
+        # c: the drone's cell, -1 outside the MDP cells (the plan is then made from cell 0)
+        ctx.windows.append(WindowRecord(issue=minute_str(ctx.issue), step=s.step, k=s.k, d=s.d, c=s.c,
                                         delta=plan.delta, mu=plan.mu, pr_mis=plan.pr_mis, pr_lost=plan.pr_lost,
-                                        pr_lost_exec=plan.pr_lost_exec, lowest_loss=plan.lowest_loss,
+                                        pr_lost_exec=plan.pr_lost_exec, pr_progress=plan.pr_progress,
+                                        pr_progress_exec=plan.pr_progress_exec, lowest_loss=plan.lowest_loss,
                                         aborted=plan.aborted, value=plan.value, **plan.cost))
 
     def decide(self, ctx, s: State) -> int:

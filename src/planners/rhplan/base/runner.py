@@ -31,6 +31,7 @@ from ...utils.mission import MissionRunnerBase
 from .abstraction import n_damage_levels
 from .config import RHScenario
 from .planner import time_key
+from .policy import close_window
 
 if TYPE_CHECKING:
     from .session import RHSession
@@ -164,6 +165,9 @@ class RHMissionRunner(MissionRunnerBase):
             outcome = "aborted"
         r = self.result
         r.outcome, r.lost_reason, r.k_final = outcome, reason, self.k
+        st = self.state()
+        close_window(self.ctx, getattr(self.controller, "plan", None), self.k, st.c,
+                     alive=outcome != "lost", step=self.i // self.per)
         r.monitor_steps = getattr(self.controller, "monitor_steps", 0)
         return self._close()
 

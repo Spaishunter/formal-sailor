@@ -86,10 +86,33 @@ Output folder (`--out`, default `data/results/eval/<config name>-<policy folder 
 | `report/notes/*.qmd` | you | your notes and figures (`change`, `verdict`, `overview`, `compute`, `inside`, `map-<map id>`), included in their sections, never overwritten ([evaluation.report](evaluation.report.md)) |
 
 The agents are the policy (named `policy`) and those of the flags `--compare` and `--baselines` ([evaluation.agents](evaluation.agents.md)), plus the earlier policies of other evaluations ([evaluation.history](evaluation.history.md)).
-The main config `data/scenarios/eval_maps.yaml` has 13 maps: the eight behaviour test maps, the four known-optimal benchmarks (`bench_*`) and Melissa. Per policy that is 13 episodes with `--preset dev`, 130 with `full` and 320 with `all` (every departure × seeds 0..9).
+The main config `data/scenarios/eval_maps.yaml` has 15 maps: the eight behaviour test maps, the four known-optimal benchmarks (`bench_*`) and three real storms with archived GFS forecasts: Melissa, and off the proposal's Florida coast the Imelda swell storm (`florida_imelda`) and the January 2025 Gulf Stream gale (`florida_jan_gale`; maps from `scripts/build_florida_storms.sh`, scenarios `rh_florida_*_gfs.json`, 7-day missions). Per policy that is 15 episodes with `--preset dev`, 150 with `full` and 400 with `all` (every departure × seeds 0..9).
 The test maps and their expected best paths live in [mapgen](../mapgen/mapgen.md): they are maps like any other here. Episodes are paired across agents by (map, start, seed): every agent sails the same departures with the same damage seed, so each baseline is tested against the policy on matched episodes.
 
 Policies load through the viewer's policy registry ([viewer.policies](../viewer/viewer.policies.md)): any folder that a registered `PolicySource` recognises works, and a baseline is either another folder or one of the source's `comparisons` (for `sailor-rhplan` folders: `waypoint`, `threshold`, `naive`, `isochrone`, `line-following`). So this package never imports `planners` ([architecture › Two packages](../guides/architecture.md#two-packages)).
+
+### Damage sensitivity sweep
+
+`scripts/damage_sweep.py` runs `eval-policy` once per damage setting on the storm test maps (default `maze`, `storm_window`, `wind_channel`, `storm_maze`, `turn_back`, maps and seeds from `data/scenarios/eval_step_hours.yaml`, `--preset all`). Each setting writes its own config and map scenarios with `damage` set ([rhplan.base.config](../rhplan/rhplan.base.config.md)), so every agent sails against that "true" damage model: `policy` (the planner with the true model), `rh-nominal` (`--compare` with `--settings` `damage: {}` and `true_damage` = the setting: the planner with the nominal model, the misspecified case; left out at the nominal setting, where it is `policy`) and the comparison controllers. `--factors` multiplies the three damage rates (`damage_base_per_h`, `damage_gust_coeff`, `damage_wave_coeff`); `--param NAME --values ...` sets one parameter (e.g. `damage_gust_limit_mps`) instead. Output: `<out>/runs/<setting>/` (an ordinary `eval-policy` folder each), `<out>/summary.csv` and `<out>/per_map.csv` (success, loss and final damage per agent and setting); `--summarize-only` rebuilds them.
+
+```bash
+python scripts/damage_sweep.py --policy data/results/diag/maze --out data/results/eval/damage_sweep --workers 5
+python scripts/damage_sweep.py --policy data/results/diag/maze --param damage_gust_limit_mps \
+    --values 16,19,22,26,30,34 --out data/results/eval/damage_sweep_gust_limit --workers 5
+```
+
+The test-map storms gust 32-36 m/s, far beyond the nominal 22 m/s limit, and their waves stay below 2 m, so the sweep tests storm avoidance, not borderline weather, and not the wave terms.
+
+### Per-leg progress calibration
+
+A long mission is a chain of legs, one per replan, and each window predicts its leg: `pr_progress_exec`, the probability that by the next replan the drone is alive and past the window's checkpoint or in its progress state. The missions record whether it happened (`progressed` in `windows.csv`, [rhplan.base.synth › Progress states](../rhplan/rhplan.base.synth.md#progress-states)). `scripts/progress_calibration.py` runs `sailor-rhplan run` (`rh-policy`, levels a and c) on the test maps with short legs (`--replan-hours`, default 6 h; `--mode`, default `subgoal`) and compares the two. Output: `<out>/<map>/` (one run per map), `<out>/calibration.csv` (per level and probability bin: legs, mean predicted, observed fraction), `<out>/legs.csv` (per level: legs, predicted and observed totals, Brier score, and z = (observed − predicted) / √Σ p(1 − p)) and `<out>/calibration.png`; `--analyze-only` rebuilds them.
+
+```bash
+python scripts/progress_calibration.py --maps maze,reef_current,storm_window,turn_back \
+    --replan-hours 6 --mode subgoal --out data/results/eval/legs --workers 5
+```
+
+With these settings (5 level-a runs per start, 3 starts per map): level a, 375 legs, 191.2 predicted against 185 observed (z = −1.5); level c, 83 legs, 39.3 against 36 (z = −1.7). Both are within noise. Level a samples the window MDP the plan was made on, so it checks the computation; level c adds forecast error and leans slightly optimistic, as expected, but 83 legs cannot tell more.
 
 ## Gotchas
 

@@ -3,6 +3,7 @@ are synthetic, models hand-built or estimated on ~8 x 8 cells."""
 
 from __future__ import annotations
 
+from dataclasses import replace
 from pathlib import Path
 
 import numpy as np
@@ -21,8 +22,8 @@ from planners.rhplan.base.config import RHScenario
 from planners.rhplan.base.planner import ModelStore
 from planners.rhplan.base.policy import RHPolicy
 from planners.rhplan.base.session import RHSession
-from planners.rhplan.base.synth import (INF, Progress, almost_sure_safe, forward_eval, solve_lagrange,
-                                        solve_safety, synthesize)
+from planners.rhplan.base.synth import (INF, SUBGOAL_SHAPING, SUBGOAL_VALUE, Progress, almost_sure_safe,
+                                        forward_eval, pr_progress, solve_lagrange, solve_safety, synthesize)
 from planners.rhplan.extensions.lp import solve_lp
 
 
@@ -327,6 +328,48 @@ def test_controllers_and_levels_run(small):
     a = session.run_mission_mdp(when, seed=2)
     assert a.outcome in ("success", "lost", "aborted", "timeout")
 
+
+
+def test_windows_record_whether_they_made_progress(small):
+    """Level a draws every step from the window MDP the plan was made on, so
+    pr_progress_exec is the exact probability of the observed ``progressed``."""
+    env, session = small["env"], small["session"]
+    when = env.times[24 * 3]
+    ws = [w for seed in range(60) for w in session.run_mission_mdp(when, seed=seed).windows]
+    assert all(isinstance(w.progressed, bool) for w in ws)
+    p = np.array([w.pr_progress_exec for w in ws])
+    hit = np.array([w.progressed for w in ws], float)
+    assert np.all((0.0 <= p) & (p <= 1.0))
+    assert abs((hit - p).sum()) <= 4.0 * np.sqrt((p * (1 - p)).sum() + 1.0)
+    r = session.run_mission(RHPolicy(), when, seed=2)
+    assert r.windows and all(isinstance(w.progressed, bool) for w in r.windows)
+    if r.outcome == "lost":
+        assert r.windows[-1].progressed is False
+
+
+def test_close_window_leaves_legs_it_cannot_judge_open(small):
+    from types import SimpleNamespace
+    from planners.rhplan.base.policy import close_window
+    from simulator.viewer.planrecords import WindowRecord
+    sc, session = small["sc"], small["session"]
+    goal = np.zeros(small["rs"].n_cells, bool)
+    goal[3] = True
+    plan = SimpleNamespace(goal=goal)
+
+    def ctx(c=5):
+        return SimpleNamespace(session=session, sc=sc, windows=[WindowRecord(step=0, k=0, d=0, c=c)])
+    x = ctx(); close_window(x, plan, 0, 3, alive=True, step=sc.replan_steps)
+    assert x.windows[-1].progressed is True                          # in the progress state at the replan
+    x = ctx(); close_window(x, plan, 0, 4, alive=True, step=sc.replan_steps)
+    assert x.windows[-1].progressed is False
+    x = ctx(); close_window(x, plan, 0, 3, alive=True, step=sc.replan_steps - 1)
+    assert x.windows[-1].progressed is None                          # cut short by a timeout: not judged
+    x = ctx(); close_window(x, plan, 1, 4, alive=True, step=1)
+    assert x.windows[-1].progressed is True                          # passed the checkpoint early
+    x = ctx(); close_window(x, plan, 0, 3, alive=False, step=1)
+    assert x.windows[-1].progressed is False                         # lost
+    x = ctx(c=-1); close_window(x, plan, 0, 3, alive=True, step=sc.replan_steps)
+    assert x.windows[-1].progressed is None                          # planned off the MDP cells
 
 def test_runner_records_where_the_plans_expect_the_drone(small):
     from planners.rhplan.base.runner import RHMissionRunner
@@ -1282,3 +1325,124 @@ def test_view_describes_the_scenario_settings():
     assert describe_settings({"late_step_hours": [6, 12], "late_est_dt_s": 600.0}, SOURCE) ==         "day 2 in 6 h, then 12 h steps (rollouts at 600 s)"
     assert describe_settings({"delta": 0.02}, SOURCE) == "delta = 0.02"
     assert setting_note("delta", SOURCE) == "bound on the loss probability per window"
+
+
+# --- progress states (per-window sub-goals) ------------------------------------------------------
+def _line_progress(C: int = 5, theta: float = 0.5) -> Progress:
+    """``line_window``'s progress with the distances a sub-goal needs (1 km cells)."""
+    _, prog = line_window(C=C)
+    dist = (C - 1 - np.arange(C, dtype=float))[None]
+    return replace(prog, dist=dist, leg=np.array([float(C - 1)]), theta=theta)
+
+
+def test_progress_state_is_a_water_distance_level_set(small):
+    rs, prog = small["rs"], small["session"].prog
+    c0 = rs.base
+    goal = prog.subgoal(0, c0, 10.0)
+    d = prog.dist[0]
+    assert goal[rs.checkpoint_cells[0]].all() and not goal[c0]
+    assert np.all(d[goal] <= d[c0] - 10.0) and np.all(d[~goal & np.isfinite(d)] > d[c0] - 10.0)
+    assert prog.subgoal(0, c0, 1e6).sum() == rs.checkpoint_cells[0].sum()   # at least the checkpoint
+    assert not prog.subgoal(prog.n_cp, c0, 10.0).any()
+
+
+def test_subgoal_value_ranks_checkpoint_over_progress_state_over_the_rest(small):
+    rs, prog = small["rs"], small["session"].prog
+    c0, m = rs.base, small["session"].prog.n_cp
+    w = prog.for_window(0, c0, 10.0)
+    goal = prog.subgoal(0, c0, 10.0)
+    inside, outside = w.terminal[0][goal], w.terminal[0][~goal]
+    assert np.allclose(inside, prog.theta * SUBGOAL_VALUE / m)
+    assert outside.max() <= prog.theta * SUBGOAL_SHAPING / m < inside.min()
+    assert w.terminal[1].min() > inside.max()                      # passing checkpoint 0 beats it
+    np.testing.assert_array_equal(w.terminal[1:], prog.terminal[1:])
+    assert prog.for_window(m, c0, 10.0) is prog
+
+
+
+def test_weighted_water_distances():
+    from planners.utils.geometry import water_distances
+    env = Environment(synthetic_season())
+    sc = RHScenario(base_xy_km=(-9.0, -3.0), checkpoints=((0.0, 15.0),), forecast=ForecastSpec(kind="synthetic"))
+    rs = sc.resolve(env)
+    d = water_distances(rs, env.cell_km)
+    np.testing.assert_allclose(water_distances(rs, env.cell_km, np.ones(rs.n_cells)), d)
+    np.testing.assert_allclose(water_distances(rs, env.cell_km, np.full(rs.n_cells, 3.0)), 3.0 * d)
+    cost = np.ones(rs.n_cells)
+    cost[rs.base] = 101.0                       # leaving the base costs 50 extra cells of length
+    dw = water_distances(rs, env.cell_km, cost)
+    assert dw[0][rs.base] >= d[0][rs.base] + 50 * env.cell_km - 1e-9
+    assert np.all(dw >= d - 1e-9)
+
+
+class _StormForecast:
+    """A store stand-in: calm everywhere, gusts of ``gust`` m/s in ``cells``."""
+
+    def __init__(self, rs, cells, gust=32.0, hours=24):
+        import xarray as xr
+        g = np.zeros((hours, *rs.index.shape), np.float32)
+        iy, ix = rs.cells[cells].T
+        g[:, iy, ix] = gust
+        self.ds = xr.Dataset({"wind_gusts": (("time", "y", "x"), g),
+                              "wave_height": (("time", "y", "x"), np.zeros_like(g))})
+        self.calls = 0
+
+    def forecast(self, when):
+        self.calls += 1
+        return self.ds
+
+
+def test_weather_aware_progress_state_counts_storms_as_detours(small):
+    env, rs, sc = small["env"], small["rs"], small["sc"]
+    session = small["session"]
+    base = session.with_settings(progress_mode="subgoal", subgoal_km=10.0)
+    when = env.times[48]
+    assert base.window_dist(when) is base.prog.dist                     # subgoal_risk_km = 0: water only
+    pl = session.with_settings(progress_mode="subgoal", subgoal_km=10.0, subgoal_risk_km=100.0)
+    d = pl.prog.dist[0]
+    # a storm over the cells that are 5-15 km closer to checkpoint 0 than the base
+    band = np.flatnonzero(np.isfinite(d) & (d < d[rs.base] - 5.0) & (d > d[rs.base] - 15.0))
+    assert band.size
+    pl.store = _StormForecast(rs, band)
+    dw = pl.window_dist(when)
+    assert pl.window_dist(when) is dw and pl.store.calls == 1             # one per issue time
+    assert np.all(dw >= pl.prog.dist - 1e-9)
+    assert dw[0][rs.base] > d[rs.base] + 20.0                              # crossing the storm is a detour
+    calm = session.with_settings(progress_mode="subgoal", subgoal_km=10.0, subgoal_risk_km=100.0)
+    calm.store = _StormForecast(rs, band, gust=0.0)
+    np.testing.assert_allclose(calm.window_dist(when), calm.prog.dist, rtol=5e-3)  # only the base rate
+    goal = pl.goal((0, 0, rs.base), when)
+    np.testing.assert_array_equal(goal, pl.prog.subgoal(0, rs.base, 10.0, dw))
+    w = pl.progress((0, 0, rs.base), when)
+    assert np.allclose(w.terminal[0][goal], pl.prog.theta * SUBGOAL_VALUE / pl.prog.n_cp)
+    with pytest.raises(ValueError, match="subgoal_risk_km"):
+        sc.replace(subgoal_risk_km=-1.0).check()
+
+def test_pr_progress_is_exact_on_the_line():
+    model, _ = line_window(H=3, p_slip=0.2, danger=())
+    prog = _line_progress()
+    goal = prog.subgoal(0, 0, 2.0)                                   # cells 2..4
+    assert list(np.flatnonzero(goal)) == [2, 3, 4]
+    for p in (prog, prog.for_window(0, 0, 2.0)):
+        plan = synthesize(model, p, (0, 0, 0), delta=0.05)
+        assert (plan.policy[:, 0, 0, :2] == 0).all()                 # east until in the progress state
+        # at least two of three moves succeed (p = 0.8); the checkpoint (cell 4) is 4 moves away
+        assert pr_progress(model, p, plan, goal) == pytest.approx(3 * 0.8 ** 2 * 0.2 + 0.8 ** 3, abs=1e-12)
+
+
+def test_subgoal_mode_plans_and_reports_progress(small):
+    env, rs, sc = small["env"], small["rs"], small["sc"]
+    assert sc.subgoal_leg_km == pytest.approx(1.0 * 3.6 * sc.replan_hours)
+    sub = sc.replace(progress_mode="subgoal", subgoal_km=10.0)
+    planner = small["session"].with_settings(progress_mode="subgoal", subgoal_km=10.0)
+    s0 = (planner.prog.start_k, 0, rs.base)
+    plan = planner.plan(env.times[48], s0, sub.plan_delta)
+    assert 0.0 <= plan.pr_progress <= 1.0 and plan.pr_lost <= sub.plan_delta + 1e-12
+    assert planner.progress(s0).terminal[0].max() == pytest.approx(planner.prog.theta * SUBGOAL_VALUE / 2)
+    safe = planner.safe_plan(env.times[48], s0, sub.plan_delta, "test")
+    assert safe.aborted and 0.0 <= safe.pr_progress <= 1.0
+    clip = small["session"].plan(env.times[48], s0, sc.plan_delta)  # every mode reports it
+    assert clip.pr_progress is not None
+    with pytest.raises(ValueError, match="subgoal_km"):
+        sc.replace(subgoal_km=-1.0).check()
+    assert RHScenario.from_dict({**sub.to_dict()}).subgoal_km == 10.0
