@@ -123,17 +123,12 @@ def main(argv: list[str] | None = None) -> int:
         import csv
         from pathlib import Path
         from simulator.engine.environment import Environment
-        from ..utils.forecast import make_forecaster
         from . import figures
-        from .base.planner import ModelStore, RHPlanner
+        from .base.session import RHSession
         from .extensions.pareto import pareto_sweep
-        env = Environment(ds)
-        rs = sc.resolve(env)
-        store = ModelStore(make_forecaster(ds, sc.forecast), rs, sc, device=device)
-        pl = RHPlanner(store, rs, sc, env.cell_km)
-        model = store.get(np.datetime64(a.issue, "ns"), rs.base)
-        pts = pareto_sweep(model, pl.prog, (pl.prog.start_k, 0, rs.base),
-                           gamma=sc.time_discount, step_hours=sc.step_hours)
+        session = RHSession(Environment(ds), sc, device=device)
+        model = session.model(np.datetime64(a.issue, "ns"), session.rs.base)
+        pts = pareto_sweep(model, session.prog, session.s0, gamma=sc.time_discount, step_hours=sc.step_hours)
         out_dir = Path(a.out)
         out_dir.mkdir(parents=True, exist_ok=True)
         with open(out_dir / "pareto.csv", "w", newline="") as f:
@@ -148,19 +143,15 @@ def main(argv: list[str] | None = None) -> int:
 
     if a.cmd == "plan":
         from simulator.engine.environment import Environment
-        from ..utils.forecast import make_forecaster
-        from .base.planner import ModelStore, RHPlanner
-        from .base.synth import almost_sure_safe, forward_eval
+        from .base.session import RHSession
         from .extensions.lp import solve_lp
-        env = Environment(ds)
-        rs = sc.resolve(env)
+        session = RHSession(Environment(ds), sc, with_zero=True, device=device)
+        rs = session.rs
         for n in rs.notes:
             print(f"note: {n}")
-        store = ModelStore(make_forecaster(ds, sc.forecast), rs, sc, with_zero=True, device=device)
-        pl = RHPlanner(store, rs, sc, env.cell_km)
         when = np.datetime64(a.issue, "ns")
         t = time.time()
-        model = store.get(when, rs.base)
+        model = session.model(when, rs.base)
         mt = model.meta
         print(f"window MDP: {model.horizon} steps, {rs.n_cells} cells, {mt['rollouts']:,} rollouts "
               f"({mt['rollouts'] / mt['rollouts_full']:.0%} of a model over all cells), "
@@ -168,23 +159,24 @@ def main(argv: list[str] | None = None) -> int:
         if mt.get("coarse_after_steps") is not None:
             print(f"coarse from step {mt['coarse_after_steps']}: states per step {mt['groups']}")
         delta = a.delta or sc.plan_delta
-        s0 = (pl.prog.start_k, 0, rs.base)
+        s0 = session.s0
         t = time.time()
-        plan = pl.plan(when, s0, delta)
+        fw = session.first_window(when, delta)          # the model above, from the store's memory
+        plan = fw.plan
         print(f"synthesis ({time.time() - t:.2f} s): V_safe(s0) = {plan.V_safe[0, 0, rs.base]:.4f}, "
               + (f"ABORT ({plan.reason})" if plan.aborted else
                  f"mu = {plan.mu:.4g}, Pr(mission in window) = {plan.pr_mis:.4f}, "
                  f"Pr(lost in window) = {plan.pr_lost:.5f} (delta {delta}), J = {plan.value:.4f}, "
                  f"Pr(lost) first {sc.replan_hours} h = {plan.pr_lost_exec:.5f}"))
-        fe = forward_eval(model, pl.prog, plan)
+        fe = fw.forward
         print(f"forward check: Pr(mission) = {fe['mission']:.4f}, Pr(lost) = {fe['lost']:.5f}")
-        AS = almost_sure_safe(model)
-        R = plan.V_safe[0] >= 1 - delta
+        AS = fw.almost_sure
+        R = fw.region[0]
         print("R_delta share per damage level:", np.round(R.mean(axis=1), 3).tolist(),
               "almost-sure (lambda0=0):", np.round(AS[0].mean(axis=1), 3).tolist())
         if a.lp:
             t = time.time()
-            lp = solve_lp(model, pl.prog, s0, delta, sc.time_discount, shield=True)
+            lp = solve_lp(model, session.prog, s0, delta, sc.time_discount, shield=True)
             print(f"LP ({time.time() - t:.1f} s, {lp.info.get('lp_vars', 0):,} variables): "
                   f"J = {lp.value:.4f} (Lagrangian {plan.value:.4f}), Pr(mission) = {lp.pr_mis:.4f}, "
                   f"Pr(lost) = {lp.pr_lost:.5f}")

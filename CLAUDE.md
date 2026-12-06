@@ -52,9 +52,10 @@ sailor-plan run data/maps/synthetic_season.nc --scenario data/scenarios/syntheti
 sailor-rhplan run data/maps/synthetic_season.nc --scenario data/scenarios/rh_synthetic.json --out data/results/rh_synthetic --workers 6   # updated proposal (proposal2.tex)
 sailor-sim view data/maps/synthetic_season.nc --policy data/results/rh_synthetic --start 2025-10-21   # watch the receding-horizon planner
 eval-policy --policy data/results/coarse_test/fine --config data/scenarios/eval_maps.yaml --baselines waypoint,isochrone --workers 6   # policy vs baselines over maps x seeds, PDF report (needs ".[eval]" + quarto)
-eval-policy --config data/scenarios/eval_maps.yaml --policy P --compare NAME=FOLDER --settings "NAME={window_days: 5}" --baselines all [--preset dev|full]   # the YAML holds only maps/seeds/metrics; agents come from flags; dev (default) = 1 run per agent and map, full = 10
+eval-policy --config data/scenarios/eval_maps.yaml --policy P --compare NAME=FOLDER --settings "NAME={window_days: 5}" --baselines all [--preset dev|full]   # the YAML holds only maps/seeds/metrics; agents come from flags; dev (default) = 1 run per agent and map, full = 10; earlier evaluations' policies are absorbed automatically (--no-history)
+POLICY=data/results/coarse_test/coarse050 scripts/eval_policies.sh review [dev|full]   # review one policy: behaviour, compute, comparison with everything tested before
 scripts/eval_policies.sh [dev|full]   # every receding-horizon configuration as flags; then: bash data/results/eval/eval_maps-dev/watch.sh MAP_ID RUN (re-sail a run in the viewer)
-eval-maps && eval-policy --policy data/results/rh_synthetic --config data/scenarios/eval_testmaps.yaml --baselines all --workers 6   # eight behaviour test maps, a development benchmark (eval-maps --play NAME|all shows the expected best paths)
+eval-maps && eval-policy --policy data/results/rh_synthetic --config data/scenarios/eval_testmaps.yaml --baselines all --workers 6   # twelve test maps (eight behaviour maps, four known-optimal benchmarks), a development benchmark (eval-maps --play NAME|all shows the expected best paths)
 uv pip install --python .venv -e ".[gpu]"   # optional: PyTorch, GPU rollouts (CUDA / Apple MPS); Intel Arc/XPU: pip install torch --index-url https://download.pytorch.org/whl/xpu
 ```
 

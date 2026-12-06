@@ -21,12 +21,13 @@ import numpy as np
 import polars as pl
 
 from ..utils.navigation import track_length_km
+from ..viewer.planrecords import PLAN_METRICS
 
 
 @dataclass(frozen=True)
 class Episode:
     meta: dict                       # one row of episodes.jsonl
-    traj: pl.DataFrame               # the trajectory (rollouts.TRAJ_COLUMNS)
+    traj: pl.DataFrame               # the trajectory (episodes.TRAJ_COLUMNS)
 
     @property
     def outcome(self) -> str:
@@ -111,3 +112,25 @@ def nogo_time(ep: Episode) -> float:
     twa = ep.traj["twa_deg"].to_numpy()[1:]           # the angle of the step ending at each point
     inside = np.abs(twa) < float(ep.meta.get("pointing_deg", 45.0))   # NaN (moored) is False
     return float(np.diff(t)[inside].sum() / 3600.0)
+
+
+# --- what the planner predicted and what it cost -----------------------------------
+# the plan metrics are defined with the plan records (``viewer.planrecords.PLAN_METRICS``),
+# whose summary writes the episode meta ``plan`` they read
+def _plan_metric(key: str) -> Callable[[Episode], float]:
+    def fn(ep: Episode) -> float:
+        v = (ep.meta.get("plan") or {}).get(key)
+        return float("nan") if v is None else float(v)
+    return fn
+
+
+for _m in PLAN_METRICS:
+    metric(_m.name, higher_is_better=_m.higher_is_better, unit=_m.unit, description=_m.description)(
+        _plan_metric(_m.key))
+
+
+@metric(higher_is_better=False, unit="s",
+        description="wall-clock seconds of the episode (cached window MDPs load instead of building)")
+def wall_s(ep: Episode) -> float:
+    v = ep.meta.get("wall_s")
+    return float("nan") if v is None else float(v)

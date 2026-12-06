@@ -25,12 +25,12 @@ maps:
   scenario: data/scenarios/eval/two_gaps.json
 - id: maze
   description: 'risk sensitivity: the shortest route (2 turns) runs down a shaft through squalls with
-    gusts of 32 m/s, a longer route through four rooms has none. Expected: take the squall-free rooms
+    gusts of 29 m/s, a longer route through four rooms has none. Expected: take the squall-free rooms
     route (about 1.7 times longer); about 1 in 6 squall crossings loses the drone, above the loss bound
     of 0.05. Departures in the config: 1, 2, 3; --preset dev sails the first, --preset full all of them
     in turn.'
   source: data/maps/eval/maze.nc
-  sha256: 196c90460d5a959a5ff41c2bfb30f34701c206bbbf4585723be7f768973a233d
+  sha256: 0df346aa23dfe969da6ff932207467efd7bf194eedc79ea3194737c8ee511c4f
   time_limit_h: 96
   seeds: 0..9
   starts:
@@ -67,11 +67,11 @@ maps:
   - 2025-06-03T00:00
   scenario: data/scenarios/eval/upwind_channel.json
 - id: reef_current
-  description: 'sea room: an 80 km beam reach along a reef with a cross current of up to 1 m/s setting
+  description: 'sea room: a 160 km beam reach along a reef with a cross current of up to 1 m/s setting
     onto it. Expected: crab into the current (or gain sea room first) and stay off the reef. Departures
     in the config: 1, 2, 3; --preset dev sails the first, --preset full all of them in turn.'
   source: data/maps/eval/reef_current.nc
-  sha256: 05b7c23ad11342dd667fe6848adef2b312653edf989d8fef96d040bdbf58310e
+  sha256: ddcca29bd5187396ac1e741d840f1496b610d76c6e8464f67d3ffc1088218e24
   time_limit_h: 72
   seeds: 0..9
   starts:
@@ -103,7 +103,7 @@ maps:
     3 (both gaps move), 1 (gaps north, then south), 2 (gaps south, then north); --preset dev sails the
     first, --preset full all of them in turn.'
   source: data/maps/eval/storm_maze.nc
-  sha256: 6718ce9a05e42a35c01c2134cfe1c3dbedd0253e23bac1f3abb705f2108e37a7
+  sha256: 89f35e4b2fc528b965a79d6fdb33bed60de4ac4300bfa428219743bd0a386e6e
   time_limit_h: 48
   seeds: 0..9
   starts:
@@ -127,6 +127,55 @@ maps:
   - 2025-06-06T15:00
   - 2025-06-11T15:00
   scenario: data/scenarios/eval/turn_back.json
+- id: bench_channel
+  description: 'known optimum: a 1 m/s current against the direct line, a 1.5 m/s eastward current channel
+    10 to 20 km north of it. Expected: leave the direct line for the current channel (north of y = 7.5
+    km) and arrive sooner than the waypoint follower. Departures in the config: 1 (leave the direct line
+    for the current channel (north of y = 7.5 km) and arrive sooner than the waypoint follower); --preset
+    dev sails the first, --preset full all of them in turn.'
+  source: data/maps/eval/bench_channel.nc
+  sha256: 306c1f8067f9fde47da192450eee1012a34ba8b166585e8b984fca205807d0de
+  time_limit_h: 72
+  seeds: 0..9
+  starts:
+  - 2025-06-01T00:00
+  scenario: data/scenarios/eval/bench_channel.json
+- id: bench_storm_barrier
+  description: 'known optimum: a stationary storm (radius 12.5 km, gusts 34 m/s) on the direct line between
+    base and checkpoint. Expected: detour around the storm (more than 10 km off the line) within the loss
+    bound. Departures in the config: 1 (detour around the storm (more than 10 km off the line) within
+    the loss bound); --preset dev sails the first, --preset full all of them in turn.'
+  source: data/maps/eval/bench_storm_barrier.nc
+  sha256: 4a7ab62adbceec6dfba715195bc6f019b28cd1c1fd0c27d7532b02c826eaba35
+  time_limit_h: 72
+  seeds: 0..9
+  starts:
+  - 2025-06-01T00:00
+  scenario: data/scenarios/eval/bench_storm_barrier.json
+- id: bench_moving_front
+  description: 'known optimum: a storm wall across the whole map between base and checkpoint until hour
+    18. Expected: wait in harbour until the wall clears at hour 18, then sail. Departures in the config:
+    1 (wait in harbour until the wall clears at hour 18, then sail); --preset dev sails the first, --preset
+    full all of them in turn.'
+  source: data/maps/eval/bench_moving_front.nc
+  sha256: 2c16820d974f70e4afb475a9ed2219a63de3c43e0b134296efc24c6a28cd1c7f
+  time_limit_h: 72
+  seeds: 0..9
+  starts:
+  - 2025-06-01T00:00
+  scenario: data/scenarios/eval/bench_moving_front.json
+- id: bench_upwind
+  description: 'known optimum: a steady wind dead from the checkpoint. Expected: tack outside the 45 deg
+    no-go cone instead of waiting or pointing at the goal. Departures in the config: 1 (tack outside the
+    45 deg no-go cone instead of waiting or pointing at the goal); --preset dev sails the first, --preset
+    full all of them in turn.'
+  source: data/maps/eval/bench_upwind.nc
+  sha256: aec6e99f431b425a18329a3c8645495ac98934af31b64d8aa36676a5f038f0b9
+  time_limit_h: 72
+  seeds: 0..9
+  starts:
+  - 2025-06-01T00:00
+  scenario: data/scenarios/eval/bench_upwind.json
 forecast_per_seed: true
 metrics:
 - success_rate

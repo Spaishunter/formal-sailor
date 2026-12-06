@@ -1,6 +1,6 @@
 ---
 tags: [codedoc, evaluation]
-source: src/simulator/evaluation/reportlib.py
+source: src/simulator/evaluation/reportlib/__init__.py
 ---
 
 # evaluation.reportlib
@@ -9,39 +9,60 @@ Part of [evaluation](evaluation.md).
 
 ## Purpose
 
-The tables and figures of the report, for the cells of `report.qmd`. Reads only the output folder.
+The tables and figures of the report, for the cells of `report.qmd` ([evaluation.report](evaluation.report.md)). Reads only the output folder. A package with one module per part of the report; `Report` puts them together.
 
 ## Public API
 
-`Report(out)`: reads the output folder through an [EvalFolder](evaluation.folder.md) (`folder`): `run.json`, the resolved config as an `EvalConfig` (`cfg`), the agents (`by_name`), the map paths and `metrics/*.parquet`.
+`Report(out)`: the evaluation in the output folder `out`. It is `ReportBase` (the data) with the methods of four mixins:
 
-| Method | Returns |
+| Module | Class / names | Note |
+|---|---|---|
+| `base.py` | `ReportBase`, `loads`, `result_key`, `episode_key`, `PALETTE`, `RANKS` | [evaluation.reportlib.base](evaluation.reportlib.base.md): the folder read once, agents and groups, episodes, means, the orderings every table and figure shares |
+| `tables.py` | `TablesMixin` | [evaluation.reportlib.tables](evaluation.reportlib.tables.md): the run, metric and review tables |
+| `compute.py` | `ComputeMixin` | [evaluation.reportlib.compute](evaluation.reportlib.compute.md): what the window MDPs cost, on the compute map and per map |
+| `mapviews.py` | `MapViewsMixin` | [evaluation.reportlib.mapviews](evaluation.reportlib.mapviews.md): the figures on a map (route page, wind and current, weather series, `map_axes`) |
+| `charts.py` | `ChartsMixin` | [evaluation.reportlib.charts](evaluation.reportlib.charts.md): outcome bars, calibration, heatmap, plan timelines, distributions |
+| `latex.py` | `tex`, `tabular`, `raw_latex`, `wrapped`, `vertical`, `rank_marks`, `num`, `prob`, `metric_head`, `HEADS` | [evaluation.reportlib.latex](evaluation.reportlib.latex.md): LaTeX text, tables and number formats |
+| `settings.py` | `describe_settings`, `setting_note` | [evaluation.reportlib.settings](evaluation.reportlib.settings.md): what the scenario settings mean |
+
+Every name of the table is importable from `simulator.evaluation.reportlib` itself.
+
+### Data for your own figures
+
+For Python cells in `report/notes/*.qmd` ([evaluation.report](evaluation.report.md)), where `rep` is the `Report`:
+
+| Name | Returns |
 |---|---|
-| `run_table()`, `details_table()`, `maps_table()` | the run facts at the start; the details and maps of the appendix |
-| `metric_table(map_id=None)` | policies × metrics (None = all maps): means, best bold, second best underlined, judged by the values as shown |
-| `interval_table(map_id=None)` | the 0.95 intervals behind it |
-| `outcomes_table()`, `episodes_table()`, `worst_table(k, by)` | outcome counts; every episode; the worst policy episodes |
-| `worst(k, by)`, `crashes()` | the worst policy episodes; the crashed ones |
-| `route_plot(map_id)` | five views over the land mask ([utils.plotting](../utils/utils.plotting.md)), three rows: (a) every agent once, on the `reference_mission`; (b) the `top_episodes` of the evaluated policy; (c) all its episodes; (d) the `hazard` at the `worst_hour` with its 10 most `exposure`d track points; (e) the `planned_states` of the reference mission with its track. The legend fills the sixth panel; the map credit below |
-| `planned_states(map_id)` | `([y, x], episode)`: per cell the highest probability, over every replan and window step, that the evaluated policy's plans put the drone there on the reference mission (NaN where none did); None if it recorded no plans (a planner without window plans, or rollouts from before this view) |
-| `reference_mission(map_id)` | (start, seed) of view (a): the map's first run (`MapSpec.episodes()[0]`, the run `--preset dev` sails) |
-| `top_episodes(map_id, k=5)` | the policy's best episodes: successes, then most checkpoints, then shortest time |
-| `hazard(map_id)`, `worst_hour(map_id)`, `exposure(map_id, k=10)` | Saildrone damage events per hour `[t, y, x]` from gusts and waves (`SaildroneHull.hazard_grid`, [engine.vessel](../engine/engine.vessel.md), beam term left out); the time index where the sea is most hazardous while episodes were out; the policy's `k` most exposed track points, one per episode and cell |
-| `distribution_plots()` | per metric: box plot with points, or rate with its Wilson interval |
+| `rep.agent_table()` | polars: `name, label, group, commit, color` of every agent |
+| `rep.ep_metrics`, `rep.episodes` | polars: one row per finished episode with every metric; every meta row (also crashes) |
+| `rep.episode(agent, map_id, start, seed)` | one meta row (dict) or None |
+| `rep.trajectory(agent, map_id, start, seed)` | the track, one row per engine step (`TRAJ_COLUMNS`, [evaluation.episodes](evaluation.episodes.md)) |
+| `rep.windows(agent, map_id, start, seed)` | the plan records, one row per replan, or None |
+| `rep.reference_mission(map_id)`, `rep.env(map_id)` | (start, seed) of the map's first run; the map's `Environment` |
+| `rep.map_axes(map_id, ax=None)` | an axis with land, base and numbered checkpoints; add the credit with `credit(fig, rep.env(map_id))` ([utils.plotting](../utils/utils.plotting.md)) |
+| `rep.colors[agent]`, `rep.label(agent)` | the colour and the name of an agent |
 
-`own` = the policy folders of `agents.json` (the evaluated policy and the `--compare` configurations, `Agent.is_own`); `baselines` = the comparison controllers. Own policies come first in every table; `label(agent)` is `Agent.label` ([evaluation.agents](evaluation.agents.md)).
+```python
+start, seed = rep.reference_mission("two_gaps")
+w = rep.windows("policy", "two_gaps", start, seed)
+fig, ax = plt.subplots(figsize=(4, 2.5))
+ax.plot(range(w.height), w["edges"], "o-", color=rep.colors["policy"]); plt.show()
+```
 
-Helpers: `tabular` (booktabs table), `raw_latex`, `tex` (escape), `rank_marks` (which values are best and second; with only two different values the worse one is not marked), `HEADS` (short column heads of the built-in metrics), `PALETTE` (Okabe–Ito, policy first). `decimals` fixes the decimals per metric for the whole report: 2 for rates and values up to 1, else 1.
+## How it works
+
+The mixins hold no state: they read what `ReportBase.__init__` loaded (`folder`, `cfg`, the metric tables, the agents) and call each other through `self` (a table may use `compute_map`, a map figure `means`). A new table goes into `tables.py`, a new figure into `mapviews.py` (drawn on a map) or `charts.py`, and is a method of `Report` at once. Map figures draw through [utils.plotting](../utils/utils.plotting.md) (`draw_land`, `draw_marks`, `index_grid`, `credit`), like the planners' figures.
 
 ## Gotchas
 
-- Every route figure carries the map's attribution, wrapped below the legend, as the data licences require.
+- Every map figure carries the map's attribution, as the data licences require.
+- The evaluated policy is written in bold everywhere: `tlabel` in tables, `_bold` on every figure a method returns. A new figure method must return `self._bold(fig)`.
 - Time to goal averages the successes only, so agents with different successes are not compared on the same missions.
 
 ## Tests
 
-`test_table_marks_best_and_second`, `test_route_plot_has_the_five_views`; the rest through `test_report_renders_to_pdf`.
+`test_table_marks_best_and_second`, `test_route_plot_views_and_weather_series` (also the static fields and the damage points), `test_review_tables_and_figures`; the rest through `test_report_renders_to_pdf` (`tests/test_evaluation.py`).
 
 ## Related
 
-[evaluation.report](evaluation.report.md) · [evaluation.stats](evaluation.stats.md)
+[evaluation.report](evaluation.report.md) · [evaluation.stats](evaluation.stats.md) · [utils.plotting](../utils/utils.plotting.md)

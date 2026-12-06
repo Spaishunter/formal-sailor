@@ -60,7 +60,7 @@ flowchart LR
 | almost-sure region with λ0 = 0 for comparison | `almost_sure_safe` on the λ0 = 0 twin model `T0` |
 | per-window bound, union bound over N windows, or carried budget | `budget` = `per_window` or `carry` ([rhplan.base.policy › RHPolicy](rhplan.base.policy.md#rhpolicy)) |
 | safety margin (δ = 0.03 to achieve 0.05) | `synth_delta` |
-| evaluation levels a, b, c | `run_mission_mdp`; `run_mission` on stitched forecasts (b) or recorded weather (c) ([rhplan.base.runner](rhplan.base.runner.md)) |
+| evaluation levels a, b, c | `RHSession.run_mission_mdp`; `RHSession.run_mission` on stitched forecasts (b) or recorded weather (c) ([rhplan.base.session](rhplan.base.session.md)) |
 | baselines: waypoint follower, gust-limit rule | `WaypointPolicy`, `ThresholdPolicy` ([baselines.waypoint](../baselines/baselines.waypoint.md)); plus `NaivePolicy` (timed tacks, land avoidance, [baselines.course](../baselines/baselines.course.md)) and the published methods `IsochronePolicy` (weather routing on the same forecasts) and `LineFollowingPolicy` (Jaulin & Le Bars) ([baselines.routing](../baselines/baselines.routing.md)); opt-in, third-party routers on the same forecasts: GWeatherRouting's router ([baselines.external](../baselines/baselines.external.md)) and OpenCPN's Weather Routing plugin ([baselines.opencpn](../baselines/baselines.opencpn.md)) |
 | success, loss rate with week-resampled CIs, mission time; trade-off over δ | [rhplan.pipeline](rhplan.pipeline.md) |
 | three areas | `data/scenarios/rh_coastal.json`, `rh_offshore.json`, `rh_island.json` (maps to be built), `rh_synthetic.json` |
@@ -95,9 +95,10 @@ flowchart LR
 - [rhplan.base.config](rhplan.base.config.md): `RHScenario`
 - [rhplan.base.abstraction](rhplan.base.abstraction.md): `WindowModel`, `build_window`, `reachable_cells`
 - [rhplan.base.synth](rhplan.base.synth.md): `Progress`, `solve_safety`, `solve_lagrange`, `synthesize`, `forward_eval`, `almost_sure_safe`
-- [rhplan.base.planner](rhplan.base.planner.md): `ModelStore`, `RHPlanner`
+- [rhplan.base.planner](rhplan.base.planner.md): `ModelStore`
 - [rhplan.base.policy](rhplan.base.policy.md): `MDPPolicy`, `RHPolicy`
-- [rhplan.base.runner](rhplan.base.runner.md): `RHContext`, `RHMissionRunner`, `run_mission`, `run_mission_mdp`
+- [rhplan.base.runner](rhplan.base.runner.md): `RHContext`, `RHMissionRunner`, `MissionResult`
+- [rhplan.base.session](rhplan.base.session.md): `RHSession` (one map + scenario: `plan`, `first_window`, `run_mission`, `run_mission_mdp`, `with_settings`), `FirstWindow`
 
 `rhplan/extensions/`:
 

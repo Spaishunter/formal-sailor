@@ -1,0 +1,32 @@
+{
+  "comment": "eval-maps test map 'bench_moving_front': known optimum: a storm wall across the whole map between base and checkpoint until hour 18. Expected: wait in harbour until the wall clears at hour 18, then sail.",
+  "name": "test map bench_moving_front",
+  "base_xy_km": [
+    -20.0,
+    0.0
+  ],
+  "checkpoints": [
+    {
+      "x_km": 20.0,
+      "y_km": 0.0
+    }
+  ],
+  "checkpoint_pass_km": 1.0,
+  "step_hours": 3,
+  "window_days": 2,
+  "replan_hours": 24,
+  "n_headings": 8,
+  "samples_side": 2,
+  "delta": 0.05,
+  "forecast": {
+    "kind": "perfect"
+  },
+  "base_repair": true,
+  "time_discount": 0.98,
+  "max_days": 3,
+  "test": [
+    "2025-06-01",
+    "2025-06-01"
+  ],
+  "start_every_h": 24
+}

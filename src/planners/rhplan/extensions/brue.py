@@ -8,12 +8,14 @@ only at ``sigma`` with step size ``1 / n^(1 - alpha)`` under scalarized payoff
 
 from __future__ import annotations
 
+import time
+
 import numpy as np
 
 from ...baselines.base import State, register
 from ..base.abstraction import WindowModel
 from ..base.policy import MDPPolicy
-from ..base.synth import Progress, WindowPlan, _order, solve_safety
+from ..base.synth import Progress, WindowPlan, _order, plan_cost, solve_safety
 
 
 class _RowSampler:
@@ -134,7 +136,8 @@ class BRUEPolicy(MDPPolicy):
         self._sampler = None
 
     def window_plan(self, ctx, s: State, s0):
-        model = ctx.store.get(ctx.issue, s0[2])
+        model = ctx.session.model(ctx.issue, s0[2])
+        t0 = time.perf_counter()
         V, pi = solve_safety(model)
         delta = ctx.sc.plan_delta
         lowest = float(1.0 - V[0, s0[1], s0[2]])
@@ -144,6 +147,7 @@ class BRUEPolicy(MDPPolicy):
                           reason=f"bound cannot be met: lowest loss probability {lowest:.4f} > delta = {delta}"
                           if aborted else "")
         plan.pr_lost = lowest
+        plan.cost = plan_cost(model, t0)
         return plan
 
     def choose(self, ctx, s: State) -> int:
@@ -151,7 +155,7 @@ class BRUEPolicy(MDPPolicy):
         t_w = min(s.t_window, p.pi_safe.shape[0] - 1)
         if p.aborted or (self.shield and not p.in_region(t_w, s.d, s.c)):
             return int(p.pi_safe[t_w, s.d, s.c])
-        a, _ = brue_plan(self._model, ctx.planner.prog, (s.k, s.d, s.c), n_samples=self.n_samples,
+        a, _ = brue_plan(self._model, ctx.session.prog, (s.k, s.d, s.c), n_samples=self.n_samples,
                          mu=self.mu, gamma=ctx.sc.time_discount, time_weight=ctx.sc.time_weight,
                          alpha=self.alpha, t0=t_w, rng=self.rng, sampler=self._sampler)
         return a

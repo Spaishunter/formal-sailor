@@ -17,6 +17,7 @@ JSON files: reading and writing them (UTF-8 always, so Windows' codepage never a
 |---|---|
 | `read_json(path)` | the JSON value in a UTF-8 file |
 | `write_json(path, obj, indent=2, sort_keys=False, default=None, end="")` | `obj` as UTF-8 JSON (the `json.dumps` options; `default=to_json` for numpy values), followed by `end` |
+| `read_jsonl(path)`, `write_jsonl(path, rows, sort_keys=True)` | the objects of a JSON-lines file (one per non-empty line); write them one per line (the evaluation's `episodes.jsonl`, [evaluation.folder](../evaluation/evaluation.folder.md)) |
 | `stable_hash(obj, n=None, algo="sha256", default=None)` | hex digest of `obj` as JSON with sorted keys, cut to `n` characters |
 | `to_json(o)` | the `default=` of `json.dump(s)`, below |
 

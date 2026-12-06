@@ -10,7 +10,7 @@ Entry point for the code docs of **formal-sailor**, a sailing-drone simulator fo
 
 | Folder | Contents |
 |---|---|
-| [guides/](guides/) | user guide, architecture, roadmap |
+| [guides/](guides/) | user guide, architecture, roadmap, refactor plan |
 | [reference/](reference/) | conventions, dataset format, Open-Meteo facts, testing |
 | [mapbuilder/](mapbuilder/) | `src/simulator/mapbuilder/` |
 | [engine/](engine/) | `src/simulator/engine/` |
@@ -30,6 +30,7 @@ The code is two packages: `simulator` (map builder, map generators, engine, view
 - [User guide](guides/user-guide.md): for first-time users, from installation to watching a policy sail.
 - [architecture](guides/architecture.md): how the repository and the `simulator` package fit together.
 - [roadmap](guides/roadmap.md): implemented components and planned ones, and the interfaces they will rely on.
+- [refactor plan](guides/refactor-plan.md): agreed refactors that deepen shallow modules (not implemented yet), with their glossary.
 - [conventions](reference/conventions.md): array index order, direction conventions, units, time. **Read this before touching any data array.**
 
 ## Components
@@ -75,6 +76,8 @@ Each module of `src/simulator/mapbuilder/` has a note named after its import pat
 - [viewer.app](viewer/viewer.app.md): interactive viewer: overlay switches, the vessel's button/slider control area, keys, or a synthesised policy sailing a mission
 - [viewer.multi](viewer/viewer.multi.md): several policies sailing one mission side by side in one window
 - [viewer.policies](viewer/viewer.policies.md): the registry through which planners make their output folders viewable
+- [viewer.runner](viewer/viewer.runner.md): the mission runner interface (`MissionRunner`, `MissionStatus`, `MissionGeometry`) the viewer and `eval-policy` step
+- [viewer.planrecords](viewer/viewer.planrecords.md): the typed plan records a planning runner reports to `eval-policy`, their summary, metrics and side files
 - [viewer.cli](viewer/viewer.cli.md): the `sailor-sim` command
 
 ## Map generator modules
@@ -106,13 +109,23 @@ Each module of `src/simulator/mapbuilder/` has a note named after its import pat
 
 - [evaluation.config](evaluation/evaluation.config.md): the YAML config (maps, metrics, report), validated with pydantic; the maps' sha256 check
 - [evaluation.agents](evaluation/evaluation.agents.md): who sails, from the `eval-policy` flags (`--compare`, `--settings`, `--baselines`)
-- [evaluation.rollouts](evaluation/evaluation.rollouts.md): policy and baselines on every (map, start, seed), trajectories as parquet, baseline cache
+- [evaluation.rollouts](evaluation/evaluation.rollouts.md): policy and baselines on every (map, start, seed), trajectories and plan records as parquet, baseline cache
+- [evaluation.history](evaluation/evaluation.history.md): the earlier policies of other evaluations, absorbed into a review without sailing
+- [evaluation.bestpaths](evaluation/evaluation.bestpaths.md): the expected best paths of the test maps, cached
 - [evaluation.metrics](evaluation/evaluation.metrics.md): the metric registry (`@metric`)
-- [evaluation.stats](evaluation/evaluation.stats.md): metrics, 95 % intervals, paired tests
+- [evaluation.stats](evaluation/evaluation.stats.md): metrics, means, paired differences
 - [evaluation.report](evaluation/evaluation.report.md): the generated Quarto document, rendered with LaTeX
 - [evaluation.reportlib](evaluation/evaluation.reportlib.md): tables and figures of the report
+  - [evaluation.reportlib.base](evaluation/evaluation.reportlib.base.md): `ReportBase`, the data and the shared orderings
+  - [evaluation.reportlib.tables](evaluation/evaluation.reportlib.tables.md): the LaTeX tables
+  - [evaluation.reportlib.compute](evaluation/evaluation.reportlib.compute.md): what the window MDPs cost
+  - [evaluation.reportlib.mapviews](evaluation/evaluation.reportlib.mapviews.md): the figures on a map
+  - [evaluation.reportlib.charts](evaluation/evaluation.reportlib.charts.md): the other figures
+  - [evaluation.reportlib.latex](evaluation/evaluation.reportlib.latex.md): LaTeX text, tables and number formats
+  - [evaluation.reportlib.settings](evaluation/evaluation.reportlib.settings.md): what the scenario settings mean
 - [evaluation.cli](evaluation/evaluation.cli.md): the `eval-policy` command
 - [evaluation.folder](evaluation/evaluation.folder.md): `EvalFolder`, the output folder of an evaluation that every stage reads and writes through
+- [evaluation.episodes](evaluation/evaluation.episodes.md): an episode's meta schema, JSON columns and files; the store the rollouts, the baseline cache and the history copy through
 - [evaluation.watch](evaluation/evaluation.watch.md): `watch.sh` of an evaluation, its runs re-sailed in the viewer (`sailor-sim view --eval`)
 
 ## Planner modules
@@ -137,9 +150,10 @@ Each module of `src/simulator/mapbuilder/` has a note named after its import pat
 - [rhplan.base.config](rhplan/rhplan.base.config.md): `RHScenario`
 - [rhplan.base.abstraction](rhplan/rhplan.base.abstraction.md): the window MDP from one forecast over the states reachable from the drone (rollouts, Poisson damage, checkpoint masks)
 - [rhplan.base.synth](rhplan/rhplan.base.synth.md): progress automaton, V_safe, shield, Lagrangian bisection, almost-sure region
-- [rhplan.base.planner](rhplan/rhplan.base.planner.md): model store per (issue, drone cell), one window's synthesis
+- [rhplan.base.planner](rhplan/rhplan.base.planner.md): model store per (issue, drone cell)
 - [rhplan.base.policy](rhplan/rhplan.base.policy.md): `MDPPolicy` and the planner's policy `RHPolicy`
-- [rhplan.base.runner](rhplan/rhplan.base.runner.md): daily replanning, missions at levels a, b, c
+- [rhplan.base.runner](rhplan/rhplan.base.runner.md): daily replanning, a mission in the simulator (levels b, c)
+- [rhplan.base.session](rhplan/rhplan.base.session.md): one map + scenario: window synthesis, first window, missions at levels a, b, c, settings variants
 
 `extensions/`, switched on by a setting or a subcommand:
 

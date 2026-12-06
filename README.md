@@ -161,31 +161,35 @@ return constraint, evaluates it against two baselines and writes
 ```bash
 uv pip install --python .venv -e ".[eval]"     # the PDF also needs quarto (https://quarto.org) and LaTeX (quarto install tinytex)
 eval-policy --policy data/results/coarse_test/fine --config data/scenarios/eval_maps.yaml --baselines waypoint,isochrone,naive --workers 6
+POLICY=data/results/coarse_test/coarse050 scripts/eval_policies.sh review   # review one policy (dev)
 scripts/eval_policies.sh            # every receding-horizon configuration on eval_maps.yaml, one run each (dev)
 scripts/eval_policies.sh full       # the same with 10 runs per policy and map
 bash data/results/eval/eval_maps-dev/watch.sh two_gaps 0   # watch a run in the viewer
 ```
 
 The YAML config lists what to evaluate on: the maps (with sha256), seeds,
-start times and metrics (`data/scenarios/eval_maps.yaml`: the test maps and
-Melissa). The flags choose who sails: `--policy`, more policy configurations
+start times and metrics (`data/scenarios/eval_maps.yaml`: the test maps, the
+four known-optimal benchmarks and Melissa). The flags choose who sails: `--policy`, more policy configurations
 with `--compare NAME=FOLDER` and `--settings "NAME={window_days: 5}"`, and the
 comparison controllers with `--baselines` (or `all`), and `--preset` how many
 runs: `dev` (default) one per agent and map, `full` ten (the departures in
 turn, a new seed each). Every run can be re-sailed in the viewer with all agents
 side by side: `bash <output folder>/watch.sh MAP_ID RUN`. Trajectories and metrics
-go to `data/results/eval/<config name>-<policy folder>/`, the PDF report
-(overview, every map with its routes, appendix) to
-`doc/reports/policyreport/<that folder name>.pdf`. Write notes in
-`report/notes/overview.qmd` and `report/notes/map-<map id>.qmd` of the output
-folder; each appears in the section it is about. Rerun with `--skip-run` to
+go to `data/results/eval/<config name>-<policy folder>/`, the PDF report to
+`doc/reports/policyreport/<that folder name>.pdf`. The report reviews the policy:
+how it behaves, how much compute it needs, how it compares with every policy
+an earlier evaluation in `data/results/eval/` sailed (absorbed automatically,
+labelled with their commit) and how it works inside. Write notes, and your own
+Python figures, in `report/notes/*.qmd` of the output folder; each appears in
+the section it is about. Rerun with `--skip-run` to
 regenerate the PDF. Baselines are sailed once and cached in
 `data/results/eval/_baselines/` for every later evaluation. See
 [evaluation](doc/codedoc/evaluation/evaluation.md).
 
-`eval-maps` writes eight synthetic maps that each test one sailing behaviour
+`eval-maps` writes twelve synthetic maps that each test one sailing behaviour
 (route choice from the forecast, risk, storm timing, beating upwind, keeping off
-a reef, cutting bends as far as the loss bound allows, slaloming between storms, turning back on news)
+a reef, cutting bends as far as the loss bound allows, slaloming between storms, turning back on news,
+and the four known-optimal benchmarks of the receding-horizon planner)
 with their scenarios and `data/scenarios/eval_testmaps.yaml`, a development
 benchmark: every departure of a map and seeds 0..9 (`--preset dev` sails one run per map). `eval-maps --play all` shows
 every map with its expected best path; see [mapgen.testmaps](doc/codedoc/mapgen/mapgen.testmaps.md).

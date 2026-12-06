@@ -11,7 +11,6 @@ OpenCPN's when ``OPENCPN_HOME`` and ``OPENCPN_PROFILE`` are set up
 
 from __future__ import annotations
 
-import multiprocessing
 from dataclasses import replace
 from pathlib import Path
 
@@ -20,20 +19,27 @@ import numpy as np
 from simulator.engine.environment import Environment
 from simulator.utils.device import default_device
 from simulator.utils.jsonio import read_json
-from simulator.viewer.policies import RunOptions
+from simulator.utils.maps import sha256_file
+from simulator.viewer.policies import PolicySource, RunOptions
+from .base.config import SETTING_NOTES, describe_settings
 
 
-def runner_device() -> str:
-    """Device for the window-MDP rollouts of a runner: the GPU (``default_device``)
-    in the main process, numpy in a worker process. ``eval-policy --workers N``
-    builds a runner in each of N worker processes; on the GPU they would all
-    allocate on one device and run out of its memory."""
-    return "numpy" if multiprocessing.parent_process() is not None else default_device()
-
-
-class RHPolicies:
+class RHPolicies(PolicySource):
     name = "sailor-rhplan"
     comparisons_scenario_only = True     # they read the forecasts and the map, never the window MDPs
+    setting_notes = SETTING_NOTES        # for eval-policy's report (``viewer.policies``)
+
+    def describe_settings(self, settings: dict) -> str:
+        return describe_settings(settings)
+
+    def scenario(self, folder: Path) -> dict | None:
+        f = folder / "summary.json"
+        return read_json(f).get("scenario") if f.is_file() else None
+
+    def fingerprint(self, folder: Path) -> str | None:
+        """The hash of ``summary.json``: the scenario and the run's departures."""
+        f = folder / "summary.json"
+        return sha256_file(f) if f.is_file() else None
 
     @property
     def comparisons(self) -> tuple[str, ...]:
@@ -49,11 +55,10 @@ class RHPolicies:
     def runner_factory(self, folder: Path, env: Environment, opts: RunOptions,
                        controller: str | None = None):
         from ..baselines import make_policy
-        from ..utils.forecast import make_forecaster
         from .base.config import RHScenario
-        from .base.planner import ModelStore, RHPlanner
         from .base.policy import RHPolicy
         from .base.runner import RHMissionRunner
+        from .base.session import RHSession
 
         summary = read_json(folder / "summary.json")
         sc = (RHScenario.load(opts.scenario) if opts.scenario
@@ -61,11 +66,8 @@ class RHPolicies:
         if opts.forecast_seed is not None and sc.forecast.kind in ("synthetic", "archive"):
             # another draw of the synthetic errors (for an archive: of its fallback)
             sc = sc.replace(forecast=replace(sc.forecast, seed=opts.forecast_seed))
-        rs = sc.resolve(env)
-        store = ModelStore(make_forecaster(env.ds, sc.forecast), rs, sc,
-                           cache_dir=folder / "models", log=lambda m: print(m, flush=True),
-                           device=runner_device())
-        planner = RHPlanner(store, rs, sc, env.cell_km)
+        session = RHSession(env, sc, cache_dir=folder / "models", log=lambda m: print(m, flush=True),
+                            device=opts.device or default_device())
         start = np.datetime64(opts.start or summary.get("starts", [sc.test[0]])[0], "h")
 
         record = getattr(opts, "record_plans", False)
@@ -81,7 +83,7 @@ class RHPolicies:
                 return make_policy(controller)
 
         def new_runner() -> RHMissionRunner:
-            return RHMissionRunner(env, rs, sc, make(), store, planner, start, seed=opts.seed)
+            return RHMissionRunner(session, make(), start, seed=opts.seed)
         return new_runner
 
 

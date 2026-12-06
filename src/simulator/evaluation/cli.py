@@ -9,7 +9,10 @@ the flags say who sails: the policy (``--policy``, with ``--settings policy=...`
 other policy configurations (``--compare NAME=FOLDER`` with ``--settings NAME=...``)
 and comparison controllers (``--baselines``), and how much: ``--preset dev`` (the
 default, one run per agent and map) or ``--preset full`` (10 runs: the config's
-starts in turn, a new seed each). ``out/watch.sh`` re-sails every run in the viewer.
+starts in turn, a new seed each). Every policy that earlier evaluations sailed
+(the sibling folders of ``--out``) is absorbed as an earlier policy, with its
+commit, where its maps and runs match (``history``; ``--no-history`` to leave them
+out). ``out/watch.sh`` re-sails every run in the viewer.
 
 Exit status 0 when every stage ran (single crashed episodes are reported, not
 fatal), 1 when a required stage failed (config, maps, rollouts, metrics, report).
@@ -29,8 +32,10 @@ from pathlib import Path
 
 from ..viewer.policies import PolicySource, find_source
 from .agents import Agent, package_version
+from .bestpaths import BestPaths
 from .config import PRESETS, ConfigError, EvalConfig, MapError
 from .folder import EvalFolder
+from .history import History
 from .report import QuartoReport, ReportError
 from .rollouts import Rollouts, code_hash
 from .stats import Statistics
@@ -71,6 +76,12 @@ def parser() -> argparse.ArgumentParser:
     p.add_argument("--maps", help="comma-separated map ids: evaluate only these")
     p.add_argument("--workers", type=int, default=1, help="worker processes for the rollouts")
     p.add_argument("--no-report", action="store_true", help="stop after the metrics (no Quarto)")
+    p.add_argument("--no-history", action="store_true",
+                   help="leave out the earlier policies of the other evaluations")
+    p.add_argument("--history-root", type=Path,
+                   help="where to look for earlier evaluations (default: the folder that holds --out)")
+    p.add_argument("--no-best-paths", action="store_true",
+                   help="skip the expected best paths of the test maps (cached in _bestpaths beside --out)")
     return p
 
 
@@ -96,7 +107,7 @@ class Evaluation:
         self.folder = EvalFolder(a.out or Path("data/results/eval") / f"{a.config.stem}-{a.policy.resolve().name}")
         before = self.folder.run_info() if a.skip_run else {}
         if a.skip_run and not (a.compare or a.settings or a.baselines) and self.folder.agents_file.is_file():
-            self.agents = self.folder.agents()   # re-render: the agents that sailed the rollouts
+            self.agents = self.folder.sailed_agents()   # re-render: the agents that sailed the rollouts
         else:
             self.agents = Agent.from_flags(a.policy, self.src, a.compare, a.settings, a.baselines)
         self.preset = a.preset or before.get("preset") or "dev"
@@ -154,6 +165,14 @@ class Evaluation:
                 self.info["counts"] = self._stage("rollouts", lambda: Rollouts(
                     cfg, self.agents, folder, self.registered, log=say).run(a.workers))
                 say("watch the runs in the viewer: %s", Watch(folder, cfg).write_script())
+            history = History(cfg, folder, self.agents, self.info.get("git", {}), a.history_root, log=say)
+            history.forget()                # what an earlier run of this evaluation absorbed
+            earlier = [] if a.no_history else self._stage("history", history.absorb)
+            self.info["counts"] = {**self.info.get("counts", {}), "earlier_policies": len(earlier)}
+            if not a.no_best_paths:
+                self._stage("best paths", lambda: BestPaths(cfg, folder, log=say).run())
+            elif folder.bestpaths_file.exists():
+                folder.bestpaths_file.unlink()
             stats = Statistics(cfg, folder)
             self._stage("metrics", stats.episode_metrics)
             self._stage("stats", stats.summarise)

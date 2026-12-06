@@ -27,7 +27,8 @@ Render (from the repo root; the report needs the project venv with the "report" 
     quarto render doc/reports/improvements/improvements.qmd
 
 To add an improvement: run it with `sailor-rhplan run ... --out <RESULTS>/<key>`, register it
-in VARIANTS below, and copy `_improvement_template.qmd` into a new section.
+in VARIANTS below, and add a section like the existing ones. New policy changes are better
+reviewed with `eval-policy` (doc/codedoc/evaluation/evaluation.md).
 -->
 
 ```{python}

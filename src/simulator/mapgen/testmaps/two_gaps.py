@@ -4,7 +4,7 @@ from __future__ import annotations
 
 import numpy as np
 
-from .base import BehaviourMap, day, uv
+from .base import BehaviourMap, day, uv, wind_sea
 
 # 150 x 150 km. The barrier has two gaps of 30 km, about one 3 h planner step, so the
 # planner can resolve them; the southern way is the shorter one.
@@ -28,7 +28,7 @@ def _two_gaps(tm: BehaviourMap, tt: np.ndarray) -> dict:
     d = np.hypot(tm.km[None, None, :], tm.km[None, :, None] - cy)
     speed = 9.0 - 8.5 * np.exp(-(d / CALM_KM) ** 6)
     e, n = uv(speed, 270.0)
-    return dict(wind_e=e, wind_n=n, gusts=1.3 * speed)
+    return wind_sea(tm, tt, wind_e=e, wind_n=n, gusts=1.3 * speed)
 
 
 def behaviour_map() -> BehaviourMap:

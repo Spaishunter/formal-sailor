@@ -14,8 +14,7 @@ import shlex
 from collections.abc import Callable
 
 from ..engine.environment import Environment
-from ..utils.maps import load_map
-from ..viewer.policies import PolicySource, RunOptions, find_source
+from ..viewer.policies import PolicySource
 from .config import ConfigError, EvalConfig
 from .folder import EvalFolder
 
@@ -40,13 +39,12 @@ class Watch:
         if not 0 <= run < len(runs):
             raise ValueError(f"--eval-run {run}: map {spec.id} has runs 0..{len(runs) - 1}")
         start, seed = runs[run]
-        env = Environment(load_map(self.folder.maps()[spec.id]))
+        env = Environment.from_file(self.folder.maps()[spec.id])
         found = []
-        for a in self.folder.agents():
-            opts = RunOptions(a.scenario(spec, self.folder), start, seed,
-                              seed if self.cfg.forecast_per_seed else None)
-            found.append((a.name, find_source(a.folder, registered).runner_factory(
-                a.folder, env, opts, a.controller)))
+        for a in self.folder.sailed_agents():       # earlier policies sailed older code: not again
+            scen = a.scenario(spec, self.folder, a.source(registered))
+            found.append((a.name, a.runner_factory(env, scen, start, seed, registered=registered,
+                                                   forecast_per_seed=self.cfg.forecast_per_seed)))
         return f"{spec.id}, run {run}: start {start or 'default'}, seed {seed}", found
 
     def write_script(self) -> Path:

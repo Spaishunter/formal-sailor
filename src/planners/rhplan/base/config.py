@@ -10,9 +10,11 @@ to the nearest water cell (with a note).
 
 from __future__ import annotations
 
+import json
 import warnings
 from dataclasses import asdict, dataclass, field, fields
 from pathlib import Path
+from typing import ClassVar
 
 import numpy as np
 
@@ -107,7 +109,31 @@ class RHScenario:
     #: plans with a wrong damage model (sensitivity of the loss bound to it)
     true_damage: dict = field(default_factory=dict)
 
+    #: the fields that do not change the window MDP: the objective and the risk bound (the
+    #: synthesis), the mission starts and time limit, and what only the simulator uses. Every
+    #: other field is a model field, part of the model cache key (``model_key``): a field
+    #: missing here costs a rebuild of the cached models, never a stale one
+    #: (``test_only_model_fields_reach_the_window_mdp`` checks that none of these is read)
+    NOT_MODEL: ClassVar[frozenset[str]] = frozenset({
+        "name", "delta", "synth_delta", "budget", "time_discount", "terminal_weight", "time_weight",
+        "progress_mode", "method", "test", "start_every_h", "max_days", "dt_s", "true_damage"})
+
     # --- derived ------------------------------------------------------------------
+    def model_key(self) -> dict:
+        """The model fields (every field but ``NOT_MODEL``) as JSON values: what the window
+        MDPs depend on in the scenario (``ModelStore.settings`` adds the map, the forecaster
+        and the resolved cells)."""
+        return {k: v for k, v in self.to_dict().items() if k not in self.NOT_MODEL}
+
+    def describe_schedule(self) -> str:
+        """The window's steps, e.g. '8 x 3 h, 4 x 6 h, 2 x 12 h'."""
+        out, sched = [], list(self.step_schedule)
+        while sched:
+            n = next((i for i, h in enumerate(sched) if h != sched[0]), len(sched))
+            out.append(f"{n} x {sched[0]} h")
+            sched = sched[n:]
+        return ", ".join(out)
+
     def model_vessel(self):
         """The vessel class the planner's window MDPs are built with (``damage``)."""
         from simulator.engine import vessel_class
@@ -279,3 +305,49 @@ class RHScenario:
 
     def resolve(self, env: Environment) -> ResolvedScenario:
         return self.legacy().resolve(env)
+
+
+# --- the settings in words ------------------------------------------------------------
+#: what the scenario settings of ``eval-policy --settings`` do (``RHScenario`` above), for
+#: the configuration table of its report
+SETTING_NOTES = {
+    "window_days": "length of each window MDP, in days of forecast",
+    "n_headings": "number of heading actions K (plus waiting)",
+    "coarsen": "after the executed part, open-water cells far from the drone are grouped into coarse states",
+    "coarse_growth": "size of a coarse group, about this times its distance from the drone",
+    "late_step_hours": "longer MDP steps after the first day, in hours per following day ([] = off)",
+    "late_est_dt_s": "engine step of the rollouts on those longer steps, in s (null = the normal 300 s)",
+    "naive_navigation": "heading actions become pointers that this controller sails (direct, tacking, vmg, line)",
+    "reachable_only": "obsolete and ignored (window MDPs always hold only the reachable states now)",
+    "time_discount": "discount of the mission value per step: below 1 prefers reaching checkpoints sooner",
+    "time_weight": "penalty on the expected time in the plan objective",
+    "delta": "bound on the loss probability per window",
+}
+
+
+def describe_settings(st: dict) -> str:
+    """Scenario settings in a few words, e.g. "5-day window, 16 headings, coarse states
+    (growth 0.5), direct navigation"; the settings it does not know as ``key = value``."""
+    parts = []
+    if "window_days" in st:
+        parts.append(f"{st['window_days']:g}-day window")
+    if "n_headings" in st:
+        parts.append(f"{st['n_headings']} headings")
+    if st.get("coarsen"):
+        parts.append("coarse states" + (f" (growth {st['coarse_growth']:g})" if "coarse_growth" in st else ""))
+    elif "coarsen" in st:
+        parts.append("fine states")
+    late = st.get("late_step_hours") or []
+    if late:
+        parts.append(("later days in " if len(late) == 1 else "day 2 in ")
+                     + " h, then ".join(str(h) for h in late) + " h steps")
+        if st.get("late_est_dt_s") is not None:
+            parts[-1] += f" (rollouts at {st['late_est_dt_s']:g} s)"
+    if st.get("naive_navigation"):
+        parts.append(f"{st['naive_navigation']} navigation")
+    if st.get("reachable_only"):
+        parts.append("reachable states only (obsolete setting, now always so)")
+    done = {"window_days", "n_headings", "coarsen", "coarse_growth", "late_step_hours", "late_est_dt_s",
+            "naive_navigation", "reachable_only"}
+    parts += [f"{k} = {json.dumps(v)}" for k, v in st.items() if k not in done]
+    return ", ".join(parts)

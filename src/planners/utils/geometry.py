@@ -52,7 +52,7 @@ def water_distances(rs: ResolvedScenario, cell_km: float, cost: np.ndarray | Non
     """float [m, C]: shortest distance over water (8-neighbour moves) from
     every MDP cell to the nearest cell of each checkpoint (inf if unreachable).
     ``cost`` (float [C], >= 1) multiplies the length of a move by the mean of its
-    two cells' costs: a weighted distance (``RHPlanner.window_dist``)."""
+    two cells' costs: a weighted distance (``RHSession.window_dist``)."""
     C = rs.n_cells
     iy, ix = rs.cells.T
     r, c, w = [], [], []

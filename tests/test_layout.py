@@ -57,6 +57,29 @@ def test_find_source_by_folder(tmp_path):
         find_source(tmp_path)
 
 
+def test_the_sources_answer_for_their_folders(tmp_path):
+    """Only a planner reads its own folders: the evaluation asks its source for the scenario
+    and a fingerprint (the sha256 of ``summary.json``, the baseline cache's key before the
+    source answered it, so cached episodes stay valid)."""
+    from simulator.utils.maps import sha256_file
+    from simulator.viewer.policies import PolicySource
+    rh = tmp_path / "rh"
+    rh.mkdir()
+    (rh / "summary.json").write_text(json.dumps({"scenario": {"window_days": 2}, "starts": []}))
+    src = find_source(rh)
+    assert src.scenario(rh) == {"window_days": 2}
+    assert src.fingerprint(rh) == sha256_file(rh / "summary.json")
+    assert src.scenario(tmp_path) is None and src.fingerprint(tmp_path) is None
+    base = PolicySource()                               # the defaults of a source that says nothing
+    assert base.comparisons == () and not base.comparisons_scenario_only and base.setting_notes == {}
+    assert base.scenario(rh) is None and base.fingerprint(rh) is None
+    assert base.describe_settings({"delta": 0.02, "coarsen": True}) == "delta = 0.02, coarsen = true"
+    with pytest.raises(NotImplementedError):
+        base.matches(rh)
+    evaluation = Path(__file__).parents[1] / "src" / "simulator" / "evaluation"
+    assert not [p for p in evaluation.rglob("*.py") if "summary.json" in p.read_text(encoding="utf-8")]
+
+
 def test_angles():
     assert bearing_deg(1.0, 0.0) == pytest.approx(90.0)
     assert bearing_deg(0.0, -1.0) == pytest.approx(180.0)

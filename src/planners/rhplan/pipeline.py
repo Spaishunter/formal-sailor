@@ -29,14 +29,12 @@ from simulator.utils.parallel import pmap, shared
 from simulator.utils.stats import by_level_and_controller, lost_reasons, start_weeks, week_bootstrap, wilson
 from simulator.utils.timeutil import minute_str, period_mask
 from ..baselines import POLICIES
-from ..utils.forecast import forecast_truth, make_forecaster
+from ..utils.forecast import forecast_truth
 from . import figures
-from .base.abstraction import build_window, n_damage_levels
+from .base.abstraction import n_damage_levels
 from .base.config import RHScenario
-from .base.planner import ModelStore, RHPlanner
 from .base.policy import RHPolicy
-from .base.runner import run_mission, run_mission_mdp
-from .base.synth import almost_sure_safe, forward_eval, synthesize
+from .base.session import RHSession
 from .extensions import brue  # noqa: F401  (registers "brue")
 
 #: the policies ``--controllers`` can name: the planner's own and the baselines
@@ -100,17 +98,16 @@ def mission_tasks(levels: str, starts: list[int], controllers, mdp_runs: int) ->
 def _missions(task: tuple[str, int, int, int | str]) -> list[dict]:
     level, i, h, part = task
     g = shared
-    sc, rs = g["sc"], g["rs"]
+    session = g["session"]
+    when = session.env.times[h]
     if level == "a":
         r = int(part)
-        res = run_mission_mdp(rs, sc, g["store"], g["planner"], g["env"].times[h],
-                              seed=1000 * i + r)
+        res = session.run_mission_mdp(when, seed=1000 * i + r)
         return [dict(res.as_row(), level="a", run=i, rep=r, _windows=res.windows)]
-    env = g["env"] if level == "c" else g["env_b"]
     name = part
     ctl = CONTROLLERS[name]() if name != "rh-policy" else RHPolicy(seed=i)
-    res = run_mission(env, rs, sc, ctl, g["store"], g["planner"], g["env"].times[h], seed=i,
-                      keep_track=(i == g["track_run"]))
+    res = session.run_mission(ctl, when, seed=i, env=None if level == "c" else g["env_b"],
+                              keep_track=(i == g["track_run"]))
     row = dict(res.as_row(), level=level, run=i, rep=0, _windows=res.windows)
     if res.track is not None:
         row["_track"] = res.track
@@ -164,14 +161,12 @@ def run_rh_pipeline(ds: xr.Dataset, sc: RHScenario, out_dir: str | Path, workers
     t_all = time.time()
     timings: dict[str, float] = {}
     env = Environment(ds)
-    rs = sc.resolve(env)
+    session = RHSession(env, sc, cache_dir=out / "models", device=device)
+    rs, store, fc = session.rs, session.store, session.store.fc
     for n in rs.notes:
         log(f"note: {n}")
     if sc.start_every_h % sc.replan_hours:
         raise ValueError("start_every_h must be a multiple of replan_hours (shared forecasts)")
-    fc = make_forecaster(ds, sc.forecast)
-    store = ModelStore(fc, rs, sc, cache_dir=out / "models", log=None, device=device)
-    planner = RHPlanner(store, rs, sc, env.cell_km)
     starts = mission_starts(env, sc, max_missions)
     if not starts:
         raise ValueError("no mission fits into the test period and the map (check test, "
@@ -180,12 +175,12 @@ def run_rh_pipeline(ds: xr.Dataset, sc: RHScenario, out_dir: str | Path, workers
     m = len(rs.checkpoint_cells)
     log(f"{rs.water.shape[1]} x {rs.water.shape[0]} cells of {env.cell_km:g} km, {rs.n_cells} "
         f"water cells, {m} checkpoints; {len(starts)} missions, {len(issues)} forecasts "
-        f"({fc.kind}); window {sc.window_steps} steps ({_schedule(sc)}), "
+        f"({fc.kind}); window {sc.window_steps} steps ({sc.describe_schedule()}), "
         f"replan every {sc.replan_hours} h")
     summary: dict = dict(scenario=sc.to_dict(), notes=list(rs.notes),
                          grid=dict(nx=int(rs.water.shape[1]), ny=int(rs.water.shape[0]),
                                    cell_km=env.cell_km, water_cells=rs.n_cells),
-                         product_states_per_step=int(rs.n_cells * planner.prog.n_k
+                         product_states_per_step=int(rs.n_cells * session.prog.n_k
                                                      * store_damage_levels(sc)),
                          starts=[minute_str(env.times[h]) for h in starts])
 
@@ -195,14 +190,8 @@ def run_rh_pipeline(ds: xr.Dataset, sc: RHScenario, out_dir: str | Path, workers
     # --- one window in detail (figures, checks) -----------------------------------------------
     t0 = time.time()
     first = env.times[starts[0]]
-    fc_first = store.forecast(first)
-    model0 = build_window(fc_first, rs, sc, with_zero=True, device=device, origin=rs.base)
-    s0 = (planner.prog.start_k, 0, rs.base)
-    plan0 = planner.with_progress(model0, synthesize(model0, planner.progress(s0, first), s0, sc.plan_delta,
-                                                     sc.time_discount, exec_steps=sc.replan_steps), first)
-    fe = forward_eval(model0, planner.prog, plan0)
-    AS = almost_sure_safe(model0)
-    R = plan0.V_safe >= 1 - sc.plan_delta
+    fw = session.first_window(first)
+    model0, plan0, fe, AS, R = fw.model, fw.plan, fw.forward, fw.almost_sure, fw.region
     summary["first_window"] = dict(
         issue=minute_str(first), mu=plan0.mu, aborted=plan0.aborted, pr_mis=plan0.pr_mis,
         pr_progress=plan0.pr_progress, subgoal_km=sc.subgoal_leg_km,
@@ -214,7 +203,7 @@ def run_rh_pipeline(ds: xr.Dataset, sc: RHScenario, out_dir: str | Path, workers
         unconstrained=plan0.info)
     figures.value_maps(out / "value_maps.png", env, rs, plan0.V_safe[0], sc.plan_delta, first)
     figures.regions(out / "regions.png", env, rs, R[0], AS[0], first)
-    figures.policy(out / "policy.png", env, rs, sc, plan0, planner.prog, first)
+    figures.policy(out / "policy.png", env, rs, sc, plan0, session.prog, first)
     timings["first_window"] = time.time() - t0
 
     # --- missions -----------------------------------------------------------------------------
@@ -226,8 +215,7 @@ def run_rh_pipeline(ds: xr.Dataset, sc: RHScenario, out_dir: str | Path, workers
                          sc.replan_hours)]
         env_b_ds = forecast_truth(fc, lattice, sc.replan_hours)
         env_b = Environment(env_b_ds)
-    shared.update(sc=sc, rs=rs, env=env, env_b=env_b, planner=planner, store=store,
-              controllers=list(controllers), mdp_runs=mdp_runs, track_run=0)
+    shared.update(session=session, env_b=env_b, controllers=list(controllers), mdp_runs=mdp_runs, track_run=0)
     tasks = mission_tasks(levels, starts, list(controllers), mdp_runs)
     rows = [r for rs_ in pmap(_missions, tasks, workers, log, "missions") for r in rs_]
     timings["missions"] = time.time() - t0
@@ -243,7 +231,7 @@ def run_rh_pipeline(ds: xr.Dataset, sc: RHScenario, out_dir: str | Path, workers
     windows = []
     for r in rows:
         for w in r.pop("_windows"):
-            windows.append(dict(w, controller=r["controller"], level=r["level"], run=r["run"], rep=r["rep"]))
+            windows.append(dict(w.as_dict(), controller=r["controller"], level=r["level"], run=r["run"], rep=r["rep"]))
     rows.sort(key=lambda r: (r["level"], r["run"], r["rep"], r["controller"]))
     summary["metrics"] = summarise(rows)
 
@@ -251,9 +239,9 @@ def run_rh_pipeline(ds: xr.Dataset, sc: RHScenario, out_dir: str | Path, workers
     t0 = time.time()
     trade = []
     for dl in deltas:
-        sc_d = sc.replace(delta=float(dl), synth_delta=None)
-        planner_d = RHPlanner(store, rs, sc_d, env.cell_km)
-        shared.update(sc=sc_d, planner=planner_d, controllers=["rh-policy"], track_run=-1)
+        # only settings outside the model change: the variant shares the window MDPs
+        shared.update(session=session.with_settings(delta=float(dl), synth_delta=None),
+                      controllers=["rh-policy"], track_run=-1)
         lv = "c" if "c" in levels else "a"
         rr = [r for x in pmap(_missions, mission_tasks(lv, starts, ["rh-policy"], mdp_runs),
                               workers, log, f"delta {dl}") for r in x]
@@ -265,7 +253,7 @@ def run_rh_pipeline(ds: xr.Dataset, sc: RHScenario, out_dir: str | Path, workers
                                                           "hours_median", "success_ci",
                                                           "lost_ci", "pred_lost")
                                                          if k in s}))
-    shared.update(sc=sc, planner=planner)
+    shared.update(session=session)
     summary["tradeoff"] = trade
     timings["tradeoff"] = time.time() - t0
 
@@ -298,16 +286,6 @@ def _num(x, fmt: str) -> str:
     return "–" if x is None else format(x, fmt)
 
 
-def _schedule(sc: RHScenario) -> str:
-    """The window's steps, e.g. '8 x 3 h, 4 x 6 h, 2 x 12 h'."""
-    out, sched = [], list(sc.step_schedule)
-    while sched:
-        n = next((i for i, h in enumerate(sched) if h != sched[0]), len(sched))
-        out.append(f"{n} x {sched[0]} h")
-        sched = sched[n:]
-    return ", ".join(out)
-
-
 def _pct(x) -> str:
     return "–" if x is None else f"{100 * x:.1f} %"
 
@@ -323,7 +301,7 @@ def _report(s: dict, sc: RHScenario, ds: xr.Dataset) -> str:
          f"{s['grid']['cell_km']:g} km, {s['grid']['water_cells']} water cells. "
          f"{len(sc.checkpoints)} checkpoints, δ = {sc.delta} "
          f"(synthesis δ = {sc.plan_delta}, budget {sc.budget}), forecast {sc.forecast.kind}, "
-         f"window {sc.window_days:g} days ({_schedule(sc)}), replanning every "
+         f"window {sc.window_days:g} days ({sc.describe_schedule()}), replanning every "
          f"{sc.replan_hours} h, at most {sc.max_days:g} days, {sc.n_headings} headings + wait, "
          f"{sc.method}.", ""]
     if s["notes"]:

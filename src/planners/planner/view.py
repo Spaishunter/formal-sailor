@@ -11,15 +11,24 @@ from pathlib import Path
 import numpy as np
 
 from simulator.engine.environment import Environment
-from simulator.viewer.policies import RunOptions
+from simulator.utils.jsonio import read_json
+from simulator.utils.maps import sha256_file
+from simulator.viewer.policies import PolicySource, RunOptions
 
 
-class PlannerPolicies:
+class PlannerPolicies(PolicySource):
     name = "sailor-plan"
-    comparisons: tuple[str, ...] = ()
 
     def matches(self, folder: Path) -> bool:
         return (folder / "plan.npz").exists() and (folder / "summary.json").exists()
+
+    def scenario(self, folder: Path) -> dict | None:
+        f = folder / "summary.json"
+        return read_json(f).get("scenario") if f.is_file() else None
+
+    def fingerprint(self, folder: Path) -> str | None:
+        f = folder / "summary.json"
+        return sha256_file(f) if f.is_file() else None
 
     def runner_factory(self, folder: Path, env: Environment, opts: RunOptions,
                        controller: str | None = None):

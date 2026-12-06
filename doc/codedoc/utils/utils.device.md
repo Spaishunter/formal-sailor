@@ -18,7 +18,7 @@ Pick the compute device for the optional PyTorch rollouts ([engine.batch_torch](
 | `available()` | whether PyTorch can be imported; an installed PyTorch that fails to load (e.g. Windows blocks one of its DLLs) counts as unavailable, so callers fall back to numpy |
 | `resolve_device("auto")` | `cuda` if available, else `xpu` (Intel GPU), else `mps`, else `cpu`; any other value is returned unchanged |
 | `supports_float64(device)` | whether the device computes in float64 natively: `True` on `cpu` and `cuda`, `False` on `mps` (Metal has none), and on `xpu` the device's `has_fp64` (`False` on Arc / Core Ultra integrated graphics). [engine.batch_torch](../engine/engine.batch_torch.md) uses float32 where it is `False` |
-| `default_device()` | `auto` when PyTorch and a GPU are present, else `numpy` (what the CLIs use without `--device`) |
+| `default_device()` | `auto` when PyTorch and a GPU are present, else `numpy` (what the CLIs and the viewer's runners use without `--device`). It does not look at the process: a caller that starts workers chooses their device itself (`eval-policy --workers N` passes `RunOptions.device = "numpy"`, [viewer.policies](../viewer/viewer.policies.md)) |
 
 ## How it works
 

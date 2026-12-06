@@ -22,28 +22,30 @@ import numpy as np
 
 from simulator.engine.simulation import Simulation
 from simulator.utils.timeutil import minute_str
+from simulator.viewer.planrecords import WindowRecord
 from ...baselines.base import Policy, State, register
 from .config import RHScenario
-from .synth import WindowPlan, forward_eval
+from .synth import WindowPlan
 
 
 def close_window(ctx, plan: WindowPlan | None, k: int, c: int, alive: bool, step: int | None = None) -> None:
     """Fill in ``progressed`` of the last window in ``ctx.windows``, made with ``plan``:
     whether the drone, at the next replan or at the end of the mission (MDP ``step``),
     is alive and past the window's checkpoint or in its progress state (``plan.goal``,
-    else ``RHPlanner.goal``). The observed side of ``pr_progress_exec``, so it stays None
+    else ``RHSession.goal``). The observed side of ``pr_progress_exec``, so it stays None
     where that prediction does not apply: a window planned with the drone outside the
     MDP cells (``c`` = -1), and a leg cut short (a timeout before ``replan_steps``) that
     neither passed the checkpoint nor lost the drone."""
-    if not ctx.windows or ctx.windows[-1].get("progressed") is not None or ctx.planner is None:
+    session = getattr(ctx, "session", None)
+    if not ctx.windows or ctx.windows[-1].progressed is not None or session is None:
         return
     w = ctx.windows[-1]
-    if w["c"] < 0:
+    if w.c < 0:
         return
-    if alive and k == w["k"] and step is not None and step - w["step"] < ctx.sc.replan_steps:
+    if alive and k == w.k and step is not None and step - w.step < ctx.sc.replan_steps:
         return
-    goal = plan.goal if plan is not None and plan.goal is not None else ctx.planner.goal((w["k"], w["d"], w["c"]))
-    w["progressed"] = bool(alive and (k > w["k"] or (c >= 0 and goal[c])))
+    goal = plan.goal if plan is not None and plan.goal is not None else session.goal((w.k, w.d, w.c))
+    w.progressed = bool(alive and (k > w.k or (c >= 0 and goal[c])))
 
 
 class MDPPolicy(Policy):
@@ -87,12 +89,11 @@ class MDPPolicy(Policy):
             self._aborted = True
             ctx.log.append((s.step * ctx.sc.step_hours, f"abort: {plan.reason}"))
         # c: the drone's cell, -1 outside the MDP cells (the plan is then made from cell 0)
-        ctx.windows.append(dict(issue=minute_str(ctx.issue), step=s.step, k=s.k, d=s.d, c=s.c,
-                                delta=plan.delta, mu=plan.mu, pr_mis=plan.pr_mis, pr_lost=plan.pr_lost,
-                                pr_lost_exec=plan.pr_lost_exec, pr_progress=plan.pr_progress,
-                                pr_progress_exec=plan.pr_progress_exec, progressed=None,
-                                lowest_loss=plan.lowest_loss,
-                                aborted=plan.aborted, value=plan.value))
+        ctx.windows.append(WindowRecord(issue=minute_str(ctx.issue), step=s.step, k=s.k, d=s.d, c=s.c,
+                                        delta=plan.delta, mu=plan.mu, pr_mis=plan.pr_mis, pr_lost=plan.pr_lost,
+                                        pr_lost_exec=plan.pr_lost_exec, pr_progress=plan.pr_progress,
+                                        pr_progress_exec=plan.pr_progress_exec, lowest_loss=plan.lowest_loss,
+                                        aborted=plan.aborted, value=plan.value, **plan.cost))
 
     def decide(self, ctx, s: State) -> int:
         """The action at MDP step ``s``; counts the steps the monitor intervenes
@@ -161,6 +162,9 @@ class RHPolicy(MDPPolicy):
         #: with ``record_plans``: (MDP step of the replan, [C] peak probability that the
         #: window plan puts the drone in each cell at some step of the window)
         self.planned: list[tuple[int, np.ndarray]] = []
+        #: with ``record_plans``: (MDP step, [C] J of the plan in force at that step for the
+        #: drone's progress and damage), one per step of the executed parts
+        self.values: list[tuple[int, np.ndarray]] = []
         self.spent = 0.0
 
     def window_delta(self, sc: RHScenario) -> float:
@@ -171,17 +175,18 @@ class RHPolicy(MDPPolicy):
     def window_plan(self, ctx, s, s0):
         delta = self.window_delta(ctx.sc)
         if self._aborted:
-            return ctx.planner.safe_plan(ctx.issue, s0, delta, "aborted earlier")
-        return ctx.planner.plan(ctx.issue, s0, delta)
+            return ctx.session.safe_plan(ctx.issue, s0, delta, "aborted earlier")
+        return ctx.session.plan(ctx.issue, s0, delta, values=self.record_plans)
 
     def replan(self, ctx, s) -> None:
         super().replan(ctx, s)
         plan = self.plan
         if self.record_plans:
-            model = ctx.planner.store.get(ctx.issue, plan.s0[2])
-            where = forward_eval(model, ctx.planner.prog, plan, cells=True)["cells"]
-            self.planned.append((s.step, where.max(axis=0)))
+            self.planned.append((s.step, ctx.session.expected_cells(ctx.issue, plan)))
         self.spent += plan.pr_lost_exec
 
     def choose(self, ctx, s) -> int:
+        J = self.plan.J_steps                   # kept with record_plans; called once per MDP step
+        if J is not None and s.t_window < J.shape[0]:
+            self.values.append((s.step, J[s.t_window, s.k, s.d]))
         return self.plan.action(s.t_window, s.k, s.d, s.c, self.rng)

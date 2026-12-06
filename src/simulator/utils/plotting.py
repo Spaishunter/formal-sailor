@@ -14,11 +14,27 @@ import numpy as np
 from .maps import map_extent
 
 
+def index_grid(shape: tuple, iy, ix, values) -> np.ndarray:
+    """A [y, x] image of ``shape`` with ``values`` at the cells (``iy``, ``ix``), NaN elsewhere."""
+    g = np.full(shape, np.nan)
+    g[np.asarray(iy, int), np.asarray(ix, int)] = values
+    return g
+
+
 def cell_grid(rs, values: np.ndarray) -> np.ndarray:
     """Values per MDP cell (``rs.cells`` order) as a [y, x] image, NaN elsewhere."""
-    g = np.full(rs.water.shape, np.nan)
-    g[rs.cells[:, 0], rs.cells[:, 1]] = values
-    return g
+    return index_grid(rs.water.shape, rs.cells[:, 0], rs.cells[:, 1], values)
+
+
+def draw_marks(ax, checkpoints, base=None, ms: float = 11, numbers: bool = True, z: float = 5) -> None:
+    """A mission's marks in km: the checkpoints as white circles of size ``ms`` (numbered
+    from 1 with ``numbers``), the base as a black square."""
+    for i, (x, y) in enumerate(checkpoints or [], 1):
+        ax.plot(x, y, "o", ms=ms, mfc="white", mec="black", mew=max(0.7, ms / 9), zorder=z)
+        if numbers:
+            ax.text(x, y, str(i), ha="center", va="center", fontsize=0.65 * ms, zorder=z + 1)
+    if base:
+        ax.plot(*base, "s", ms=0.73 * ms, color="black", zorder=z, label="base")
 
 
 def draw_land(ax, env, vmax: float = 1.5, **kw) -> None:

@@ -59,6 +59,12 @@ class EnvSample:
 class Environment:
     """Wraps a map dataset (see ``dataset-format.md``) for fast point sampling."""
 
+    @classmethod
+    def from_file(cls, path) -> Environment:
+        """The environment of a map file (``utils.maps.load_map``)."""
+        from ..utils.maps import load_map
+        return cls(load_map(path))
+
     def __init__(self, ds: xr.Dataset):
         self.ds = ds
         self.times = ds["time"].values.astype("datetime64[ns]")

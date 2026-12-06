@@ -37,3 +37,13 @@ def stable_hash(obj, n: int | None = None, algo: str = "sha256", default=None) -
     key order), cut to ``n`` characters: the cache keys and file tags."""
     text = json.dumps(obj, sort_keys=True, default=default)
     return hashlib.new(algo, text.encode()).hexdigest()[:n]
+
+
+def read_jsonl(path) -> list:
+    """The objects of a JSON-lines file, one per non-empty line."""
+    return [json.loads(line) for line in Path(path).read_text(encoding="utf-8").splitlines() if line.strip()]
+
+
+def write_jsonl(path, rows, sort_keys: bool = True) -> None:
+    """Write ``rows`` as JSON lines, one object per line."""
+    Path(path).write_text("".join(json.dumps(r, sort_keys=sort_keys) + "\n" for r in rows), encoding="utf-8")

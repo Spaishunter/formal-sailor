@@ -19,9 +19,9 @@ from planners.utils.forecast import (ForecastSpec, PerfectForecast, SyntheticFor
 from planners.baselines.waypoint import ThresholdPolicy, WaypointPolicy
 from planners.rhplan.base.abstraction import WindowModel, build_window, checkpoint_bits
 from planners.rhplan.base.config import RHScenario
-from planners.rhplan.base.planner import ModelStore, RHPlanner
+from planners.rhplan.base.planner import ModelStore
 from planners.rhplan.base.policy import RHPolicy
-from planners.rhplan.base.runner import run_mission, run_mission_mdp
+from planners.rhplan.base.session import RHSession
 from planners.rhplan.base.synth import (INF, SUBGOAL_SHAPING, SUBGOAL_VALUE, Progress, almost_sure_safe,
                                         forward_eval, pr_progress, solve_lagrange, solve_safety, synthesize)
 from planners.rhplan.extensions.lp import solve_lp
@@ -118,10 +118,8 @@ def small(season):
     sc = RHScenario(base_xy_km=(-9.0, -3.0), checkpoints=((0.0, 15.0), (15.0, 0.0)),
                     window_days=1, replan_hours=12, max_days=3, n_headings=8,
                     forecast=ForecastSpec(kind="synthetic"))
-    rs = sc.resolve(env)
-    store = ModelStore(make_forecaster(season, sc.forecast), rs, sc, with_zero=True)
-    planner = RHPlanner(store, rs, sc, env.cell_km)
-    return dict(env=env, sc=sc, rs=rs, store=store, planner=planner)
+    session = RHSession(env, sc, with_zero=True)
+    return dict(env=env, sc=sc, rs=session.rs, store=session.store, session=session)
 
 
 def test_window_rows_are_distributions_and_checkpoints_are_marked(small):
@@ -305,7 +303,7 @@ def test_almost_sure_region_on_the_line():
 
 
 def test_progress_counter_and_terminal_value(small):
-    prog = small["planner"].prog
+    prog = small["session"].prog
     assert prog.kp.shape == (3, 4)
     assert prog.kp[0, 0b01] == 1 and prog.kp[0, 0b10] == 0 and prog.kp[0, 0b11] == 2
     assert prog.kp[1, 0b10] == 2 and prog.kp[2, 0] == 2
@@ -317,17 +315,17 @@ def test_progress_counter_and_terminal_value(small):
 
 # --- missions -------------------------------------------------------------------------------------
 def test_controllers_and_levels_run(small):
-    env, rs, sc, store, pl = (small[k] for k in ("env", "rs", "sc", "store", "planner"))
+    env, sc, session = small["env"], small["sc"], small["session"]
     when = env.times[24 * 3]
     for ctl in (RHPolicy(), WaypointPolicy(), ThresholdPolicy()):
-        r = run_mission(env, rs, sc, ctl, store, pl, when, seed=2)
+        r = session.run_mission(ctl, when, seed=2)
         assert r.outcome in ("success", "lost", "aborted", "timeout")
         assert 0 <= r.k_final <= 2
         if ctl.name == "rh-policy":
-            assert r.windows and r.windows[0]["pr_lost"] <= sc.plan_delta + 1e-12
+            assert r.windows and r.windows[0].pr_lost <= sc.plan_delta + 1e-12
             # a replan at every replan_hours, but not at the very end (the mission stops first)
             assert len(r.windows) == int(np.floor(r.hours / sc.replan_hours - 1e-9)) + 1 or r.success
-    a = run_mission_mdp(rs, sc, store, pl, when, seed=2)
+    a = session.run_mission_mdp(when, seed=2)
     assert a.outcome in ("success", "lost", "aborted", "timeout")
 
 
@@ -335,62 +333,78 @@ def test_controllers_and_levels_run(small):
 def test_windows_record_whether_they_made_progress(small):
     """Level a draws every step from the window MDP the plan was made on, so
     pr_progress_exec is the exact probability of the observed ``progressed``."""
-    env, rs, sc, store, pl = (small[k] for k in ("env", "rs", "sc", "store", "planner"))
+    env, session = small["env"], small["session"]
     when = env.times[24 * 3]
-    ws = [w for seed in range(60) for w in run_mission_mdp(rs, sc, store, pl, when, seed=seed).windows]
-    assert all(isinstance(w["progressed"], bool) for w in ws)
-    p = np.array([w["pr_progress_exec"] for w in ws])
-    hit = np.array([w["progressed"] for w in ws], float)
+    ws = [w for seed in range(60) for w in session.run_mission_mdp(when, seed=seed).windows]
+    assert all(isinstance(w.progressed, bool) for w in ws)
+    p = np.array([w.pr_progress_exec for w in ws])
+    hit = np.array([w.progressed for w in ws], float)
     assert np.all((0.0 <= p) & (p <= 1.0))
     assert abs((hit - p).sum()) <= 4.0 * np.sqrt((p * (1 - p)).sum() + 1.0)
-    r = run_mission(env, rs, sc, RHPolicy(), store, pl, when, seed=2)
-    assert r.windows and all(isinstance(w["progressed"], bool) for w in r.windows)
+    r = session.run_mission(RHPolicy(), when, seed=2)
+    assert r.windows and all(isinstance(w.progressed, bool) for w in r.windows)
     if r.outcome == "lost":
-        assert r.windows[-1]["progressed"] is False
+        assert r.windows[-1].progressed is False
 
 
 def test_close_window_leaves_legs_it_cannot_judge_open(small):
     from types import SimpleNamespace
     from planners.rhplan.base.policy import close_window
-    sc, pl = small["sc"], small["planner"]
+    from simulator.viewer.planrecords import WindowRecord
+    sc, session = small["sc"], small["session"]
     goal = np.zeros(small["rs"].n_cells, bool)
     goal[3] = True
     plan = SimpleNamespace(goal=goal)
 
     def ctx(c=5):
-        return SimpleNamespace(planner=pl, sc=sc, windows=[dict(step=0, k=0, d=0, c=c, progressed=None)])
+        return SimpleNamespace(session=session, sc=sc, windows=[WindowRecord(step=0, k=0, d=0, c=c)])
     x = ctx(); close_window(x, plan, 0, 3, alive=True, step=sc.replan_steps)
-    assert x.windows[-1]["progressed"] is True                          # in the progress state at the replan
+    assert x.windows[-1].progressed is True                          # in the progress state at the replan
     x = ctx(); close_window(x, plan, 0, 4, alive=True, step=sc.replan_steps)
-    assert x.windows[-1]["progressed"] is False
+    assert x.windows[-1].progressed is False
     x = ctx(); close_window(x, plan, 0, 3, alive=True, step=sc.replan_steps - 1)
-    assert x.windows[-1]["progressed"] is None                          # cut short by a timeout: not judged
+    assert x.windows[-1].progressed is None                          # cut short by a timeout: not judged
     x = ctx(); close_window(x, plan, 1, 4, alive=True, step=1)
-    assert x.windows[-1]["progressed"] is True                          # passed the checkpoint early
+    assert x.windows[-1].progressed is True                          # passed the checkpoint early
     x = ctx(); close_window(x, plan, 0, 3, alive=False, step=1)
-    assert x.windows[-1]["progressed"] is False                         # lost
+    assert x.windows[-1].progressed is False                         # lost
     x = ctx(c=-1); close_window(x, plan, 0, 3, alive=True, step=sc.replan_steps)
-    assert x.windows[-1]["progressed"] is None                          # planned off the MDP cells
+    assert x.windows[-1].progressed is None                          # planned off the MDP cells
 
 def test_runner_records_where_the_plans_expect_the_drone(small):
     from planners.rhplan.base.runner import RHMissionRunner
-    env, rs, sc, store, pl = (small[k] for k in ("env", "rs", "sc", "store", "planner"))
+    env, rs, sc, store, session = (small[k] for k in ("env", "rs", "sc", "store", "session"))
     when = env.times[24 * 3]
-    off = RHMissionRunner(env, rs, sc, RHPolicy(), store, pl, when, seed=2)
+    off = RHMissionRunner(session, RHPolicy(), when, seed=2)
     while off.step():
         pass
-    assert off.planned_states() is None                             # off unless asked for
-    run = RHMissionRunner(env, rs, sc, RHPolicy(record_plans=True), store, pl, when, seed=2)
+    rec = off.plan_records()
+    assert rec.windows and rec.states is None and rec.values is None   # states and values only when asked for
+    run = RHMissionRunner(session, RHPolicy(record_plans=True), when, seed=2)
     while run.step():
         pass
-    rows = run.planned_states()
-    assert rows and {r["hours"] for r in rows} == {w["step"] * sc.step_hours for w in run.ctx.windows}
-    assert all(1e-3 <= r["p"] <= 1 + 1e-9 and rs.index[r["iy"], r["ix"]] >= 0 for r in rows)
+    rec = run.plan_records()
+    st = rec.states
+    assert set(st.hours) == {w.step * sc.step_hours for w in run.ctx.windows}
+    assert np.all((st.p >= 1e-3) & (st.p <= 1 + 1e-9)) and np.all(rs.index[st.iy, st.ix] >= 0)
     base = rs.cells[rs.base]
-    assert any(r["hours"] == 0 and (r["iy"], r["ix"]) == tuple(base) and r["p"] > 0.99 for r in rows)  # departs there
+    at = (st.hours == 0) & (st.iy == base[0]) & (st.ix == base[1])
+    assert at.any() and st.p[at].max() > 0.99                                        # departs there
+    # the value maps: J of the plan in force at every MDP step of the executed parts; at
+    # departure, in the drone's cell, it is the first plan's value
+    vm = rec.values
+    assert vm.values.shape == (vm.hours.size, rs.n_cells) and vm.cells.shape == (rs.n_cells, 2)
+    assert vm.hours[0] == 0 and np.all(np.diff(vm.hours) > 0)
+    assert abs(vm.values[0, rs.base] - run.ctx.windows[0].value) < 1e-5
+    assert (vm.values[0] > 0).sum() < (vm.values[-1] > 0).sum() or vm.hours.size == 1
+    # what each plan cost: the window MDP's stats and the synthesis time
+    w0 = rec.windows[0]
+    assert w0.synth_s >= 0 and w0.states > 0 and w0.window_steps == sc.window_steps
+    assert w0.step_hours == sc.step_hours and w0.n_headings == sc.n_headings
+    assert rec.summary()["replans"] == len(rec.windows)
     # the cell marginals of the forward pass: alive or done mass, which is 1 - Pr(lost so far)
     plan = run.controller.plan
-    ev = forward_eval(store.get(plan.issue, plan.s0[2]), pl.prog, plan, cells=True)
+    ev = forward_eval(store.get(plan.issue, plan.s0[2]), session.prog, plan, cells=True)
     assert ev["cells"].shape[1] == rs.n_cells
     assert abs(ev["cells"][-1].sum() - (1 - ev["lost"])) < 1e-6
 
@@ -411,9 +425,8 @@ def test_spawned_workers_give_the_serial_missions(small, monkeypatch):
     env = small["env"]
     saved = dict(parallel.shared)
     parallel.shared.clear()
-    parallel.shared.update(sc=small["sc"], rs=small["rs"], env=env, env_b=None, planner=small["planner"],
-                store=small["store"], controllers=["waypoint", "rh-policy"], mdp_runs=2,
-                track_run=-1)
+    parallel.shared.update(session=small["session"], env_b=None, controllers=["waypoint", "rh-policy"],
+                           mdp_runs=2, track_run=-1)
     tasks = P.mission_tasks("ac", [24 * 3], ["waypoint", "rh-policy"], mdp_runs=2)
 
     def rows(workers):
@@ -584,12 +597,11 @@ def test_viewer_sails_a_receding_horizon_mission(small):
     matplotlib.use("Agg")
     from planners.rhplan.base.runner import RHMissionRunner
     from simulator.viewer.app import RETURN_RISK, Viewer
-    env, rs, sc, store, pl = (small[k] for k in ("env", "rs", "sc", "store", "planner"))
-    r = RHMissionRunner(env, rs, sc, RHPolicy(), store, pl, env.times[72], seed=1)
+    env, session = small["env"], small["session"]
+    r = RHMissionRunner(session, RHPolicy(), env.times[72], seed=1)
     for _ in range(400):
         r.step()
-    v = Viewer(r.sim, runner=r, restart=lambda: RHMissionRunner(
-        env, rs, sc, RHPolicy(), store, pl, env.times[72], seed=1))
+    v = Viewer(r.sim, runner=r, restart=lambda: RHMissionRunner(session, RHPolicy(), env.times[72], seed=1))
     assert RETURN_RISK in v.fields
     v.field = RETURN_RISK
     v.update(0, advance=False)
@@ -603,10 +615,10 @@ def test_multi_viewer_sails_the_planner_and_baselines_side_by_side(small):
     matplotlib.use("Agg")
     from planners.rhplan.base.runner import RHMissionRunner
     from simulator.viewer.multi import MultiViewer
-    env, rs, sc, store, pl = (small[k] for k in ("env", "rs", "sc", "store", "planner"))
+    env, session = small["env"], small["session"]
 
     def factory(make):
-        return lambda: RHMissionRunner(env, rs, sc, make(), store, pl, env.times[72], seed=1)
+        return lambda: RHMissionRunner(session, make(), env.times[72], seed=1)
     v = MultiViewer([("rh-policy", factory(RHPolicy)),
                      ("waypoint", factory(WaypointPolicy)),
                      ("threshold", factory(ThresholdPolicy))])
@@ -817,7 +829,7 @@ def test_coarse_settings_are_checked_and_key_the_store(wide, season):
     rs = sc.resolve(env)
     plain = ModelStore(make_forecaster(season, sc.forecast), rs, sc)
     coarse = ModelStore(make_forecaster(season, sc.forecast), rs, sc.replace(coarsen=True))
-    assert "coarse" in coarse.settings() and "coarse" not in plain.settings()
+    assert coarse.settings() != plain.settings()
     m = coarse.get(env.times[48], rs.base)
     assert m.meta["origin"] == rs.base and coarse.get(env.times[48], rs.base) is m
 
@@ -831,6 +843,22 @@ def test_store_keys_reachable_models_by_cell(small, season):
     m2 = store.get(env.times[48], (rs.base + 5) % rs.n_cells)
     assert m2 is not m1 and m2.meta["origin"] != rs.base
 
+
+
+def test_store_adopts_the_cache_folder_of_its_legacy_key(small, season, tmp_path):
+    """Models cached under the key from before 2026-12-05 move to the new key's folder."""
+    from simulator.utils.jsonio import stable_hash
+    rs, sc = small["rs"], small["sc"]
+    fc = make_forecaster(season, sc.forecast)
+    legacy = ModelStore(fc, rs, sc)._legacy_settings()
+    old = tmp_path / f"{fc.kind}_{stable_hash(legacy, 10, 'sha1', default=str)}"
+    old.mkdir()
+    (old / "20251003T00_c5.npz").write_bytes(b"model")
+    store = ModelStore(fc, rs, sc, cache_dir=tmp_path)
+    assert store.dir != old and not old.exists()
+    assert (store.dir / "20251003T00_c5.npz").read_bytes() == b"model"
+    old.mkdir()                                  # the new folder exists: an old one is left alone
+    assert ModelStore(fc, rs, sc, cache_dir=tmp_path).dir == store.dir and old.exists()
 
 
 def test_store_keeps_its_model_when_another_process_saved_it(small, season, tmp_path, monkeypatch):
@@ -853,11 +881,8 @@ def _naive_runner(ds, base, cps, **kw):
     env = Environment(ds)
     sc = RHScenario(base_xy_km=base, checkpoints=cps, window_days=1, max_days=2, n_headings=8,
                     forecast=ForecastSpec(kind="perfect"))
-    rs = sc.resolve(env)
-    store = ModelStore(PerfectForecast(ds), rs, sc)
     ctl = NaivePolicy(**kw)
-    r = RHMissionRunner(env, rs, sc, ctl, store, RHPlanner(store, rs, sc, env.cell_km),
-                        env.times[0], seed=0, keep_track=True)
+    r = RHMissionRunner(RHSession(env, sc), ctl, env.times[0], seed=0, keep_track=True)
     return r, ctl
 
 
@@ -897,10 +922,7 @@ def _ctl_runner(ds, base, cps, ctl):
     env = Environment(ds)
     sc = RHScenario(base_xy_km=base, checkpoints=cps, window_days=1, max_days=2, n_headings=8,
                     forecast=ForecastSpec(kind="perfect"))
-    rs = sc.resolve(env)
-    store = ModelStore(PerfectForecast(ds), rs, sc)
-    return RHMissionRunner(env, rs, sc, ctl, store, RHPlanner(store, rs, sc, env.cell_km),
-                           env.times[0], seed=0, keep_track=True)
+    return RHMissionRunner(RHSession(env, sc), ctl, env.times[0], seed=0, keep_track=True)
 
 
 def test_line_following_law_matches_the_paper():
@@ -1025,14 +1047,11 @@ def test_gweatherrouting_replans_on_each_forecast_and_checkpoint():
     sc = RHScenario(base_xy_km=(22.5, -22.5), checkpoints=((22.5, 2.5), (2.5, 2.5)), step_hours=3,
                     window_days=1, replan_hours=3, max_days=1, n_headings=8,
                     forecast=ForecastSpec(kind="perfect"))
-    rs = sc.resolve(env)
-    store = ModelStore(PerfectForecast(ds), rs, sc)
     ctl = GWeatherRoutingPolicy()
     calls = []
     route = ctl.plan_route
     ctl.plan_route = lambda ctx, sim, s: (calls.append((s.k, str(ctx.issue))), route(ctx, sim, s))[1]
-    r = RHMissionRunner(env, rs, sc, ctl, store, RHPlanner(store, rs, sc, env.cell_km),
-                        env.times[0], seed=0)
+    r = RHMissionRunner(RHSession(env, sc), ctl, env.times[0], seed=0)
     while r.step():
         pass
     assert r.result.outcome == "success", (r.result.lost_reason, r.hours)
@@ -1183,17 +1202,6 @@ def test_opencpn_policy_sails_the_plugin_route(monkeypatch, tmp_path):
     assert Path(fake.calls[0][0]["route"]["boatFile"]).is_file()
 
 
-def test_runner_uses_numpy_in_worker_processes(monkeypatch):
-    """eval-policy --workers N builds one runner per worker process; on a GPU they
-    would all allocate on the same device, so workers build with numpy."""
-    from planners.rhplan import view
-    monkeypatch.setattr(view, "default_device", lambda: "auto")
-    monkeypatch.setattr(view.multiprocessing, "parent_process", lambda: None)
-    assert view.runner_device() == "auto"
-    monkeypatch.setattr(view.multiprocessing, "parent_process", lambda: object())
-    assert view.runner_device() == "numpy"
-
-
 def test_vessel_class_overrides_only_damage_parameters():
     from simulator.engine import DAMAGE_PARAMS, Saildrone, vessel_class
     assert vessel_class("saildrone") is Saildrone and vessel_class("saildrone", {}) is Saildrone
@@ -1237,18 +1245,86 @@ def test_damage_overrides_change_the_model_and_its_cache_key(small, season):
     lost = lambda m: float(np.mean([m.T[t][:, m.lost_col].sum() for t in range(m.horizon)]))
     assert lost(m1) > lost(m0)
     key = lambda s: ModelStore(make_forecaster(season, s.forecast), rs, s).settings()
-    assert "damage" not in key(sc) and key(harsh)["damage"] == harsh.damage
+    assert key(sc)["scenario"]["damage"] == {} and key(harsh)["scenario"]["damage"] == harsh.damage
     assert key(sc.replace(true_damage={"damage_gust_coeff": 1.0})) == key(sc)   # simulator only
+
+
+def test_only_model_fields_reach_the_window_mdp(small, season):
+    """No field of ``RHScenario.NOT_MODEL`` is read while a window MDP is built (with every
+    optional part of the model on): those fields are not in the model cache key."""
+    from dataclasses import fields
+    reads: set[str] = set()
+
+    class Spy(RHScenario):
+        def __getattribute__(self, name):
+            reads.add(name)
+            return super().__getattribute__(name)
+
+    env, rs = small["env"], small["rs"]
+    names = {f.name for f in fields(RHScenario)}
+    for sc in (small["sc"], small["sc"].replace(coarsen=True, late_step_hours=(6,), late_est_dt_s=600.0,
+                                                 naive_navigation="tacking", damage={"damage_base_per_h": 1e-4})):
+        sc.check()
+        spy = Spy(**{n: getattr(sc, n) for n in names})
+        store = ModelStore(make_forecaster(season, sc.forecast), rs, spy)
+        reads.clear()
+        store.get(env.times[48], rs.base)
+        assert reads & names, "the spy saw no field"
+        assert not reads & RHScenario.NOT_MODEL, sorted(reads & RHScenario.NOT_MODEL)
+    assert {"coarse_growth", "late_est_dt_s", "naive_navigation", "damage"} <= reads
+
+
+def test_model_cache_key_covers_every_field_but_the_declared_ones(small, season):
+    from dataclasses import fields
+    from planners.rhplan.base.config import SETTING_NOTES
+    names = {f.name for f in fields(RHScenario)}
+    sc, rs = small["sc"], small["rs"]
+    assert RHScenario.NOT_MODEL <= names
+    assert set(sc.model_key()) == names - RHScenario.NOT_MODEL
+    key = lambda s: ModelStore(make_forecaster(season, s.forecast), rs, s).settings()
+    others = dict(name="other", delta=0.01, synth_delta=0.02, budget="carry", time_discount=0.9,
+                  terminal_weight=0.1, time_weight=1.0, progress_mode="none", method="lp",
+                  test=("2025-01-01", "2025-01-02"), start_every_h=48, max_days=5.0, dt_s=30.0,
+                  true_damage={"damage_gust_coeff": 1.0})
+    assert set(others) == RHScenario.NOT_MODEL            # a new NOT_MODEL field needs a value here
+    for k, v in others.items():
+        assert key(sc.replace(**{k: v})) == key(sc), k
+    for k, v in dict(n_headings=16, samples_side=2, est_dt_s=600.0, edge_margin_km=1.0, replan_hours=6,
+                     coarse_growth=1.0, base_repair=False, checkpoint_pass_km=3.0, vessel="saildrone-rudder",
+                     forecast=ForecastSpec(kind="synthetic", seed=7)).items():
+        assert key(sc.replace(**{k: v})) != key(sc), k
+    assert set(SETTING_NOTES) - names == {"reachable_only"}     # notes are on fields (or the obsolete key)
 
 
 def test_mission_runner_sails_the_true_damage_model(small):
     from planners.rhplan.base.runner import RHMissionRunner
-    env, rs, sc = small["env"], small["rs"], small["sc"]
-    wrong = sc.replace(true_damage={"damage_gust_coeff": 0.5})
-    r = RHMissionRunner(env, rs, wrong, WaypointPolicy(), small["store"], small["planner"],
-                        env.times[48], seed=0)
+    env, session = small["env"], small["session"]
+    wrong = session.with_settings(true_damage={"damage_gust_coeff": 0.5})
+    r = RHMissionRunner(wrong, WaypointPolicy(), env.times[48], seed=0)
     assert type(r.sim.vessel).damage_gust_coeff == 0.5
-    assert wrong.model_vessel().damage_gust_coeff == 0.01
+    assert wrong.sc.model_vessel().damage_gust_coeff == 0.01
+
+
+def test_session_variants_share_the_store_only_outside_the_model(small):
+    session = small["session"]
+    tight = session.with_settings(delta=0.01, synth_delta=None, true_damage={"damage_gust_coeff": 0.5})
+    assert tight.store is session.store and tight.sc.delta == 0.01 and session.sc.delta != 0.01
+    assert tight.rs.base == session.rs.base
+    wider = session.with_settings(n_headings=16)
+    assert wider.store is not session.store and wider.store.sc.n_headings == 16
+    assert wider.store.with_zero == session.store.with_zero            # the store's options carry over
+    m = tight.model(small["env"].times[48], session.rs.base)
+    assert m is session.model(small["env"].times[48], session.rs.base)   # one model, both sessions
+
+
+def test_view_describes_the_scenario_settings():
+    from planners.rhplan.view import SOURCE
+    from simulator.evaluation.reportlib import describe_settings, setting_note
+    assert describe_settings({"window_days": 5, "n_headings": 16, "coarsen": True, "coarse_growth": 0.5,
+                              "naive_navigation": "direct"}, SOURCE) ==         "5-day window, 16 headings, coarse states (growth 0.5), direct navigation"
+    assert describe_settings({"late_step_hours": [6, 12], "late_est_dt_s": 600.0}, SOURCE) ==         "day 2 in 6 h, then 12 h steps (rollouts at 600 s)"
+    assert describe_settings({"delta": 0.02}, SOURCE) == "delta = 0.02"
+    assert setting_note("delta", SOURCE) == "bound on the loss probability per window"
 
 
 # --- progress states (per-window sub-goals) ------------------------------------------------------
@@ -1260,7 +1336,7 @@ def _line_progress(C: int = 5, theta: float = 0.5) -> Progress:
 
 
 def test_progress_state_is_a_water_distance_level_set(small):
-    rs, prog = small["rs"], small["planner"].prog
+    rs, prog = small["rs"], small["session"].prog
     c0 = rs.base
     goal = prog.subgoal(0, c0, 10.0)
     d = prog.dist[0]
@@ -1271,8 +1347,8 @@ def test_progress_state_is_a_water_distance_level_set(small):
 
 
 def test_subgoal_value_ranks_checkpoint_over_progress_state_over_the_rest(small):
-    rs, prog = small["rs"], small["planner"].prog
-    c0, m = rs.base, small["planner"].prog.n_cp
+    rs, prog = small["rs"], small["session"].prog
+    c0, m = rs.base, small["session"].prog.n_cp
     w = prog.for_window(0, c0, 10.0)
     goal = prog.subgoal(0, c0, 10.0)
     inside, outside = w.terminal[0][goal], w.terminal[0][~goal]
@@ -1318,11 +1394,11 @@ class _StormForecast:
 
 def test_weather_aware_progress_state_counts_storms_as_detours(small):
     env, rs, sc = small["env"], small["rs"], small["sc"]
-    base = RHPlanner(small["store"], rs, sc.replace(progress_mode="subgoal", subgoal_km=10.0), env.cell_km)
+    session = small["session"]
+    base = session.with_settings(progress_mode="subgoal", subgoal_km=10.0)
     when = env.times[48]
     assert base.window_dist(when) is base.prog.dist                     # subgoal_risk_km = 0: water only
-    wsc = sc.replace(progress_mode="subgoal", subgoal_km=10.0, subgoal_risk_km=100.0)
-    pl = RHPlanner(small["store"], rs, wsc, env.cell_km)
+    pl = session.with_settings(progress_mode="subgoal", subgoal_km=10.0, subgoal_risk_km=100.0)
     d = pl.prog.dist[0]
     # a storm over the cells that are 5-15 km closer to checkpoint 0 than the base
     band = np.flatnonzero(np.isfinite(d) & (d < d[rs.base] - 5.0) & (d > d[rs.base] - 15.0))
@@ -1332,7 +1408,7 @@ def test_weather_aware_progress_state_counts_storms_as_detours(small):
     assert pl.window_dist(when) is dw and pl.store.calls == 1             # one per issue time
     assert np.all(dw >= pl.prog.dist - 1e-9)
     assert dw[0][rs.base] > d[rs.base] + 20.0                              # crossing the storm is a detour
-    calm = RHPlanner(small["store"], rs, wsc, env.cell_km)
+    calm = session.with_settings(progress_mode="subgoal", subgoal_km=10.0, subgoal_risk_km=100.0)
     calm.store = _StormForecast(rs, band, gust=0.0)
     np.testing.assert_allclose(calm.window_dist(when), calm.prog.dist, rtol=5e-3)  # only the base rate
     goal = pl.goal((0, 0, rs.base), when)
@@ -1358,14 +1434,14 @@ def test_subgoal_mode_plans_and_reports_progress(small):
     env, rs, sc = small["env"], small["rs"], small["sc"]
     assert sc.subgoal_leg_km == pytest.approx(1.0 * 3.6 * sc.replan_hours)
     sub = sc.replace(progress_mode="subgoal", subgoal_km=10.0)
-    planner = RHPlanner(small["store"], rs, sub, env.cell_km)
+    planner = small["session"].with_settings(progress_mode="subgoal", subgoal_km=10.0)
     s0 = (planner.prog.start_k, 0, rs.base)
     plan = planner.plan(env.times[48], s0, sub.plan_delta)
     assert 0.0 <= plan.pr_progress <= 1.0 and plan.pr_lost <= sub.plan_delta + 1e-12
     assert planner.progress(s0).terminal[0].max() == pytest.approx(planner.prog.theta * SUBGOAL_VALUE / 2)
     safe = planner.safe_plan(env.times[48], s0, sub.plan_delta, "test")
     assert safe.aborted and 0.0 <= safe.pr_progress <= 1.0
-    clip = small["planner"].plan(env.times[48], s0, sc.plan_delta)  # every mode reports it
+    clip = small["session"].plan(env.times[48], s0, sc.plan_delta)  # every mode reports it
     assert clip.pr_progress is not None
     with pytest.raises(ValueError, match="subgoal_km"):
         sc.replace(subgoal_km=-1.0).check()

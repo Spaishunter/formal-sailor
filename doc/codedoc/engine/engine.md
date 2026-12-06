@@ -80,6 +80,8 @@ The engine reads only the dataset; it never imports the fetch code or touches th
 - [viewer.app](../viewer/viewer.app.md): the interactive matplotlib viewer, with overlay switches, the vessel's control area, and a policy mode
 - [viewer.multi](../viewer/viewer.multi.md): several policies in one window
 - [viewer.policies](../viewer/viewer.policies.md): how planners plug their policies into the viewer
+- [viewer.runner](../viewer/viewer.runner.md): the mission runner interface the viewer and `eval-policy` step
+- [viewer.planrecords](../viewer/viewer.planrecords.md): the typed plan records planning runners report to `eval-policy`
 - [viewer.cli](../viewer/viewer.cli.md): the `sailor-sim` command
 
 ## Not modelled yet

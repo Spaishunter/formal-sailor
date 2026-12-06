@@ -38,16 +38,16 @@ Helpers: `mission_tasks(levels, starts, controllers, mdp_runs)` (one task per mi
 
 ## How it works
 
-1. Resolve the scenario, make the forecaster and the model store; start and issue times.
-2. The first window in detail, on the model for a drone at the base (built in this process, on the GPU with `device`): V_safe, R_δ, almost-sure region, forward check, figures.
+1. Make the session (`RHSession`, [rhplan.base.session](rhplan.base.session.md): resolved scenario, forecaster, model store with the cache in `models/`); start and issue times.
+2. The first window in detail (`RHSession.first_window`), on the model for a drone at the base (built in this process, on the GPU with `device`): V_safe, R_δ, almost-sure region, forward check, figures. The plan is `RHSession.plan`'s, so it uses `time_weight` and, with `method: "lp"`, the LP, as the missions' plans do (before 2026-12-05 the first window always used the Lagrangian synthesis without `time_weight`).
 3. Missions: level a (`mdp_runs` per start), b (stitched forecasts as weather), c (recorded weather), in parallel with one task per mission (`mission_tasks`), so the workers stay busy even with few start times. The window MDPs depend on the drone's cell, so they are built here, in the workers, as the missions need them ([rhplan.base.planner › ModelStore](rhplan.base.planner.md#modelstore)).
-4. Trade-off: the policy at level c (or a) for each δ in `deltas`, reusing the models.
+4. Trade-off: the policy at level c (or a) for each δ in `deltas`, on a settings variant of the session (`with_settings(delta=...)`), which shares the model store.
 5. Metrics per level and controller: success, loss, abort and timeout rates; 95 % intervals (Wilson at level a; resampling whole start weeks at b and c, since runs through the same storm are correlated); median and mean mission hours of the successes; predicted loss; monitor steps. The intervals and the row grouping come from [utils.stats](../utils/utils.stats.md).
 6. Write `missions.csv`, `windows.csv`, `summary.json` ([utils.jsonio](../utils/utils.jsonio.md)), `report.md` (its "Cost" section from `summary["window_models"]`: models built, first build time, device) and the figures (map background from [utils.plotting](../utils/utils.plotting.md)).
 
 ## Gotchas
 
-- `workers > 1` runs through [utils.parallel](../utils/utils.parallel.md): fork where the platform has it, spawn on Windows, where the shared state (`utils.parallel.shared`) is pickled once per worker; `ModelStore` leaves its memory cache out of the pickle. Models are built in the workers and shared through the disk cache. Spawned workers take about 0.9 GB each on a 60 × 60 map.
+- `workers > 1` runs through [utils.parallel](../utils/utils.parallel.md): fork where the platform has it, spawn on Windows, where the shared state (`utils.parallel.shared`: the session, the level (b) weather and the task options) is pickled once per worker; `ModelStore` leaves its memory cache out of the pickle. Models are built in the workers and shared through the disk cache. Spawned workers take about 0.9 GB each on a 60 × 60 map.
 - On Windows, run with `PYTHONUTF8=1` when the output is redirected: the log and `report.md` contain non-ASCII characters (≈, δ, μ) that the default cp1252 encoding cannot write.
 - The level (b) map starts at the first mission and ends after the last one; outside it, it is not defined.
 

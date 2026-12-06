@@ -1,14 +1,14 @@
 {
-  "comment": "eval-maps test map 'maze': risk sensitivity: the shortest route (2 turns) runs down a shaft through squalls with gusts of 32 m/s, a longer route through four rooms has none. Expected: take the squall-free rooms route (about 1.7 times longer); about 1 in 6 squall crossings loses the drone, above the loss bound of 0.05.",
+  "comment": "eval-maps test map 'maze': risk sensitivity: the shortest route (2 turns) runs down a shaft through squalls with gusts of 29 m/s, a longer route through four rooms has none. Expected: take the squall-free rooms route (about 1.7 times longer); about 1 in 6 squall crossings loses the drone, above the loss bound of 0.05.",
   "name": "test map maze",
   "base_xy_km": [
-    -47.5,
-    47.5
+    -92.5,
+    92.5
   ],
   "checkpoints": [
     {
-      "x_km": 47.5,
-      "y_km": -47.5
+      "x_km": 97.5,
+      "y_km": -97.5
     }
   ],
   "checkpoint_pass_km": 1.0,

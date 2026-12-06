@@ -1,14 +1,14 @@
 {
-  "comment": "eval-maps test map 'reef_current': sea room: an 80 km beam reach along a reef with a cross current of up to 1 m/s setting onto it. Expected: crab into the current (or gain sea room first) and stay off the reef.",
+  "comment": "eval-maps test map 'reef_current': sea room: a 160 km beam reach along a reef with a cross current of up to 1 m/s setting onto it. Expected: crab into the current (or gain sea room first) and stay off the reef.",
   "name": "test map reef_current",
   "base_xy_km": [
-    12.5,
-    -42.5
+    27.5,
+    -87.5
   ],
   "checkpoints": [
     {
-      "x_km": 12.5,
-      "y_km": 42.5
+      "x_km": 27.5,
+      "y_km": 82.5
     }
   ],
   "checkpoint_pass_km": 1.0,

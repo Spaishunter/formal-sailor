@@ -38,10 +38,9 @@ def _make_sim(args) -> Simulation:
 
 
 def _load_policy_env(args) -> Environment:
-    from ..utils.maps import load_map
     if not args.map:
         raise ValueError("--policy needs the map the policy was synthesised on")
-    return Environment(load_map(args.map))
+    return Environment.from_file(args.map)
 
 
 def _options(args) -> RunOptions:

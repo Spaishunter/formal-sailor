@@ -28,6 +28,7 @@ as a graph fixed point on the support of the lambda_0 = 0 model, for comparison.
 
 from __future__ import annotations
 
+import time
 from dataclasses import dataclass, field, replace
 
 import numpy as np
@@ -101,7 +102,7 @@ class Progress:
         least ``leg_km`` closer over water to checkpoint k than c (at least the
         checkpoint itself). All False when k is past the last checkpoint. ``dist``
         ([m, C]) replaces the water distances (the weather-aware ones of
-        ``RHPlanner.window_dist``)."""
+        ``RHSession.window_dist``)."""
         if k >= self.n_cp:
             return np.zeros(self.terminal.shape[1], dtype=bool)
         d = (self.dist if dist is None else dist)[k]
@@ -165,6 +166,11 @@ class WindowPlan:
     goal: np.ndarray | None = None              # bool [C]: the progress state pr_progress is about
     method: str = "lagrange"
     info: dict = field(default_factory=dict)
+    #: float32 [keep, n_k, D, C]: J of the policy at the first window steps (``synthesize`` with
+    #: ``keep``; 0 where the window MDP cannot reach), None otherwise
+    J_steps: np.ndarray | None = None
+    #: what the plan cost (``plan_cost``): ``synth_s`` and the window MDP's ``WindowModel.stats()``
+    cost: dict = field(default_factory=dict)
 
     @property
     def lowest_loss(self) -> float:
@@ -230,6 +236,7 @@ class _Sol:
     M: np.ndarray
     L: np.ndarray
     T_exp: np.ndarray       # [nk, D, C] expected active steps at t = 0
+    Js: np.ndarray | None = None    # float32 [keep, nk, D, C]: J at the first ``keep`` steps
 
 
 def _gather(V: np.ndarray, kp: np.ndarray) -> np.ndarray:
@@ -241,10 +248,11 @@ def _gather(V: np.ndarray, kp: np.ndarray) -> np.ndarray:
 
 def solve_lagrange(model: WindowModel, prog: Progress, mu: float, gamma: float = 1.0,
                    shield: tuple[np.ndarray, np.ndarray, float] | None = None,
-                   H: int | None = None, time_weight: float = 0.0) -> _Sol:
+                   H: int | None = None, time_weight: float = 0.0, keep: int = 0) -> _Sol:
     """Maximise J - (time_weight / H) * E[T] - mu Pr(lost) (mu = inf: Pr(lost)
     first, then J - (time_weight / H) * E[T]). ``shield`` = (V_safe, pi_safe,
-    threshold): where V_safe < threshold the action is pi_safe."""
+    threshold): where V_safe < threshold the action is pi_safe. ``keep`` > 0 also keeps
+    J at the first ``keep`` window steps (``Js``)."""
     H = H or model.horizon
     D, C, A, nk, m = model.n_damage, model.n_cells, model.n_actions, prog.n_k, prog.n_cp
     J = np.broadcast_to(prog.terminal[:, None, :], (nk, D, C)).copy()
@@ -255,6 +263,8 @@ def solve_lagrange(model: WindowModel, prog: Progress, mu: float, gamma: float =
     pol = np.zeros((H, nk, D, C), dtype=np.int8)
     pol[:, m] = model.wait
     order = _order(model)
+    keep = min(keep, H)
+    Js = np.empty((keep, nk, D, C), dtype=np.float32) if keep else None
 
     g = step_discounts(model, gamma)
     lost_row = np.concatenate([np.zeros(nk), np.zeros(nk), np.ones(nk)])[None]
@@ -288,15 +298,25 @@ def solve_lagrange(model: WindowModel, prog: Progress, mu: float, gamma: float =
         M[:m] = np.take_along_axis(Qm, b, axis=0)[0]
         L[:m] = np.take_along_axis(Ql, b, axis=0)[0]
         T_exp[:m] = np.take_along_axis(Qt, b, axis=0)[0]
-    return _Sol(pol, J, M, L, T_exp)
+        if t < keep:
+            Js[t] = J
+    return _Sol(pol, J, M, L, T_exp, Js)
+
+
+def plan_cost(model: WindowModel, t0: float) -> dict:
+    """What a window plan cost: ``synth_s``, the seconds since ``perf_counter()`` was ``t0``
+    (the synthesis, the model already built or loaded), and the model's ``stats()``."""
+    return dict(synth_s=round(time.perf_counter() - t0, 4), **model.stats())
 
 
 def synthesize(model: WindowModel, prog: Progress, s0: tuple[int, int, int], delta: float,
                gamma: float = 1.0, iters: int = 14, shield: bool = True,
-               exec_steps: int | None = None, time_weight: float = 0.0) -> WindowPlan:
+               exec_steps: int | None = None, time_weight: float = 0.0, keep: int = 0) -> WindowPlan:
     """The constrained policy for one window from s0 = (k, d, c) at t = 0: the
     smallest mu on ``MU_GRID`` (then bisected) whose shielded policy has
-    Pr(lost) <= delta. Aborts (pi_safe) when V_safe(s0) < 1 - delta."""
+    Pr(lost) <= delta. Aborts (pi_safe) when V_safe(s0) < 1 - delta. ``keep`` > 0 also
+    keeps J of the chosen policy at the first ``keep`` window steps (``plan.J_steps``,
+    one more solve with the chosen mu)."""
     k0, d0, c0 = s0
     V, pi = solve_safety(model)
     plan = WindowPlan(model.issue, delta, s0, V, pi)
@@ -348,6 +368,8 @@ def synthesize(model: WindowModel, prog: Progress, s0: tuple[int, int, int], del
     plan.info["mis_unconstrained"] = float(run(0.0).M[k0, d0, c0])
     plan.info["lost_unconstrained"] = float(run(0.0).L[k0, d0, c0])
     plan.pr_lost_exec = loss_within(model, prog, plan, exec_steps)
+    if keep:
+        plan.J_steps = solve_lagrange(model, prog, hi, gamma, sh, time_weight=time_weight, keep=keep).Js
     return plan
 
 

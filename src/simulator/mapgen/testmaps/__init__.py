@@ -1,4 +1,4 @@
-"""Synthetic test maps: eight small maps, each built to test one sailing behaviour
+"""Synthetic test maps: twelve small maps, each built to test one sailing behaviour
 of a policy, one module each. ``behaviour_maps()`` lists them; ``build`` writes
 the maps, their receding-horizon scenarios and an evaluation config (``eval-maps``).
 
@@ -15,6 +15,8 @@ map                tests                                                       g
                    wind and gusts grow with the distance from it
 ``storm_maze``     risk: finding the way between storm walls with gaps           slalom through the gaps
 ``turn_back``      replanning: a storm the departure forecast did not show      turn back, carry on, carry on (departures 1, 2, 3)
+``bench_*``        the four known-optimal benchmarks of ``rhplan``: current     take the channel, detour, wait for the front, tack
+                   channel, storm barrier, moving front, upwind (``bench``)
 =================  ==========================================================  ====================================================
 
 A new map is a module here with a ``behaviour_map()`` function, listed in ``MODULES``.
@@ -22,13 +24,14 @@ A new map is a module here with a ``behaviour_map()`` function, listed in ``MODU
 
 from __future__ import annotations
 
-from . import (maze, reef_current, storm_maze, storm_window, turn_back, two_gaps, upwind_channel,
-               wind_channel)
-from .base import BehaviourMap
+from . import (bench_channel, bench_moving_front, bench_storm_barrier, bench_upwind, maze,
+               reef_current, storm_maze, storm_window, turn_back, two_gaps, upwind_channel, wind_channel)
+from .base import BehaviourMap, behaviour_map_name
 
-MODULES = (two_gaps, maze, storm_window, upwind_channel, reef_current, wind_channel, storm_maze, turn_back)
+MODULES = (two_gaps, maze, storm_window, upwind_channel, reef_current, wind_channel, storm_maze, turn_back,
+           bench_channel, bench_storm_barrier, bench_moving_front, bench_upwind)
 
-__all__ = ["BehaviourMap", "MODULES", "behaviour_maps"]
+__all__ = ["BehaviourMap", "MODULES", "behaviour_map_name", "behaviour_maps"]
 
 
 def behaviour_maps() -> list[BehaviourMap]:

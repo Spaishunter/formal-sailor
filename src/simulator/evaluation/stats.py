@@ -1,56 +1,28 @@
-"""Stage 3: metrics from the saved episodes, then means, intervals and paired
-tests. Reads only what ``rollouts`` wrote."""
+"""Stage 3: metrics from the saved episodes, then means and paired differences
+against the policy. Reads only what ``rollouts`` wrote."""
 
 from __future__ import annotations
 
-import json
 
 import numpy as np
 import polars as pl
-from scipy.stats import binomtest, wilcoxon
 
-from ..utils.stats import wilson
 from .agents import POLICY
 from .config import EvalConfig
+from .episodes import encode_row
 from .folder import EvalFolder
 from .metrics import REGISTRY, Episode, evaluate
 
 KEYS = ["map", "start", "seed"]          # what pairs episodes across agents
-N_BOOT = 2000
+#: metrics whose paired difference (agent - policy, on the same map, start and seed) the
+#: report shows; a pair counts only where both values are defined (time: both succeeded)
+PAIRED_METRICS = ["time_to_goal", "path_length", "final_damage", "checkpoint_hits"]
 
 
-def mean_ci(values: np.ndarray, binary: bool, seed: int = 0) -> tuple[int, float, float, float]:
-    """(n, mean, low, high) of the finite values; 95 % Wilson interval for 0/1
-    values, else a percentile bootstrap of the mean (seeded)."""
-    v = values[np.isfinite(values)]
-    n = int(v.size)
-    if n == 0:
-        return 0, float("nan"), float("nan"), float("nan")
-    if binary:
-        lo, hi = wilson(int(round(v.sum())), n)
-        return n, float(v.mean()), lo, hi
-    if n == 1:
-        return 1, float(v[0]), float("nan"), float("nan")
-    rng = np.random.default_rng(seed)
-    means = v[rng.integers(0, n, (N_BOOT, n))].mean(axis=1)
-    return n, float(v.mean()), float(np.percentile(means, 2.5)), float(np.percentile(means, 97.5))
-
-
-def paired_test(x: np.ndarray, y: np.ndarray, binary: bool) -> tuple[int, float]:
-    """(pairs, p-value) of policy ``x`` against baseline ``y`` on the same
-    episodes. 0/1 values: exact McNemar (binomial test on the discordant pairs);
-    else the Wilcoxon signed-rank test. Pairs with a NaN are left out."""
+def paired_delta(x: np.ndarray, y: np.ndarray) -> tuple[int, float]:
+    """(pairs, mean of y - x) over the pairs where both are finite; NaN without pairs."""
     ok = np.isfinite(x) & np.isfinite(y)
-    x, y = x[ok], y[ok]
-    n = int(x.size)
-    if n == 0:
-        return 0, float("nan")
-    if binary:
-        b, c = int(((x == 1) & (y == 0)).sum()), int(((x == 0) & (y == 1)).sum())
-        return n, 1.0 if b + c == 0 else float(binomtest(b, b + c, 0.5).pvalue)
-    if np.allclose(x, y):
-        return n, 1.0
-    return n, float(wilcoxon(x, y, zero_method="wilcox").pvalue)
+    return int(ok.sum()), float((y[ok] - x[ok]).mean()) if ok.any() else float("nan")
 
 
 class Statistics:
@@ -61,9 +33,9 @@ class Statistics:
 
     def episode_metrics(self) -> pl.DataFrame:
         """One row per successful rollout (``status == "ok"``): agent, map, start, seed,
-        outcome and one column per config metric, and the metric the report ranks by.
-        Written to ``metrics/episode_metrics.parquet``."""
-        names = list(dict.fromkeys(self.cfg.metrics + [self.cfg.report.worst_by]))
+        outcome and one column per registered metric (the review sections of the report read
+        more than the config lists). Written to ``metrics/episode_metrics.parquet``."""
+        names = list(REGISTRY)
         rows = []
         for m in self.folder.episodes(self.cfg):
             if m["status"] != "ok":
@@ -78,44 +50,45 @@ class Statistics:
         return df
 
     def summarise(self) -> dict[str, pl.DataFrame]:
-        """Means, 95 % intervals and paired tests (each baseline against the policy on
-        the same (map, start, seed)), overall and per map, from the episode metrics.
-        Writes ``metrics/summary``, ``per_map`` and ``episodes`` (every rollout,
-        including the errors)."""
+        """Means per agent and metric, overall and per map, and the paired differences
+        against the policy, from the episode metrics. Writes ``metrics/summary``,
+        ``per_map``, ``paired`` and ``episodes`` (every rollout, including the errors)."""
         df = self.folder.table("episode_metrics")
-        res = {"summary": self._summary(df, by_map=False), "per_map": self._summary(df, by_map=True)}
+        res = {"summary": self._summary(df, by_map=False), "per_map": self._summary(df, by_map=True),
+               "paired": self.paired_deltas(df)}
         res["episodes"] = pl.DataFrame(
-            [{k: (json.dumps(v) if isinstance(v, (list, dict)) or v is None else v) for k, v in m.items()}
-             for m in self.folder.episodes(self.cfg)],
-            schema_overrides={"hours": pl.Float64, "wall_s": pl.Float64})
+            [encode_row(m) for m in self.folder.episodes(self.cfg)],
+            schema_overrides={"hours": pl.Float64, "wall_s": pl.Float64}, infer_schema_length=None)
         for k, v in res.items():
             self.folder.save_table(k, v)
         return res
+
+    def paired_deltas(self, df: pl.DataFrame) -> pl.DataFrame:
+        """Paired differences against the policy: per map (and ``all``), agent and metric of
+        ``PAIRED_METRICS``, the mean of (agent - policy) over the (map, start, seed) where both
+        values are defined, and the number of pairs. Written to ``metrics/paired.parquet``."""
+        rows = []
+        names = [n for n in PAIRED_METRICS if n in df.columns]
+        pol = df.filter(pl.col("agent") == POLICY)
+        for a in [a.name for a in self.folder.agents() if a.name != POLICY]:
+            j = pol.join(df.filter(pl.col("agent") == a), on=KEYS, suffix="_b")
+            for mp in ["all", *sorted(df["map"].unique().to_list())]:
+                d = j if mp == "all" else j.filter(pl.col("map") == mp)
+                for n in names:
+                    n_pairs, delta = paired_delta(d[n].to_numpy().astype(float), d[f"{n}_b"].to_numpy().astype(float))
+                    rows.append(dict(map=mp, agent=a, metric=n, pairs=n_pairs, delta=delta))
+        return pl.DataFrame(rows, schema={"map": pl.Utf8, "agent": pl.Utf8, "metric": pl.Utf8,
+                                          "pairs": pl.Int64, "delta": pl.Float64})
 
     def _summary(self, df: pl.DataFrame, by_map: bool) -> pl.DataFrame:
         rows = []
         for mp in sorted(df["map"].unique().to_list()) if by_map else [None]:
             d = df if mp is None else df.filter(pl.col("map") == mp)
             for name in self.cfg.metrics:
-                m = REGISTRY[name]
-                pol = d.filter(pl.col("agent") == POLICY).select([*KEYS, name])
-                block = []
                 for a in [a.name for a in self.folder.agents()]:
-                    da = d.filter(pl.col("agent") == a)
-                    n, mean, lo, hi = mean_ci(da[name].to_numpy().astype(float), m.binary)
-                    pairs, p = 0, float("nan")
-                    if a != POLICY:
-                        j = pol.join(da.select([*KEYS, name]), on=KEYS, suffix="_b")
-                        pairs, p = paired_test(j[name].to_numpy().astype(float),
-                                               j[f"{name}_b"].to_numpy().astype(float), m.binary)
-                    mark = "**" if p < 0.01 else "*" if p < 0.05 else ""        # NaN: no mark
-                    block.append(dict(map=mp or "all", metric=name, agent=a, n=n, mean=mean,
-                                      ci_low=lo, ci_high=hi, pairs=pairs, p_value=p, marker=mark))
-                finite = [r["mean"] for r in block if np.isfinite(r["mean"])]
-                best = (None if m.higher_is_better is None or not finite
-                        else max(finite) if m.higher_is_better else min(finite))
-                for r in block:
-                    r["best"] = best is not None and np.isfinite(r["mean"]) and bool(np.isclose(r["mean"], best))
-                rows += block
-        return pl.DataFrame(rows, schema_overrides={"map": pl.Utf8, "mean": pl.Float64, "ci_low": pl.Float64,
-                                                    "ci_high": pl.Float64, "p_value": pl.Float64})
+                    v = d.filter(pl.col("agent") == a)[name].to_numpy().astype(float)
+                    v = v[np.isfinite(v)]
+                    rows.append(dict(map=mp or "all", metric=name, agent=a, n=int(v.size),
+                                     mean=float(v.mean()) if v.size else float("nan")))
+        return pl.DataFrame(rows, schema={"map": pl.Utf8, "metric": pl.Utf8, "agent": pl.Utf8,
+                                          "n": pl.Int64, "mean": pl.Float64})

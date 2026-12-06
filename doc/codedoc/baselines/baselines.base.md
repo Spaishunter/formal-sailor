@@ -54,7 +54,7 @@ The planners' mission runners own the loop; a policy only decides. `weather_at` 
 
 ## Gotchas
 
-- `Context` is keyword-only; build it as `RHContext(rs=..., sc=..., planner=..., store=...)`.
+- `Context` is keyword-only; build it as `RHContext(rs=..., session=...)`.
 - Registering a second class under a taken name raises `ValueError`.
 
 ## Tests

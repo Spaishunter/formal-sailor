@@ -286,6 +286,19 @@ sailor-sim view data/maps/<map>.nc --policy data/results/my_first_mission --step
 
 `--steps` counts simulator steps of 60 s (3 000 steps ≈ 50 hours).
 
+### Review a change to the policy
+
+Changed the planner or one of its settings? `eval-policy` sails the changed policy on 13 fixed maps (the eight behaviour test maps, the four known-optimal benchmarks and Hurricane Melissa) beside the comparison policies, and writes a PDF review: how the policy behaves, how much compute it needs, how it compares with every policy tested before, and how it works inside. It needs `.[eval]`, Quarto and LaTeX (`quarto install tinytex`).
+
+```bash
+eval-maps                                           # once: the test maps
+POLICY=data/results/coarse_test/coarse050 scripts/eval_policies.sh review         # 13 episodes (one per map)
+POLICY=data/results/coarse_test/fine SETTINGS="{window_days: 3}" NAME=w3 \
+    scripts/eval_policies.sh review full --workers 4                            # 130 episodes
+```
+
+Policies of earlier evaluations in `data/results/eval/` join the report without sailing again, labelled with the commit they sailed with. Write what changed in `report/notes/change.qmd` and your verdict in `notes/verdict.qmd` of the output folder, add your own Python figures to `notes/inside.qmd`, then rerun with `--skip-run` to remake the PDF. Details: [evaluation](../evaluation/evaluation.md).
+
 ## 7. A complete example: Hurricane Erin
 
 Hurricane Erin passed north of the Virgin Islands on 16 to 17 August 2025. These commands

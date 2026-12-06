@@ -15,15 +15,23 @@ The window MDPs by (issue time, drone cell), cached, and one window's synthesis.
 
 ### ModelStore
 
-`ModelStore(forecaster, rs, sc, cache_dir=None, with_zero=False, keep=4, log=None, device="numpy")`: `get(when, origin)` returns the window MDP for the forecast issued at `when` over the states reachable from cell `origin` ([rhplan.base.abstraction › Reachable states only](rhplan.base.abstraction.md#reachable-states-only)), coarse after the executed part with `coarsen` ([rhplan.extensions.coarse](rhplan.extensions.coarse.md)). It comes from memory (LRU of `keep`), from `cache_dir/<kind>_<hash>/<YYYYMMDDTHH>_c<cell>.npz`, or is built. The hash covers every setting the model depends on (`settings()`, including `late_step_hours` and `late_est_dt_s` when set, the `naive_navigation` controller's settings as `nav` when set, and `damage` when not empty; `true_damage` is not in the key, since the model does not use it), not δ, the budget, γ or θ; for synthetic and archived forecasts it includes the version of the synthetic draws (`planners.utils.forecast.SYNTHETIC_DRAWS`), so models built from older draws are rebuilt. `settings()` always holds `reachable: True`, the key of the former `reachable_only` setting, so caches of runs that had it on stay valid. `forecast(when)` returns the forecast dataset (window + one step).
+`ModelStore(forecaster, rs, sc, cache_dir=None, with_zero=False, keep=4, log=None, device="numpy")`: `get(when, origin)` returns the window MDP for the forecast issued at `when` over the states reachable from cell `origin` ([rhplan.base.abstraction › Reachable states only](rhplan.base.abstraction.md#reachable-states-only)), coarse after the executed part with `coarsen` ([rhplan.extensions.coarse](rhplan.extensions.coarse.md)). It comes from memory (LRU of `keep`), from `cache_dir/<kind>_<hash>/<YYYYMMDDTHH>_c<cell>.npz`, or is built. The hash is over `settings()`, which holds:
+
+- the scenario's model fields (`scenario`: `RHScenario.model_key()`, every field but `NOT_MODEL`, [rhplan.base.config › Model fields](rhplan.base.config.md#model-fields)), so δ, the budget, γ, θ and `true_damage` are not in it;
+- the forecaster's kind;
+- the resolved base and checkpoint cells;
+- the map's grid, first time and title;
+- `with_zero`;
+- the `naive_navigation` controller's parameters (`nav`, when set);
+- for synthetic and archived forecasts, the version of the synthetic draws (`planners.utils.forecast.SYNTHETIC_DRAWS`), so models built from older draws are rebuilt.
+
+Until 2026-12-05 the key was a hand-written list of settings. That function is kept verbatim as `_legacy_settings()`. When a store's folder does not exist yet, it renames the folder of its legacy key, if there is one, to its own (`_adopt_legacy_cache`, logged), so models cached before keep being used. Remove both once those caches are migrated or deleted.
+
+`forecast(when)` returns the forecast dataset (window + one step).
 
 `device` is passed to `build_window` ([engine.batch_torch](../engine/engine.batch_torch.md)); in a worker process (fork or spawn) the store builds with numpy, because a GPU context does not survive fork. Pickled for spawned workers, the store leaves its memory LRU behind (`__getstate__`); the worker reloads models from the disk cache.
 
 `time_key(when)`: an issue time as a file-name key.
-
-### RHPlanner
-
-`RHPlanner(store, rs, sc, cell_km)`: `prog` ([rhplan.base.synth › Mission automaton and terminal value](rhplan.base.synth.md#mission-automaton-and-terminal-value)); `plan(when, s0, delta)` (`synthesize` or, with `method = "lp"`, [rhplan.extensions.lp](rhplan.extensions.lp.md) with the shield), on the model of the drone's cell s0[2]; `safe_plan(when, s0, delta, reason)` (V_safe and π_safe only, after an abort). `progress(s0)` is the progress the window optimises (`prog`, or with `progress_mode = "subgoal"` `prog.for_window` of s0); `with_progress(model, plan)` sets `plan.pr_progress` (Pr(the window's progress state or the next checkpoint by its end), [rhplan.base.synth › Progress states](rhplan.base.synth.md#progress-states)) and `plan.pr_progress_exec` (the same by the next replan, `replan_steps`); `plan` and `safe_plan` return plans with both. `goal(s0, when)` is the progress state of a window from s0 issued at `when` (bool [C]), also stored as `plan.goal`. `window_dist(when)` gives the distances progress states are measured in: `prog.dist`, or with `subgoal_risk_km` > 0 the weather-aware ones of the forecast issued at `when` (cached per issue time; [rhplan.base.synth › Progress states](rhplan.base.synth.md#progress-states)). `progress(s0, when)` and `with_progress(model, plan, when)` take the issue time for it.
 
 ## Gotchas
 
@@ -33,7 +41,7 @@ The window MDPs by (issue time, drone cell), cached, and one window's synthesis.
 
 ## Tests
 
-`test_subgoal_mode_plans_and_reports_progress`, `test_weather_aware_progress_state_counts_storms_as_detours`, `test_store_keys_reachable_models_by_cell`, `test_coarse_settings_are_checked_and_key_the_store`, `test_window_model_save_load`, `test_damage_overrides_change_the_model_and_its_cache_key`, `test_store_keeps_its_model_when_another_process_saved_it`. See [testing](../reference/testing.md).
+`test_store_keys_reachable_models_by_cell`, `test_coarse_settings_are_checked_and_key_the_store`, `test_window_model_save_load`, `test_damage_overrides_change_the_model_and_its_cache_key`, `test_model_cache_key_covers_every_field_but_the_declared_ones`, `test_store_keeps_its_model_when_another_process_saved_it`, `test_store_adopts_the_cache_folder_of_its_legacy_key`. See [testing](../reference/testing.md).
 
 ## Related
 

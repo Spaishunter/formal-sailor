@@ -1,11 +1,7 @@
-"""The window MDPs and their solution.
-
-- ``ModelStore``: the window MDP per (issue time, drone cell), built from the
-  forecaster over the states reachable from that cell, cached in memory and
-  (optionally) on disk. Missions that replan at the same time in the same cell
-  share it.
-- ``RHPlanner``: one window's synthesis (``synth.synthesize``, or the exact LP
-  ``extensions.lp.solve_lp`` with ``method: "lp"``).
+"""The window MDPs: ``ModelStore``, the window MDP per (issue time, drone cell), built
+from the forecaster over the states reachable from that cell, cached in memory and
+(optionally) on disk. Missions that replan at the same time in the same cell share it.
+Their synthesis is ``base.session.RHSession.plan``.
 """
 
 from __future__ import annotations
@@ -19,10 +15,8 @@ import numpy as np
 from simulator.utils.jsonio import stable_hash
 from ...utils.forecast import SYNTHETIC_DRAWS, Forecaster
 from ...planner.scenario import ResolvedScenario
-from ...utils.geometry import water_distances
 from .abstraction import WindowModel, build_window
-from .config import SUBGOAL_MPS, RHScenario
-from .synth import Progress, WindowPlan, pr_progress, solve_safety, synthesize
+from .config import RHScenario
 
 
 def time_key(when) -> str:
@@ -45,6 +39,8 @@ class ModelStore:
         if cache_dir is not None:
             tag = stable_hash(self.settings(), 10, "sha1", default=str)
             self.dir = Path(cache_dir) / f"{forecaster.kind}_{tag}"
+            if not self.dir.exists():
+                self._adopt_legacy_cache()
             self.dir.mkdir(parents=True, exist_ok=True)
 
     def __getstate__(self) -> dict:
@@ -55,6 +51,27 @@ class ModelStore:
         return state
 
     def settings(self) -> dict:
+        """The key of the cached models: the scenario's model fields (``RHScenario.model_key``,
+        every field but ``NOT_MODEL``) and what else the models depend on: the map, the
+        forecaster, the resolved cells, the navigation controller's parameters."""
+        sc = self.sc
+        t = self.fc.truth
+        return dict(scenario=sc.model_key(),
+                    kind=self.fc.kind, base=self.rs.base,
+                    cps=[np.flatnonzero(m).tolist() for m in self.rs.checkpoint_cells],
+                    grid=[t.sizes["y"], t.sizes["x"], float(t["x"].values[1] - t["x"].values[0])],
+                    t0=str(t["time"].values[0]), zero=self.with_zero,
+                    title=t.attrs.get("title", ""),
+                    **({"nav": sc.navigation().settings()} if sc.naive_navigation else {}),
+                    # synthetic draws (also the archive's waves and currents): models
+                    # built from older draws are not reused
+                    **({"draws": SYNTHETIC_DRAWS} if self.fc.kind in ("synthetic", "archive") else {}))
+
+    # --- caches keyed before 2026-12-05 ---------------------------------------------------
+    # The key used to be a hand-written list of settings (``_legacy_settings``, verbatim). A
+    # store whose folder does not exist yet takes over the folder of its legacy key, so the
+    # models cached before keep being used. Remove both once those caches are migrated or gone.
+    def _legacy_settings(self) -> dict:
         sc = self.sc
         t = self.fc.truth
         return dict(forecast=sc.forecast.__dict__ if sc.forecast.kind != "perfect" else "perfect",
@@ -66,19 +83,29 @@ class ModelStore:
                     grid=[t.sizes["y"], t.sizes["x"], float(t["x"].values[1] - t["x"].values[0])],
                     t0=str(t["time"].values[0]), zero=self.with_zero,
                     title=t.attrs.get("title", ""),
-                    # models over the reachable states (the key of the former reachable_only
-                    # setting, so its caches stay valid)
                     reachable=True,
                     **(dict(coarse=[sc.coarse_after_steps, sc.coarse_growth, sc.coarse_keep_km])
                        if sc.coarsen else {}),
                     **(dict(late=[list(sc.late_step_hours), sc.late_est_dt_s])
                        if sc.late_step_hours else {}),
-                    # damage overrides change the model (true_damage does not: simulator only)
                     **({"damage": dict(sorted(sc.damage.items()))} if sc.damage else {}),
                     **({"nav": sc.navigation().settings()} if sc.naive_navigation else {}),
-                    # synthetic draws (also the archive's waves and currents): models
-                    # built from older draws are not reused
                     **({"draws": SYNTHETIC_DRAWS} if self.fc.kind in ("synthetic", "archive") else {}))
+
+    def _adopt_legacy_cache(self) -> None:
+        tag = stable_hash(self._legacy_settings(), 10, "sha1", default=str)
+        old = self.dir.with_name(f"{self.fc.kind}_{tag}")
+        if not old.is_dir():
+            return
+        try:
+            old.rename(self.dir)
+        except OSError:
+            # another worker took it over (or created the new folder) first: use what is there
+            if not self.dir.exists():
+                raise
+            return
+        if self.log:
+            self.log(f"model cache {old.name} -> {self.dir.name} (new key)")
 
     def forecast(self, when):
         return self.fc.issue(when, self.sc.window_hours + self.sc.step_hours)
@@ -116,74 +143,3 @@ class ModelStore:
         while len(self.mem) > self.keep:
             self.mem.popitem(last=False)
         return m
-
-
-class RHPlanner:
-    def __init__(self, store: ModelStore, rs: ResolvedScenario, sc: RHScenario, cell_km: float):
-        self.store, self.rs, self.sc, self.cell_km = store, rs, sc, cell_km
-        self.prog = Progress.build(rs, sc, cell_km)
-        self._dist: OrderedDict[str, np.ndarray] = OrderedDict()
-
-    def window_dist(self, when) -> np.ndarray:
-        """float [m, C]: the distances the progress states are measured in. Over water
-        (``prog.dist``), or with ``subgoal_risk_km`` > 0 weighted by the weather the
-        forecast issued at ``when`` expects: a km through cell c costs
-        1 + subgoal_risk_km x lambda(c) / v, with lambda(c) the damage events per hour of the
-        planner's damage model (``model_vessel().hazard_grid``) averaged over the window and
-        v = SUBGOAL_MPS. So a storm counts as subgoal_risk_km km of detour per expected damage
-        event, and the progress state lies along the safe route, not the short one."""
-        if self.sc.subgoal_risk_km <= 0 or when is None:
-            return self.prog.dist
-        key = time_key(when)
-        if key not in self._dist:
-            fc = self.store.forecast(when)
-            iy, ix = self.rs.cells.T
-            gusts = np.asarray(fc["wind_gusts"].values)[:, iy, ix]
-            waves = np.asarray(fc["wave_height"].values)[:, iy, ix] if "wave_height" in fc else 0.0
-            lam = self.sc.model_vessel().hazard_grid(gusts, waves, 0.5).mean(axis=0)       # [C]
-            cost = 1.0 + self.sc.subgoal_risk_km * lam / (SUBGOAL_MPS * 3.6)
-            self._dist[key] = water_distances(self.rs, self.cell_km, cost)
-            while len(self._dist) > 8:
-                self._dist.popitem(last=False)
-        return self._dist[key]
-
-    def progress(self, s0: tuple[int, int, int], when=None) -> Progress:
-        """The progress (mission automaton and end-of-window value) of a window from s0
-        issued at ``when``: with ``progress_mode = "subgoal"`` the window's progress state
-        is the goal."""
-        if self.sc.progress_mode == "subgoal":
-            return self.prog.for_window(s0[0], s0[2], self.sc.subgoal_leg_km, self.window_dist(when))
-        return self.prog
-
-    def with_progress(self, model: WindowModel, plan: WindowPlan, when=None) -> WindowPlan:
-        """``plan`` with ``pr_progress``: Pr(the window's progress state, or the next
-        checkpoint, by its end), whatever ``progress_mode`` the plan maximised;
-        ``pr_progress_exec``, the same by the next replan (what a mission observes);
-        and ``goal``, that progress state."""
-        plan.goal = goal = self.goal(plan.s0, when)
-        plan.pr_progress = pr_progress(model, self.prog, plan, goal)
-        plan.pr_progress_exec = pr_progress(model, self.prog, plan, goal, self.sc.replan_steps)
-        return plan
-
-    def goal(self, s0: tuple[int, int, int], when=None) -> np.ndarray:
-        """The progress state of a window from s0 = (k, d, c) issued at ``when``: bool [C]."""
-        return self.prog.subgoal(s0[0], s0[2], self.sc.subgoal_leg_km, self.window_dist(when))
-
-    def plan(self, when, s0: tuple[int, int, int], delta: float) -> WindowPlan:
-        model = self.store.get(when, s0[2])
-        prog = self.progress(s0, when)
-        if self.sc.method == "lp":
-            from ..extensions.lp import solve_lp
-            plan = solve_lp(model, prog, s0, delta, self.sc.time_discount, shield=True,
-                            exec_steps=self.sc.replan_steps, time_weight=self.sc.time_weight)
-        else:
-            plan = synthesize(model, prog, s0, delta, self.sc.time_discount,
-                              exec_steps=self.sc.replan_steps, time_weight=self.sc.time_weight)
-        return self.with_progress(model, plan, when)
-
-    def safe_plan(self, when, s0: tuple[int, int, int], delta: float, reason: str) -> WindowPlan:
-        model = self.store.get(when, s0[2])
-        V, pi = solve_safety(model)
-        p = WindowPlan(model.issue, delta, s0, V, pi, aborted=True, reason=reason)
-        p.pr_lost = float(1 - V[0, s0[1], s0[2]])
-        return self.with_progress(model, p, when)

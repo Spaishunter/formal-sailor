@@ -8,11 +8,9 @@ import pytest
 import scipy.sparse as sp
 
 from simulator.engine.environment import Environment
-from planners.utils.forecast import make_forecaster
 from planners.rhplan import figures
 from planners.rhplan.base.abstraction import WindowModel
-from planners.rhplan.base.planner import ModelStore, RHPlanner
-from planners.rhplan.base.runner import run_mission
+from planners.rhplan.base.session import RHSession
 from planners.rhplan.base.synth import Progress, forward_eval, solve_lagrange, synthesize
 from planners.rhplan.extensions.benchmark import (
     evaluate_benchmark,
@@ -88,8 +86,7 @@ def test_benchmarks_follow_known_optimal_routes():
     sc = sc.replace(base_repair=False)
     env = Environment(ds)
     rs = sc.resolve(env)
-    store = ModelStore(make_forecaster(ds, sc.forecast), rs, sc)
-    plan = RHPlanner(store, rs, sc, env.cell_km).plan(env.times[0], (0, 0, rs.base), sc.plan_delta)
+    plan = RHSession(env, sc).plan(env.times[0], (0, 0, rs.base), sc.plan_delta)
     assert plan.aborted and plan.action(0, 0, 0, rs.base) == int(plan.pi_safe[0, 0, rs.base])
 
 
@@ -152,11 +149,7 @@ def test_brue_picks_optimal_action_and_runs_its_policy():
 
     ds, sc = make_channel_benchmark()
     env = Environment(ds)
-    rs = sc.resolve(env)
-    store = ModelStore(make_forecaster(ds, sc.forecast), rs, sc)
-    planner = RHPlanner(store, rs, sc, env.cell_km)
-    res = run_mission(env, rs, sc, BRUEPolicy(n_samples=250, mu=10.0, seed=0),
-                      store, planner, env.times[0], seed=0)
+    res = RHSession(env, sc).run_mission(BRUEPolicy(n_samples=250, mu=10.0, seed=0), env.times[0], seed=0)
     assert res.controller == "brue" and res.outcome in ("success", "timeout", "aborted", "lost")
 
 
@@ -164,3 +157,14 @@ def test_cli_bench(tmp_path):
     from planners.rhplan.cli import main
     assert main(["bench", "--out", str(tmp_path), "--kind", "channel"]) == 0
     assert (tmp_path / "channel" / "tracks.png").exists()
+
+
+def test_window_model_stats_count_states_and_edges():
+    m, _ = _fork_window(H=4)
+    st = m.stats()
+    assert st["edges"] == sum(T.nnz for T in m.T) and st["window_steps"] == 4 and st["cells"] == 4
+    assert st["states"] == 4 * (m.n_cp + 1) * m.n_damage * m.n_cells + 2      # no coarse groups: every cell
+    assert st["matrix_mb"] > 0 and m.stats() == st                            # computed once, kept on the model
+    m.meta["groups"] = [4, 4, 2, 1]                                           # coarse steps: fewer states
+    m.__dict__.pop("_stats")
+    assert m.stats()["states"] == (m.n_cp + 1) * m.n_damage * 11 + 2

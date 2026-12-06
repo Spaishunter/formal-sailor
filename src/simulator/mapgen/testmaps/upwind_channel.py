@@ -4,7 +4,7 @@ from __future__ import annotations
 
 import numpy as np
 
-from .base import BehaviourMap, day, uv
+from .base import BehaviourMap, day, uv, wind_sea
 
 CHANNEL = (
     ["#######......#######"] * 1
@@ -24,7 +24,7 @@ def _upwind_channel(tm: BehaviourMap, tt: np.ndarray) -> dict:
     # second checkpoint is a run back down
     frm = 15.0 * np.sin(2 * np.pi * tt / 12.0)[:, None, None]
     e, n = uv(np.full((tt.size, tm.size, tm.size), 8.0), frm)
-    return dict(wind_e=e, wind_n=n, gusts=np.full(e.shape, 10.4))
+    return wind_sea(tm, tt, wind_e=e, wind_n=n, gusts=np.full(e.shape, 10.4))
 
 
 def behaviour_map() -> BehaviourMap:
