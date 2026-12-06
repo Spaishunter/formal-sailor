@@ -11,12 +11,12 @@ import numpy as np
 import polars as pl
 
 from ...engine.saildrone import SaildroneHull
-from ...mapgen.synthetic import ATTRIBUTION as SYNTHETIC
+from ...mapgen.synthetic import is_synthetic
 from ...utils.maps import map_extent
-from ...utils.plotting import attribution, credit, draw_land, draw_marks, index_grid
+from ...utils.plotting import credit, draw_land, draw_marks, index_grid
 from ...utils.timeutil import minute_str
 from ..agents import POLICY
-from ..rollouts import SERIES_N, series_hours
+from ...viewer.planrecords import SERIES_N, read_side, series_hours
 from .base import RANKS, loads
 
 
@@ -38,10 +38,9 @@ class MapViewsMixin:
         ep = next((e for e in self._eps(map_id, POLICY) if ref and (e["start"], e["seed"]) == ref), None)
         if ep is None:
             return None
-        f = self.folder.side_file(ep["traj"], "states")
-        if not f.exists():
+        df = read_side(self.folder.side_file(ep["traj"], "states"), "states")
+        if df is None:
             return None
-        df = pl.read_parquet(f)
         env = self.env(map_id)
         g = df.group_by(["iy", "ix"]).agg(pl.col("p").max())
         return index_grid(env.land.shape, g["iy"].to_numpy(), g["ix"].to_numpy(), g["p"].to_numpy()), ep
@@ -72,13 +71,14 @@ class MapViewsMixin:
         ax.plot(t["x_km"].to_numpy(), t["y_km"].to_numpy(), color=color, ls=ls, lw=lw, alpha=alpha, zorder=z)
         ax.plot(t["x_km"][-1], t["y_km"][-1], "x" if e["outcome"] == "lost" else ".", color=color, ms=6, zorder=z + 1)
 
-    def route_plot(self, map_id: str, n: int = SERIES_N):
+    def route_plot(self, map_id: str):
         """Every figure of a map on one page. Top row, small: (a) the evaluated policy and the
         5 best other agents on the reference mission (``mission_top``), with the expected best
         path; (b) the policy's top 5 episodes; (c) all its episodes, only when it has more than
         one on the map (not with ``--preset dev``); the legend. Below, the weather series of
-        that mission (``weather_series``): ``n`` moments in rows of four, the hazard with the
-        plan's value map under it, each with the path sailed until then."""
+        that mission (``weather_series``): ``SERIES_N`` moments in rows of four, the hazard with
+        the plan's value map under it, each with the path sailed until then."""
+        n = SERIES_N
         mine = self._eps(map_id, POLICY)
         with_c = len(mine) > 1
         cols = 4
@@ -125,7 +125,7 @@ class MapViewsMixin:
                    handlelength=1.8, borderaxespad=0)
         grid = outer[1].subgridspec(series_rows, cols + 2, width_ratios=[1] * cols + [0.03, 0.04], wspace=0, hspace=0)
         axes = np.array([[fig.add_subplot(grid[r, k]) for k in range(cols)] for r in range(series_rows)])
-        self._series(fig, axes, [fig.add_subplot(grid[r, cols + 1]) for r in range(series_rows)], map_id, n)
+        self._series(fig, axes, [fig.add_subplot(grid[r, cols + 1]) for r in range(series_rows)], map_id)
         lines = credit(fig, self.env(map_id), width=190, fontsize=5)
         fig.subplots_adjust(left=0.04, right=0.95, top=0.985, bottom=0.012 + 0.008 * lines)
         return self._bold(fig)
@@ -170,7 +170,7 @@ class MapViewsMixin:
         steady = self.static_fields(map_id).get("wind")
         if steady is not None:
             return steady, "steady wind"
-        if attribution(self.env(map_id)) != SYNTHETIC:
+        if not is_synthetic(self.env(map_id)):
             return None
         return self._motion(map_id, "wind", self._mission_span(map_id)[0]), "wind at departure (changes)"
 
@@ -214,13 +214,13 @@ class MapViewsMixin:
         cax.text(0.5, 1.25, f"{note or 'steady ' + name} [m/s]", transform=cax.transAxes, ha="center",
                  va="bottom", fontsize=5)
 
-    def weather_series(self, map_id: str, n: int = SERIES_N):
+    def weather_series(self, map_id: str):
         """The weather series alone, as its own figure (the bottom of ``route_plot``)."""
-        rows = 2 * math.ceil(n / 4)
+        rows = 2 * math.ceil(SERIES_N / 4)
         fig = plt.figure(figsize=(7.7, 1.85 * rows + 0.2))
         grid = fig.add_gridspec(rows, 6, width_ratios=[1, 1, 1, 1, 0.03, 0.04], wspace=0, hspace=0)
         axes = np.array([[fig.add_subplot(grid[r, k]) for k in range(4)] for r in range(rows)])
-        self._series(fig, axes, [fig.add_subplot(grid[r, 5]) for r in range(rows)], map_id, n)
+        self._series(fig, axes, [fig.add_subplot(grid[r, 5]) for r in range(rows)], map_id)
         lines = credit(fig, self.env(map_id), width=170, fontsize=5)
         fig.subplots_adjust(left=0.06, right=0.93, top=0.95, bottom=0.02 + 0.015 * lines)
         return self._bold(fig)
@@ -241,10 +241,10 @@ class MapViewsMixin:
         rose = np.r_[d[0] > 0, np.diff(d) > 1e-9]
         return tr.filter(pl.Series(rose)).select("hours", "x_km", "y_km", "damage")
 
-    def _series(self, fig, axes: np.ndarray, caxes: list, map_id: str, n: int) -> None:
-        """Draw the series into ``axes`` [2 * rows, 4]: the hazard of moment i in row
-        2 * (i // 4), the value map of the plan in force under it; a colour bar per row
-        in ``caxes``."""
+    def _series(self, fig, axes: np.ndarray, caxes: list, map_id: str) -> None:
+        """Draw the series into ``axes`` [2 * rows, 4]: the hazard of moment i (``SERIES_N``
+        moments, ``viewer.planrecords.series_hours``) in row 2 * (i // 4), the value map of the plan in
+        force under it (the rows of moment i, ``value_maps``); a colour bar per row in ``caxes``."""
         ref = self.reference_mission(map_id)
         ep = None if ref is None else self.episode(POLICY, map_id, *ref)
         env = self.env(map_id)
@@ -258,17 +258,17 @@ class MapViewsMixin:
             axes[0, 0].text(0, 0.5, "no episode of the policy on this map", fontsize=7, transform=axes[0, 0].transAxes)
             return
         tr = self._traj(ep["traj"], ("hours", "x_km", "y_km"))
-        when = series_hours(float(ep["hours"] or tr["hours"][-1]), n)
+        when = series_hours(float(ep["hours"] or tr["hours"][-1]))
         dep = env.seconds_since_start(np.datetime64(ep["departure"]))
         haz = self.hazard(map_id)
         tis = [env.time_index(dep + t * 3600.0) for t in when]
         hmax = max(float(np.nanmax(np.where(env.land, np.nan, haz[tis]))), 0.5)
         vals = self.value_maps(POLICY, map_id, *ref)
-        steps = np.unique(vals["hours"].to_numpy()) if vals is not None and vals.height else np.array([])
+        has_vals = vals is not None and vals.height > 0
         # J is coloured by 1 - J on a log scale: with the default time discount (0.995 per
         # 3 h step) the progress towards the checkpoint is a few percent just below 1, which
         # a linear scale that also has to show the risky cells squeezes into one colour
-        miss = np.clip(1.0 - vals["value"].to_numpy(), 1e-4, 1.0) if steps.size else np.array([1e-3, 1.0])
+        miss = np.clip(1.0 - vals["value"].to_numpy(), 1e-4, 1.0) if has_vals else np.array([1e-3, 1.0])
         vnorm = matplotlib.colors.LogNorm(vmin=float(miss.min()), vmax=max(float(miss.max()), 10 * float(miss.min())))
         used = set()
         for i, (t, ti) in enumerate(zip(when, tis)):
@@ -278,9 +278,9 @@ class MapViewsMixin:
             top.imshow(np.where(env.land, np.nan, haz[ti]), origin="lower", extent=extent, cmap="Oranges",
                        vmin=0, vmax=hmax, zorder=1)
             self._corner(top, f"+{t:.0f} h  {minute_str(env.times[ti])[5:]}")
-            if steps.size and steps[0] <= t + 1e-6:
-                s_h = steps[steps <= t + 1e-6][-1]
-                v = vals.filter(pl.col("hours") == s_h)
+            v = vals.filter(pl.col("moment") == i) if has_vals else None
+            if v is not None and v.height:
+                s_h = float(v["hours"][0])
                 grid = index_grid(env.land.shape, v["iy"].to_numpy(), v["ix"].to_numpy(), v["value"].to_numpy())
                 bot.imshow(np.where(env.land, np.nan, np.clip(1.0 - grid, 1e-4, 1.0)), origin="lower",
                            extent=extent, cmap="viridis_r", norm=vnorm, zorder=1)

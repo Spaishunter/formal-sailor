@@ -14,7 +14,7 @@ import shlex
 from collections.abc import Callable
 
 from ..engine.environment import Environment
-from ..viewer.policies import PolicySource, RunOptions, find_source
+from ..viewer.policies import PolicySource
 from .config import ConfigError, EvalConfig
 from .folder import EvalFolder
 
@@ -41,13 +41,10 @@ class Watch:
         start, seed = runs[run]
         env = Environment.from_file(self.folder.maps()[spec.id])
         found = []
-        for a in self.folder.agents():
-            if a.is_earlier:                    # recorded with older code: not sailed again
-                continue
-            opts = RunOptions(a.scenario(spec, self.folder), start, seed,
-                              seed if self.cfg.forecast_per_seed else None)
-            found.append((a.name, find_source(a.folder, registered).runner_factory(
-                a.folder, env, opts, a.controller)))
+        for a in self.folder.sailed_agents():       # earlier policies sailed older code: not again
+            scen = a.scenario(spec, self.folder, a.source(registered))
+            found.append((a.name, a.runner_factory(env, scen, start, seed, registered=registered,
+                                                   forecast_per_seed=self.cfg.forecast_per_seed)))
         return f"{spec.id}, run {run}: start {start or 'default'}, seed {seed}", found
 
     def write_script(self) -> Path:

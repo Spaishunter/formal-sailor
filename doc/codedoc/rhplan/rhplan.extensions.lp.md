@@ -9,7 +9,7 @@ Part of [rhplan](rhplan.md).
 
 ## Purpose
 
-The exact randomised optimum of one window: max J s.t. Pr(lost) ≤ δ as a linear program over the occupation measures x(t, s, a) of the states reachable from s0. Used with `method: "lp"` in the scenario ([rhplan.base.planner › RHPlanner](rhplan.base.planner.md#rhplanner)) and by `sailor-rhplan plan --lp`, as the cross-check of the Lagrangian synthesis ([rhplan.base.synth](rhplan.base.synth.md)).
+The exact randomised optimum of one window: max J s.t. Pr(lost) ≤ δ as a linear program over the occupation measures x(t, s, a) of the states reachable from s0. Used with `method: "lp"` in the scenario (`RHSession.plan`, [rhplan.base.session](rhplan.base.session.md)) and by `sailor-rhplan plan --lp`, as the cross-check of the Lagrangian synthesis ([rhplan.base.synth](rhplan.base.synth.md)).
 
 ## Public API
 

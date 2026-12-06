@@ -31,9 +31,9 @@ The config file says **what** the agents are evaluated on (maps, seeds, starts, 
 | `--preset` | how many runs per agent and map (`EvalConfig.with_preset`, [evaluation.config](evaluation.config.md)): `dev` (default) one, the config's first start with its first seed, for a quick look in the viewer; `full` 10, the starts in turn with a new seed each (the map needs 10 seeds); `all` every start with every seed. With `--skip-run` and no `--preset`, the preset of the earlier run (`run.json`) |
 | `--out` | output folder, default `data/results/eval/<config file name>-<policy folder name>`; give one per set of agents, or two runs with the same config and policy share a folder |
 | `--pdf-dir` | folder of the PDF, default `doc/reports/policyreport`; the file is `<output folder name>.pdf` and is overwritten by the next run |
-| `--skip-run` | reuse the saved rollouts; recompute metrics, statistics and the report (with your edited `report/notes/*.qmd`); `run.json` keeps the commit and date of the rollouts and adds `report_date_utc`. Without agent flags it takes the agents from the output folder's `agents.json` |
+| `--skip-run` | reuse the saved rollouts; recompute metrics, statistics and the report (with your edited `report/notes/*.qmd`); `run.json` keeps the commit and date of the rollouts and adds `report_date_utc`. Without agent flags it takes the agents from the output folder's `agents.json` (`sailed_agents`) |
 | `--maps` | only these map ids of the config |
-| `--workers` | worker processes for the rollouts |
+| `--workers` | worker processes for the rollouts; with more than one the policy sources build on numpy (`RunOptions.device`, [viewer.policies](../viewer/viewer.policies.md)): the workers would all allocate on the one GPU |
 | `--no-report` | stop after the statistics |
 | `--no-history` | leave out the earlier policies: by default every own policy of the other evaluations beside `--out` is absorbed ([evaluation.history](evaluation.history.md)) |
 | `--history-root` | where to look for earlier evaluations (default: the folder holding `--out`, `data/results/eval`) |
@@ -71,7 +71,7 @@ eval-policy --config data/scenarios/eval_maps.yaml --policy data/results/coarse_
 
 ## How it works
 
-Stages: `maps` → `rollouts` → `history` → `best paths` → `metrics` → `stats` → `report` → `render`, each timed in `run.json` (`counts.earlier_policies`: the policies absorbed). After `history`, `agents.json` lists the policies sailed now, the earlier ones, then the baselines. On `--skip-run` the history is absorbed again (newer evaluations join) and the best paths come from their cache (also written after every stage, with `status`). Exit status:
+Stages: `maps` → `rollouts` → `history` → `best paths` → `metrics` → `stats` → `report` → `render`, each timed in `run.json` (`counts.earlier_policies`: the policies absorbed). Before `history`, `History.forget` removes what an earlier run of the evaluation absorbed (also with `--no-history`); `agents.json` lists only the agents sailed here, the earlier ones are in `history.json`, and `EvalFolder.agents` puts them together in the report's order. On `--skip-run` the history is absorbed again (newer evaluations join) and the best paths come from their cache (also written after every stage, with `status`). Exit status:
 
 - **0**: all stages ran. Crashed episodes are logged, counted in `run.json` and listed in the report.
 - **1**: a required stage failed: invalid config, unknown `--maps` id, policy folder not recognised, map missing or checksum mismatch, no saved rollouts with `--skip-run`, no episode finished, quarto missing or failing.

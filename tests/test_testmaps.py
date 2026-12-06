@@ -19,7 +19,7 @@ from simulator.engine.saildrone import Saildrone
 from simulator.evaluation.config import EvalConfig
 from simulator.mapgen.paths.playback import sail
 from simulator.mapgen.paths.search import best_path, p_lost, risk_paths
-from simulator.mapgen.testmaps import behaviour_maps
+from simulator.mapgen.testmaps import behaviour_map_name, behaviour_maps
 from simulator.mapgen.testmaps.build import build_all
 from simulator.mapgen.testmaps.storm_window import STORM_ON
 from simulator.utils.angles import angle_diff, bearing_deg
@@ -77,7 +77,7 @@ def test_map_is_well_formed(name, envs):
     for v in ("wind_speed", "wind_gusts", "wave_height", "current_u", "current_v"):
         assert np.isfinite(ds[v].values[:, water]).all(), v
     assert np.isnan(ds["wave_height"].values[:, env.land]).all()
-    if not m.raw:                                                     # the benchmarks' storms have 8 m waves
+    if not name.startswith("bench_"):                                  # the benchmarks' storms have 8 m waves
         assert (ds["wave_height"].values[:, water] < 5.0).all()      # no wave hazard anywhere
     sc = RHScenario.from_dict(m.scenario())
     sc.check()
@@ -86,7 +86,7 @@ def test_map_is_well_formed(name, envs):
     last = np.datetime64(m.starts[-1], "h")
     end = last + np.timedelta64((sc.max_days + sc.window_days) * 24, "h")
     assert env.times[-1] >= end                                       # missions and windows fit
-    assert ds.attrs["title"].startswith(f"formal-sailor test map {name} [")
+    assert ds.attrs["title"].startswith(f"formal-sailor test map {name} [") and behaviour_map_name(ds) == name
 
 
 def test_titles_differ_so_model_caches_do_not_mix():

@@ -48,4 +48,4 @@ Cells flagged as dangerous using thresholds on `wind_speed`, `wind_gusts` or `wa
 
 ## Related
 
-[architecture](architecture.md) · [conventions](../reference/conventions.md)
+[architecture](architecture.md) · [refactor plan](refactor-plan.md) · [conventions](../reference/conventions.md)

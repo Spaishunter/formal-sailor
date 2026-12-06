@@ -26,12 +26,12 @@ from __future__ import annotations
 
 from . import (bench_channel, bench_moving_front, bench_storm_barrier, bench_upwind, maze,
                reef_current, storm_maze, storm_window, turn_back, two_gaps, upwind_channel, wind_channel)
-from .base import BehaviourMap
+from .base import BehaviourMap, behaviour_map_name
 
 MODULES = (two_gaps, maze, storm_window, upwind_channel, reef_current, wind_channel, storm_maze, turn_back,
            bench_channel, bench_storm_barrier, bench_moving_front, bench_upwind)
 
-__all__ = ["BehaviourMap", "MODULES", "behaviour_maps"]
+__all__ = ["BehaviourMap", "MODULES", "behaviour_map_name", "behaviour_maps"]
 
 
 def behaviour_maps() -> list[BehaviourMap]:

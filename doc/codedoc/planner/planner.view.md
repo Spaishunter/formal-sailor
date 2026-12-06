@@ -20,6 +20,7 @@ Makes `sailor-plan run` output folders viewable: `sailor-sim view MAP --policy F
 | `name` | `"sailor-plan"` |
 | `comparisons` | none (`--baselines` is not offered) |
 | `matches(folder)` | the folder has `plan.npz` and `summary.json` |
+| `scenario(folder)`, `fingerprint(folder)` | for `eval-policy` ([viewer.policies](../viewer/viewer.policies.md)): the `scenario` of `summary.json` and the sha256 of that file; None without it |
 | `runner_factory(folder, env, opts)` | loads the policy ([planner.execute › load_policy](planner.execute.md#load_policy)), checks that its weather labels cover the map's hours, and returns a factory of `MissionRunner`s (with the weather state names, for the viewer's panel) |
 
 ## How it works

@@ -1,5 +1,6 @@
 """What the policies' window MDPs cost: the compute map and its parameters, the compute and
-map-size tables, cost against result, cost per map."""
+map-size tables, cost against result, cost per map. The window MDPs' shape comes from what the
+plans recorded (``ReportBase.plan_shape``), never from a planner's scenario defaults."""
 
 from __future__ import annotations
 
@@ -7,26 +8,18 @@ import math
 
 import matplotlib.pyplot as plt
 import numpy as np
-import polars as pl
 
 from ...engine.environment import Environment
 from ..agents import POLICY
 from .latex import HEADS, num, tabular, tex
-from .base import loads
 
 
 class ComputeMixin:
     """Compute costs (``Report``)."""
 
-    #: the map every compute cost is measured on (the largest when the config lacks it)
-    COMPUTE_MAP = "melissa"
-
     def compute_map(self) -> str:
-        """The map of the compute costs: ``COMPUTE_MAP``, else the one with the most cells at sea."""
-        ids = [s.id for s in self.cfg.maps]
-        if self.COMPUTE_MAP in ids:
-            return self.COMPUTE_MAP
-        return max(ids, key=lambda i: int((~self.env(i).land).sum()))
+        """The map of the compute costs: the one with the most cells at sea."""
+        return max((s.id for s in self.cfg.maps), key=lambda i: int((~self.env(i).land).sum()))
 
     @staticmethod
     def _data_step_h(env: Environment) -> float:
@@ -34,18 +27,22 @@ class ComputeMixin:
         return float(np.diff(env.t_s[:2])[0] / 3600) if env.t_s.size > 1 else float("nan")
 
     def compute_params(self) -> str:
-        """One sentence (markdown) on the map and the settings the compute costs are measured with."""
+        """One sentence (markdown) on the map and the window MDPs the compute costs are measured
+        with (as this policy's plans recorded them, ``plan_shape``)."""
         mid = self.compute_map()
-        env, sc = self.env(mid), self._scenario(mid)
-        dt = self._data_step_h(env)
-        step, win = sc.get("step_hours", 3), sc.get("window_days", 3)
-        side = sc.get("samples_side", 3)
-        dev = self._devices(POLICY) or "not recorded"
-        return (f"All costs are measured on the map **{mid}**: {env.x_km.size} × {env.y_km.size} cells of "
-                f"{env.cell_km:g} km ({int((~env.land).sum()):,} at sea), weather data every {dt:g} h; "
-                f"this policy plans with an MDP step of {step:g} h, a {win:g}-day window ({int(round(win * 24 / step))} "
-                f"steps), {sc.get('n_headings', 8)} headings, {side} × {side} rollouts per cell with an engine step "
-                f"of {sc.get('est_dt_s', 300.0):g} s, on {dev}. Means over its window MDPs there.")
+        env = self.env(mid)
+        where = (f"All costs are measured on the map **{mid}**: {env.x_km.size} × {env.y_km.size} cells of "
+                 f"{env.cell_km:g} km ({int((~env.land).sum()):,} at sea), weather data every "
+                 f"{self._data_step_h(env):g} h")
+        sh = self.plan_shape(POLICY, mid)
+        if not sh:
+            return where + "; this policy recorded no window MDPs there."
+        side, est = sh.get("samples_side"), sh.get("est_dt_s")
+        return (where + f"; this policy plans with an MDP step of {sh['step_hours']:g} h, a "
+                f"{sh['window_h'] / 24:g}-day window ({sh['window_steps']} steps), {sh['n_headings']} headings, "
+                + (f"{side} × {side} rollouts per cell" if side else "rollouts per cell")
+                + (f" with an engine step of {est:g} s" if est else "")
+                + f", on {self.devices(POLICY) or 'not recorded'}. Means over its window MDPs there.")
 
     def compute_table(self) -> str:
         """What each policy's window MDPs cost on the compute map (``compute_map``), means over
@@ -63,7 +60,7 @@ class ComputeMixin:
             rows.append([self.tlabel(a), num(r["states_per_window"], big=True),
                          num(r["edges_per_window"], big=True), num(r["rollouts_per_window"], big=True),
                          num(r["matrix_mb"], 1), num(r["build_s_per_window"], 1),
-                         num(r["synth_s_per_window"], 3), tex(self._devices(a))])
+                         num(r["synth_s_per_window"], 3), tex(self.devices(a))])
         if not rows:
             return f"No policy recorded its window MDPs on {tex(mid)}.\n"
         rules = tuple(i for i in range(1, len(groups)) if groups[i] != groups[i - 1])
@@ -72,36 +69,25 @@ class ComputeMixin:
 
     def map_size_table(self) -> str:
         """Per map, its resolution and size against what this policy's window MDPs cost there:
-        grid (x by y cells), cell size, water cells, the map's time step, the MDP step and the
-        window (from the map's scenario with the policy's settings over it), then the policy's
-        states, edges and seconds per window on that map."""
+        grid (x by y cells), cell size, water cells, the map's time step, the MDP step, the
+        window and its steps (as the plans recorded them, ``plan_shape``; – without), then the
+        policy's states, edges and seconds per window on that map."""
         m = self.means(["states_per_window", "edges_per_window", "build_s_per_window", "synth_s_per_window"],
                        by_map=True)
         rows = []
         for spec in self.cfg.maps:
             env = self.env(spec.id)
-            sc = self._scenario(spec.id)
-            step_h, win_d = sc.get("step_hours", 3), sc.get("window_days", 3.0)
-            dt = self._data_step_h(env)
+            sh = self.plan_shape(POLICY, spec.id)
             r = m.get((POLICY, spec.id), {})
             get = lambda k: r.get(k, float("nan"))  # noqa: E731
             rows.append([tex(spec.id), f"{env.x_km.size} $\\times$ {env.y_km.size}", f"{env.cell_km:g}",
-                         num(float((~env.land).sum()), big=True), f"{dt:g}", f"{step_h:g}", f"{win_d:g}",
-                         f"{int(round(win_d * 24 / step_h))}", num(get("states_per_window"), big=True),
-                         num(get("edges_per_window"), big=True),
-                         num(get("build_s_per_window") + get("synth_s_per_window"), 1)])
+                         num(float((~env.land).sum()), big=True), f"{self._data_step_h(env):g}"]
+                        + ([f"{sh['step_hours']:g}", f"{sh['window_h'] / 24:g}", str(sh["window_steps"])]
+                           if sh else ["–"] * 3)
+                        + [num(get("states_per_window"), big=True), num(get("edges_per_window"), big=True),
+                           num(get("build_s_per_window") + get("synth_s_per_window"), 1)])
         return tabular(["Map", "Grid", "Cell [km]", "Water cells", "Data step [h]", "MDP step [h]", "Window [d]",
                         "Steps", "States", "Edges", "s/window"], rows, "lrrrrrrrrrr")
-
-    def _devices(self, agent: str) -> str:
-        if "plan" not in self.episodes.columns:
-            return ""
-        devs = set()
-        for v in self.episodes.filter(pl.col("agent") == agent)["plan"].to_list():
-            d = (loads(v) or {}) if v else {}
-            if d and d.get("device"):
-                devs.add(str(d["device"]))
-        return ", ".join(sorted(devs))
 
     def tradeoff_plot(self):
         """Cost against result for our policies: edges per window against the success rate,

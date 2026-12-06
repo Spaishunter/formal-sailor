@@ -33,7 +33,8 @@ eval-maps                           # the behaviour test maps and data/scenarios
 | `config.py` | `EvalConfig` (`load`, `parse`, `with_preset`), `MapSpec.path` | [evaluation.config](evaluation.config.md): the YAML config (maps, metrics, report), validated with pydantic; stage 1, each map checked against its sha256 |
 | `agents.py` | `Agent` (`from_flags`) | [evaluation.agents](evaluation.agents.md): who sails, from the flags; `out/agents.json` |
 | `folder.py` | `EvalFolder` | [evaluation.folder](evaluation.folder.md): the output folder, every path and file the stages share |
-| `rollouts.py` | `Rollouts`, `Sailor`, `EpisodeCache`, `plan_summary` | [evaluation.rollouts](evaluation.rollouts.md): stage 2, trajectories and plan records as parquet, baseline cache |
+| `episodes.py` | `EpisodeStore`, `new_meta`, `encode_row`, `decode` | [evaluation.episodes](evaluation.episodes.md): an episode's meta schema, JSON columns and files, written, read and copied |
+| `rollouts.py` | `Rollouts`, `Sailor`, `EpisodeCache` | [evaluation.rollouts](evaluation.rollouts.md): stage 2, trajectories and plan records as parquet, baseline cache |
 | `history.py` | `History` | [evaluation.history](evaluation.history.md): the earlier policies of other evaluations, absorbed without sailing |
 | `bestpaths.py` | `BestPaths` | [evaluation.bestpaths](evaluation.bestpaths.md): the expected best paths of the test maps, cached |
 | `metrics.py` | `Metric`, `Episode` (`@metric`) | [evaluation.metrics](evaluation.metrics.md): the metric registry |

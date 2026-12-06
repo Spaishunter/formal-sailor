@@ -29,6 +29,7 @@ Made-up maps with the variables of a real one, without the network, and the data
 | `wind_sea_m(speed)` | significant wave height of a wind sea in equilibrium with the wind, 0.3 + 0.0115 v² m |
 | `wind_sea_period_s(height_m)` | the period of that wind sea, 3 + 1.2 √H s (the season and the test maps) |
 | `ATTRIBUTION` | "synthetic data (no Open-Meteo)", on every generated map |
+| `is_synthetic(env)` | whether a map (an `Environment` or a dataset) carries `ATTRIBUTION`: made here, not built from weather data (`eval-policy`'s report draws the changing wind of a synthetic map at departure, not of a real one) |
 
 ## How it works
 

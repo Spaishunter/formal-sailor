@@ -107,10 +107,9 @@ class Evaluation:
         self.folder = EvalFolder(a.out or Path("data/results/eval") / f"{a.config.stem}-{a.policy.resolve().name}")
         before = self.folder.run_info() if a.skip_run else {}
         if a.skip_run and not (a.compare or a.settings or a.baselines) and self.folder.agents_file.is_file():
-            self.agents = self.folder.agents()   # re-render: the agents that sailed the rollouts
+            self.agents = self.folder.sailed_agents()   # re-render: the agents that sailed the rollouts
         else:
             self.agents = Agent.from_flags(a.policy, self.src, a.compare, a.settings, a.baselines)
-        self.agents = [g for g in self.agents if not g.is_earlier]     # absorbed again below
         self.preset = a.preset or before.get("preset") or "dev"
         self.cfg = cfg.with_preset(self.preset)
 
@@ -166,10 +165,9 @@ class Evaluation:
                 self.info["counts"] = self._stage("rollouts", lambda: Rollouts(
                     cfg, self.agents, folder, self.registered, log=say).run(a.workers))
                 say("watch the runs in the viewer: %s", Watch(folder, cfg).write_script())
-            earlier = [] if a.no_history else self._stage("history", lambda: History(
-                cfg, folder, self.agents, self.info.get("git", {}), a.history_root, log=say).absorb())
-            own = [g for g in self.agents if g.is_own]
-            folder.save_agents(own + earlier + [g for g in self.agents if not g.is_own])
+            history = History(cfg, folder, self.agents, self.info.get("git", {}), a.history_root, log=say)
+            history.forget()                # what an earlier run of this evaluation absorbed
+            earlier = [] if a.no_history else self._stage("history", history.absorb)
             self.info["counts"] = {**self.info.get("counts", {}), "earlier_policies": len(earlier)}
             if not a.no_best_paths:
                 self._stage("best paths", lambda: BestPaths(cfg, folder, log=say).run())

@@ -28,6 +28,7 @@ as a graph fixed point on the support of the lambda_0 = 0 model, for comparison.
 
 from __future__ import annotations
 
+import time
 from dataclasses import dataclass, field
 
 import numpy as np
@@ -111,6 +112,11 @@ class WindowPlan:
     pr_lost_exec: float = 0.0                   # Pr(lost) during the executed part
     method: str = "lagrange"
     info: dict = field(default_factory=dict)
+    #: float32 [keep, n_k, D, C]: J of the policy at the first window steps (``synthesize`` with
+    #: ``keep``; 0 where the window MDP cannot reach), None otherwise
+    J_steps: np.ndarray | None = None
+    #: what the plan cost (``plan_cost``): ``synth_s`` and the window MDP's ``WindowModel.stats()``
+    cost: dict = field(default_factory=dict)
 
     @property
     def lowest_loss(self) -> float:
@@ -243,24 +249,20 @@ def solve_lagrange(model: WindowModel, prog: Progress, mu: float, gamma: float =
     return _Sol(pol, J, M, L, T_exp, Js)
 
 
-def value_steps(model: WindowModel, prog: Progress, plan: WindowPlan, steps: int, gamma: float = 1.0,
-                time_weight: float = 0.0) -> np.ndarray | None:
-    """float32 [steps, nk, D, C]: J of the plan's policy at its first ``steps`` window steps,
-    for every progress, damage level and cell (0 where the window MDP cannot reach), by
-    solving again with the plan's mu. None for an aborted or finished plan and for
-    other solvers (the LP)."""
-    if plan.aborted or plan.mu is None or plan.method != "lagrange":
-        return None
-    shield = (plan.V_safe, plan.pi_safe, 1.0 - plan.delta)
-    return solve_lagrange(model, prog, plan.mu, gamma, shield, time_weight=time_weight, keep=steps).Js
+def plan_cost(model: WindowModel, t0: float) -> dict:
+    """What a window plan cost: ``synth_s``, the seconds since ``perf_counter()`` was ``t0``
+    (the synthesis, the model already built or loaded), and the model's ``stats()``."""
+    return dict(synth_s=round(time.perf_counter() - t0, 4), **model.stats())
 
 
 def synthesize(model: WindowModel, prog: Progress, s0: tuple[int, int, int], delta: float,
                gamma: float = 1.0, iters: int = 14, shield: bool = True,
-               exec_steps: int | None = None, time_weight: float = 0.0) -> WindowPlan:
+               exec_steps: int | None = None, time_weight: float = 0.0, keep: int = 0) -> WindowPlan:
     """The constrained policy for one window from s0 = (k, d, c) at t = 0: the
     smallest mu on ``MU_GRID`` (then bisected) whose shielded policy has
-    Pr(lost) <= delta. Aborts (pi_safe) when V_safe(s0) < 1 - delta."""
+    Pr(lost) <= delta. Aborts (pi_safe) when V_safe(s0) < 1 - delta. ``keep`` > 0 also
+    keeps J of the chosen policy at the first ``keep`` window steps (``plan.J_steps``,
+    one more solve with the chosen mu)."""
     k0, d0, c0 = s0
     V, pi = solve_safety(model)
     plan = WindowPlan(model.issue, delta, s0, V, pi)
@@ -312,6 +314,8 @@ def synthesize(model: WindowModel, prog: Progress, s0: tuple[int, int, int], del
     plan.info["mis_unconstrained"] = float(run(0.0).M[k0, d0, c0])
     plan.info["lost_unconstrained"] = float(run(0.0).L[k0, d0, c0])
     plan.pr_lost_exec = loss_within(model, prog, plan, exec_steps)
+    if keep:
+        plan.J_steps = solve_lagrange(model, prog, hi, gamma, sh, time_weight=time_weight, keep=keep).Js
     return plan
 
 

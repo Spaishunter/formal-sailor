@@ -15,7 +15,7 @@ from .charts import ChartsMixin
 from .compute import ComputeMixin
 from .latex import HEADS, metric_head, num, prob, rank_marks, raw_latex, tabular, tex, vertical, wrapped
 from .mapviews import MapViewsMixin
-from .settings import SETTING_NOTES, describe_settings
+from .settings import describe_settings, setting_note
 from .tables import TablesMixin
 
 
@@ -23,6 +23,6 @@ class Report(TablesMixin, ComputeMixin, MapViewsMixin, ChartsMixin, ReportBase):
     """The tables and figures of the evaluation in ``out``."""
 
 
-__all__ = ["HEADS", "PALETTE", "RANKS", "SETTING_NOTES", "Report", "ReportBase", "describe_settings",
-           "episode_key", "loads", "metric_head", "num", "prob", "rank_marks", "raw_latex", "result_key",
-           "tabular", "tex", "vertical", "wrapped"]
+__all__ = ["HEADS", "PALETTE", "RANKS", "Report", "ReportBase", "describe_settings", "episode_key", "loads",
+           "metric_head", "num", "prob", "rank_marks", "raw_latex", "result_key", "setting_note", "tabular",
+           "tex", "vertical", "wrapped"]

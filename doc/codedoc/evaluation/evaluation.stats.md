@@ -16,16 +16,15 @@ Stage 3: compute the metrics from the saved rollouts, then the means per agent a
 | Name | Meaning |
 |---|---|
 | `Statistics(cfg, folder)` | the stage on an [EvalFolder](evaluation.folder.md) |
-| `Statistics.episode_metrics() -> pl.DataFrame` | one row per finished episode (`agent, map, start, seed, outcome`, one column per metric of the config and of `REVIEW_METRICS`) → `metrics/episode_metrics.parquet`; `RuntimeError` if no episode finished |
+| `Statistics.episode_metrics() -> pl.DataFrame` | one row per finished episode (`agent, map, start, seed, outcome`, one column per registered metric, so the review sections of the report have the ones the config does not list) → `metrics/episode_metrics.parquet`; `RuntimeError` if no episode finished |
 | `Statistics.summarise() -> {summary, per_map, paired, episodes}` | aggregate tables → `metrics/*.parquet` |
 | `Statistics.paired_deltas(df) -> pl.DataFrame` | `map` (and `all`), `agent, metric, pairs, delta`: the mean of (agent − policy) over the (map, start, seed) where both values exist, for `PAIRED_METRICS` (time to goal, path length, final damage, checkpoints) → `metrics/paired.parquet` |
 | `paired_delta(x, y) -> (pairs, mean of y − x)` | over the pairs where both are finite; NaN without pairs |
-| `REVIEW_METRICS` | the metrics the review sections of the report need (outcomes, predictions, compute), computed for every episode whatever the config lists |
 `summary` / `per_map` columns: `map` (`all` in summary), `metric, agent, n, mean` (n = the episodes with a finite value).
 
 ## How it works
 
-Pairs are joined on (map, start, seed). Crashed episodes are not in `episode_metrics`, so a pair with a crash on either side drops out of the paired difference; `episodes.parquet` keeps them for the report.
+`episodes.parquet` has one row per meta row, its lists and dicts as JSON text (`episodes.encode_row`, [evaluation.episodes](evaluation.episodes.md)). Pairs are joined on (map, start, seed). Crashed episodes are not in `episode_metrics`, so a pair with a crash on either side drops out of the paired difference; `episodes.parquet` keeps them for the report.
 
 ## Gotchas
 

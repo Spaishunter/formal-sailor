@@ -19,7 +19,7 @@ import yaml
 from pydantic import (BaseModel, ConfigDict, Field, PositiveFloat, ValidationError,
                       field_validator, model_validator)
 
-from ..utils.jsonio import read_json, stable_hash
+from ..utils.jsonio import stable_hash
 from ..utils.maps import sha256_file
 from .metrics import REGISTRY
 
@@ -104,10 +104,6 @@ class MapSpec(_Strict):
         if v is not None and not v.is_file():
             raise ValueError(f"scenario file {v} does not exist")
         return v
-
-    def settings(self) -> dict:
-        """The map's scenario JSON as a dict ({} without one, or if the file is missing)."""
-        return read_json(self.scenario) if self.scenario and Path(self.scenario).is_file() else {}
 
     @model_validator(mode="after")
     def _enough_seeds(self) -> MapSpec:

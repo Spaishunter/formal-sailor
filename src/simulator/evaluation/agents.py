@@ -15,9 +15,10 @@ from typing import TYPE_CHECKING
 
 import yaml
 
+from ..engine.environment import Environment
 from ..utils.jsonio import read_json, write_json
 from ..utils.maps import sha256_file
-from ..viewer.policies import PolicySource
+from ..viewer.policies import PolicySource, RunOptions, find_source
 from .config import ConfigError, MapSpec
 
 if TYPE_CHECKING:
@@ -39,6 +40,26 @@ def _file_hash(p: Path | None) -> str | None:
     return sha256_file(p) if p and p.is_file() else None
 
 
+#: the groups of agents, in the order of every table of the report
+GROUPS = ("policy", "earlier", "baseline")
+
+
+@dataclass(frozen=True)
+class Origin:
+    """Where an earlier policy comes from (``history``): the evaluation folder that sailed it,
+    its name there, the git commit and dirty flag of that run, and its date."""
+    eval: str
+    name: str
+    commit: str
+    dirty: bool
+    date: str
+
+    @property
+    def short_commit(self) -> str:
+        """The commit as the labels show it: 7 characters, ``+`` for uncommitted changes."""
+        return self.commit[:7] + ("+" if self.dirty else "")
+
+
 @dataclass(frozen=True)
 class Agent:
     """One thing that sails: a policy folder (the evaluated one or a ``--compare``
@@ -47,9 +68,8 @@ class Agent:
     folder: Path                     # the policy folder its planner's source loads
     controller: str | None = None    # a comparison controller of that source
     settings: dict | None = field(default=None, hash=False)   # laid over the map's scenario
-    #: an earlier policy absorbed from another evaluation (``history``): its folder, the git
-    #: commit and dirty flag, the date and its name there; None = sails in this run
-    origin: dict | None = field(default=None, hash=False)
+    #: an earlier policy absorbed from another evaluation (``history``); None = sails in this run
+    origin: Origin | None = field(default=None, hash=False)
 
     @property
     def is_policy(self) -> bool:
@@ -68,7 +88,7 @@ class Agent:
     @property
     def group(self) -> str:
         """``policy`` (the evaluated one and the ``--compare`` configurations sailed now),
-        ``earlier`` or ``baseline``: the order of every table of the report."""
+        ``earlier`` or ``baseline`` (``GROUPS``: the order of every table of the report)."""
         return "earlier" if self.is_earlier else "policy" if self.is_own else "baseline"
 
     @property
@@ -111,7 +131,7 @@ class Agent:
                 raise ConfigError(f"--settings {name}: no agent of that name; use '{POLICY}' or a --compare "
                                   f"name ({', '.join(list(folders)[1:]) or 'none given'})")
             laid[name] = {**laid.get(name, {}), **mapping}
-        known = list(getattr(src, "comparisons", ()))
+        known = list(src.comparisons)
         chosen = known if baselines.strip() == "all" else [c.strip() for c in baselines.split(",") if c.strip()]
         bad = [c for c in chosen if c not in known or c in folders]
         if bad:
@@ -119,37 +139,66 @@ class Agent:
         return ([cls(n, f.resolve(), settings=laid.get(n)) for n, f in folders.items()]
                 + [cls(c, policy.resolve(), c) for c in dict.fromkeys(chosen)])
 
+    @classmethod
+    def from_history(cls, r: dict) -> Agent:
+        """An earlier policy from its entry in ``history.json`` (``absorbed``)."""
+        return cls(r["agent"], Path(r["folder"]), None, r.get("settings"),
+                   Origin(r["eval"], r["name"], r["commit"], bool(r["dirty"]), r["date"]))
+
     def to_json(self) -> dict:
         return {**asdict(self), "folder": str(self.folder)}
 
     @classmethod
     def from_json(cls, d: dict) -> Agent:
-        return cls(**{**d, "folder": Path(d["folder"])})
+        origin = d.get("origin")
+        return cls(**{**d, "folder": Path(d["folder"]), "origin": Origin(**origin) if origin else None})
 
     # --- what it sails ------------------------------------------------------------------
-    def scenario(self, spec: MapSpec, folder: EvalFolder) -> Path | None:
-        """The scenario JSON this agent sails on the map: the map's ``scenario`` with the
-        agent's ``settings`` laid over it (written to ``folder``, ``scenarios/<agent>__<map>.json``).
-        None = the policy folder's own scenario."""
+    # Only the agent's planner reads its folder (``src``: the ``PolicySource`` that matches
+    # it, ``source()``); the evaluation asks it.
+    def source(self, registered: list[PolicySource] | None = None) -> PolicySource:
+        """The planner that loads this agent's folder (``viewer.policies.find_source``)."""
+        return find_source(self.folder, registered)
+
+    def sailed_scenario(self, spec: MapSpec, src: PolicySource | None) -> dict:
+        """The scenario this agent sails on the map, as a dict: the map's ``scenario`` (else the
+        one stored with the policy folder, ``src.scenario``) with the agent's ``settings`` laid
+        over it; only the settings if there is neither (or no ``src``)."""
+        sc = (read_json(spec.scenario) if spec.scenario
+              else (src.scenario(self.folder) if src is not None else None) or {})
+        return {**sc, **(self.settings or {})}
+
+    def scenario(self, spec: MapSpec, folder: EvalFolder, src: PolicySource) -> Path | None:
+        """The scenario JSON this agent sails on the map: ``sailed_scenario``, written to
+        ``folder`` (``scenarios/<agent>__<map>.json``) when the agent has settings. None = the
+        policy folder's own scenario."""
         if not self.settings:
             return spec.scenario.resolve() if spec.scenario else None
-        if spec.scenario:
-            sc = read_json(spec.scenario)
-        else:
-            summary = self.folder / "summary.json"
-            if not summary.exists():
-                raise ValueError(f"map {spec.id}: settings for {self.name} need a 'scenario' file, "
-                                 f"{self.folder} has no summary.json to take it from")
-            sc = read_json(summary)["scenario"]
+        if not spec.scenario and src.scenario(self.folder) is None:
+            raise ValueError(f"map {spec.id}: settings for {self.name} need a 'scenario' file, "
+                             f"{self.folder} keeps no scenario to take it from")
         f = folder.scenario_path(self.name, spec.id)
         f.parent.mkdir(parents=True, exist_ok=True)
-        write_json(f, {**sc, **self.settings})
+        write_json(f, self.sailed_scenario(spec, src))
         return f.resolve()
 
-    def key(self, spec: MapSpec, scenario: Path | None, code: str, forecast_per_seed: bool = False) -> dict:
-        """Everything this agent's rollouts on ``spec`` depend on."""
+    def key(self, spec: MapSpec, scenario: Path | None, code: str, src: PolicySource,
+            forecast_per_seed: bool = False) -> dict:
+        """Everything this agent's rollouts on ``spec`` depend on (the folder by its
+        ``src.fingerprint``)."""
         return dict(forecast_per_seed=forecast_per_seed, agent=self.name, folder=str(self.folder),
-                    controller=self.controller, policy_summary=_file_hash(self.folder / "summary.json"),
+                    controller=self.controller, policy_summary=src.fingerprint(self.folder),
                     map_sha256=spec.sha256, seeds=spec.seeds, starts=spec.starts, runs=spec.runs,
                     time_limit_h=spec.time_limit_h, scenario=_file_hash(scenario),
                     version=package_version(), code=code, rollouts=ROLLOUT_VERSION)
+
+    def runner_factory(self, env: Environment, scenario: Path | None, start: str | None, seed: int, *,
+                       forecast_per_seed: bool = False, registered: list[PolicySource] | None = None,
+                       record_plans: bool = False, device: str | None = None):
+        """The factory of this agent's mission runners for the run (``start``, ``seed``) on
+        ``env``, sailing ``scenario`` (``scenario()``): what ``eval-policy`` sails and its viewer
+        re-sails. With ``forecast_per_seed`` the run's seed also draws the forecast errors
+        (``RunOptions.forecast_seed``)."""
+        opts = RunOptions(scenario, start, seed, seed if forecast_per_seed else None,
+                          record_plans=record_plans, device=device)
+        return self.source(registered).runner_factory(self.folder, env, opts, self.controller)

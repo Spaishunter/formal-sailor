@@ -18,8 +18,8 @@ Every vessel button with a ``key`` also works from the keyboard. Global keys:
             the planner's return risk 1 - V_ret)
     r       restart the run (needs a ``restart`` function)
 
-With a ``MissionRunner`` (``planner.execute``, or ``rhplan.base.runner.RHMissionRunner``)
-the runner's controller, e.g. the synthesised policy, sails the drone instead
+With a mission runner (``viewer.runner.MissionRunner``: ``planner.execute``, or
+``rhplan.base.runner.RHMissionRunner``) the runner's controller, e.g. the synthesised policy, sails the drone instead
 of the keyboard, and the viewer draws the base, the checkpoints and the mission
 state.
 """
@@ -38,6 +38,7 @@ from matplotlib.widgets import Button, CheckButtons, RadioButtons, Slider
 
 from ..engine.simulation import Simulation
 from ..utils.plotting import credit
+from .runner import MissionGeometry
 
 SPEEDS = (1, 2, 5, 10, 20, 60)          # simulation steps per frame
 FIELDS = ("wind", "waves", "current", "risk", "none")
@@ -218,7 +219,7 @@ class Viewer:
                             edgecolor="black", zorder=6)
         ax.add_patch(self.boat)
         if self.runner is not None:              # accepted cells: red, then coloured by progress
-            self.cp_patches = self._draw_mission(self.runner.rs, face="red", text="white")
+            self.cp_patches = self._draw_mission(self.runner.geometry(), face="red", text="white")
 
         p = self.ax_polar = self.fig.add_axes((0.585, 0.58, 0.17, 0.30), projection="polar")
         p.set_theta_zero_location("N")
@@ -263,25 +264,30 @@ class Viewer:
                                 scale=1.0 / (0.6 * step * e.cell_km))
         credit(self.fig, e)
 
-    def _draw_mission(self, rs, face: str, text: str) -> list[list[Rectangle]]:
-        """The base cell and the accepted cells of each checkpoint of ``rs`` (a resolved
-        scenario); returns the cells per checkpoint."""
+    def _draw_mission(self, geo: MissionGeometry, face: str, text: str) -> list[list[Rectangle]]:
+        """The base cell and the accepted cells of each checkpoint of the mission ``geo``
+        (``MissionRunner.geometry()``); returns the cells per checkpoint."""
         e, ax = self.env, self.ax
-        iy, ix = rs.base_cell
         h = e.cell_km / 2
-        ax.add_patch(Rectangle((e.x_km[ix] - h, e.y_km[iy] - h), 2 * h, 2 * h, fill=False,
+        if geo.base_cell is not None:
+            iy, ix = geo.base_cell
+            bx, by = float(e.x_km[ix]), float(e.y_km[iy])
+        else:
+            bx, by = geo.base_xy_km
+        ax.add_patch(Rectangle((bx - h, by - h), 2 * h, 2 * h, fill=False,
                                edgecolor="black", lw=2, zorder=5))
-        ax.text(e.x_km[ix], e.y_km[iy] - h, "base", ha="center", va="top", fontsize=8, zorder=5)
+        ax.text(bx, by - h, "base", ha="center", va="top", fontsize=8, zorder=5)
         patches = []
-        for n, cp in enumerate(rs.scenario.checkpoints):
+        for n, (cx, cy) in enumerate(geo.checkpoints_xy_km):
             cells = []
-            for iy, ix in rs.cells[rs.checkpoint_cells[n]]:
+            accepted = geo.checkpoint_cells[n] if n < len(geo.checkpoint_cells) else ()
+            for iy, ix in accepted:
                 r = Rectangle((e.x_km[ix] - h, e.y_km[iy] - h), 2 * h, 2 * h, lw=1.2,
                               facecolor=face, edgecolor=face if face != "white" else "black",
                               alpha=0.35, zorder=4)
                 ax.add_patch(r)
                 cells.append(r)
-            ax.text(cp.x_km, cp.y_km, str(n + 1), ha="center", va="center",
+            ax.text(cx, cy, str(n + 1), ha="center", va="center",
                     fontsize=10, weight="bold", color=text, zorder=5)
             patches.append(cells)
         return patches
@@ -307,9 +313,10 @@ class Viewer:
         self._shown_ti, self._shown_field, self._shown_key = ti, self.field, key
 
     def _update_mission(self) -> None:
-        k, m = self.runner.k, self.runner.mission
+        st = self.runner.status()
+        k = st.visited
         for n, cells in enumerate(self.cp_patches):
-            colour = ("grey" if k == m.failed else
+            colour = ("grey" if st.failed else
                       "lime" if n < k else "yellow" if n == k else "red")
             for c in cells:
                 c.set_facecolor(colour)
@@ -579,9 +586,9 @@ class Viewer:
         tstr = np.datetime_as_string(sim.time, unit="m").replace("T", " ")
         state = "PAUSED" if self.paused and sim.running else sim.status.value.upper()
         if self.runner is not None and self.runner.done:
-            res = self.runner.result
-            state = "MISSION " + ("COMPLETE" if res.mission else
-                                  f"{res.outcome.upper()} ({res.k_final}/{self.runner.mission.n_cp})")
+            st = self.runner.status()
+            state = "MISSION " + ("COMPLETE" if st.accomplished else
+                                  f"{st.outcome.upper()} ({st.visited}/{st.n_checkpoints})")
         self.title.set_text(f"{self.label + '  |  ' if self.label else ''}{v.name}  |  {tstr} UTC  |  "
                             f"{state}  |  x{SPEEDS[self.speed_index] * sim.dt_s / 60:g} min/frame")
         self.sim_buttons["pause"].label.set_text(
@@ -652,8 +659,9 @@ class Viewer:
         r = self.runner
         if hasattr(r, "info_lines"):
             return r.info_lines()
-        return [f"{'mission time':<15}{r.hours:7.1f} h",
-                f"{'checkpoints':<15}{min(r.k, r.mission.n_cp)}/{r.mission.n_cp}"]
+        st = r.status()
+        return [f"{'mission time':<15}{st.hours:7.1f} h",
+                f"{'checkpoints':<15}{st.visited}/{st.n_checkpoints}"]
 
     def show(self) -> None:
         from matplotlib.animation import FuncAnimation

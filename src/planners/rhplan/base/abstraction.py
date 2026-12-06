@@ -115,13 +115,17 @@ class WindowModel:
         """What the window MDP costs (computed once, kept on the model): ``states``, the
         distinct (step, k, d, cell or coarse group) states plus *lost* and *done*;
         ``edges``, the transitions (nonzeros of the step matrices); ``rollouts``;
-        ``matrix_mb``, the size of the matrices; ``build_s`` and ``device`` of the
-        build (from ``meta``, also for a model loaded from the cache); ``cells``,
-        ``window_steps``."""
+        ``matrix_mb``, the size of the matrices; ``build_s`` and ``device`` of the build
+        (from ``meta``, also for a model loaded from the cache); and its shape: ``cells``,
+        ``window_steps``, ``step_hours`` (the first step), ``window_h`` (all steps),
+        ``n_headings``, ``samples_side`` and ``est_dt_s`` of the rollouts (None if a model
+        from before did not record them)."""
         st = self.__dict__.get("_stats")
         if st is None:
             groups = self.meta.get("groups") or [self.n_cells] * self.horizon
             mats = self.T + (self.T0 or [])
+            hours = self.meta.get("step_hours_list") or [self.step_hours] * self.horizon
+            samples = self.meta.get("samples")
             st = dict(states=int(sum((self.n_cp + 1) * self.n_damage * g for g in groups)) + 2,
                       edges=int(sum(m.nnz for m in self.T)),
                       rollouts=int(self.meta.get("rollouts", 0)),
@@ -129,7 +133,11 @@ class WindowModel:
                                           for m in mats) / 1e6, 3),
                       build_s=float(self.meta.get("seconds", float("nan"))),
                       device=str(self.meta.get("device", "")),
-                      cells=int(self.n_cells), window_steps=int(self.horizon))
+                      cells=int(self.n_cells), window_steps=int(self.horizon),
+                      step_hours=float(self.step_hours), window_h=float(sum(hours[:self.horizon])),
+                      n_headings=len(self.headings_deg),
+                      samples_side=None if samples is None else int(round(float(samples) ** 0.5)),
+                      est_dt_s=self.meta.get("est_dt_s"))
             self.__dict__["_stats"] = st
         return dict(st)
 

@@ -20,8 +20,10 @@ import polars as pl
 import yaml
 
 from ..utils.jsonio import read_json, read_jsonl, write_json, write_jsonl
-from .agents import Agent
+from ..viewer import planrecords
+from .agents import GROUPS, Agent
 from .config import EvalConfig, MapError
+from .episodes import EpisodeStore
 
 @dataclass(frozen=True)
 class EvalFolder:
@@ -47,6 +49,11 @@ class EvalFolder:
     @property
     def rollouts(self) -> Path:
         return self.root / "rollouts"
+
+    @property
+    def store(self) -> EpisodeStore:
+        """The episodes' files below ``rollouts/`` (``episodes.EpisodeStore``)."""
+        return EpisodeStore(self.rollouts)
 
     @property
     def report_dir(self) -> Path:
@@ -84,17 +91,13 @@ class EvalFolder:
         """The trajectory's path below ``rollouts/`` (as the episode meta rows store it)."""
         return f"{agent}/{map_id}/{self.episode_id(start, seed)}.parquet"
 
-    #: the files beside a trajectory (``<start>_s<seed>_<kind>.parquet``): ``states``, where the
-    #: plans expected the drone (``planned_states()``); ``values``, the plans' value maps at the
-    #: series' moments (``value_maps()``); ``windows``, one row per replan (``episode_stats()``)
-    SIDES = ("states", "values", "windows")
+    #: the files beside a trajectory (``<start>_s<seed>_<kind>.parquet``), the plan records'
+    #: (``viewer.planrecords.SIDES``): ``states``, ``values``, ``windows``
+    SIDES = planrecords.SIDES
 
     def side_file(self, rel: str, kind: str) -> Path:
         """The ``kind`` file (one of ``SIDES``) beside the trajectory ``rel``."""
-        if kind not in self.SIDES:
-            raise ValueError(f"unknown side file {kind!r}; known: {', '.join(self.SIDES)}")
-        f = self.rollouts / rel
-        return f.with_name(f"{f.stem}_{kind}.parquet")
+        return self.store.side_file(rel, kind)
 
     def read_group(self, agent: str, map_id: str) -> list[dict] | None:
         """The episode meta rows of one agent on one map, None if it never sailed there."""
@@ -128,11 +131,21 @@ class EvalFolder:
         self.root.mkdir(parents=True, exist_ok=True)
         self.config_file.write_text(yaml.safe_dump(data, sort_keys=False), encoding="utf-8")
 
-    def agents(self) -> list[Agent]:
-        """Who sails, as ``save_agents`` wrote it (the policy first)."""
+    def sailed_agents(self) -> list[Agent]:
+        """Who sails in this evaluation, as ``save_agents`` wrote it (the policy first). Policies
+        absorbed from other evaluations are not among them (``agents.json`` of early December
+        2026 also listed them; they come from ``history.json``)."""
         if not self.agents_file.exists():
             raise FileNotFoundError(f"{self.agents_file} is missing: run without --skip-run first")
-        return [Agent.from_json(a) for a in read_json(self.agents_file)]
+        return [a for a in map(Agent.from_json, read_json(self.agents_file)) if not a.is_earlier]
+
+    def agents(self) -> list[Agent]:
+        """Every agent of the evaluation in the report's order (``GROUPS``): the policies
+        sailed now (the evaluated one first), the earlier policies (``history.json``,
+        ``History.absorb``), then the baselines."""
+        earlier = read_json(self.history_file).get("absorbed", []) if self.history_file.is_file() else []
+        everyone = self.sailed_agents() + [Agent.from_history(r) for r in earlier]
+        return sorted(everyone, key=lambda a: GROUPS.index(a.group))
 
     def save_agents(self, agents: list[Agent]) -> None:
         self.root.mkdir(parents=True, exist_ok=True)
@@ -172,7 +185,7 @@ class EvalFolder:
         return rows
 
     def trajectory(self, rel: str, columns: list[str] | None = None) -> pl.DataFrame:
-        return pl.read_parquet(self.rollouts / rel, columns=columns)
+        return self.store.trajectory(rel, columns)
 
     def table(self, name: str) -> pl.DataFrame:
         return pl.read_parquet(self.table_path(name))

@@ -3,22 +3,17 @@ against the policy. Reads only what ``rollouts`` wrote."""
 
 from __future__ import annotations
 
-import json
 
 import numpy as np
 import polars as pl
 
 from .agents import POLICY
 from .config import EvalConfig
+from .episodes import encode_row
 from .folder import EvalFolder
-from .metrics import Episode, evaluate
+from .metrics import REGISTRY, Episode, evaluate
 
 KEYS = ["map", "start", "seed"]          # what pairs episodes across agents
-#: computed for every episode whatever the config lists: the review sections of the report
-#: (behaviour, predictions, compute) read them from ``episode_metrics``
-REVIEW_METRICS = ["success_rate", "loss_rate", "time_to_goal", "checkpoint_hits", "pred_loss", "replans",
-                  "monitor_steps", "aborted_windows", "states_per_window", "edges_per_window",
-                  "rollouts_per_window", "matrix_mb", "build_s_per_window", "synth_s_per_window", "wall_s"]
 #: metrics whose paired difference (agent - policy, on the same map, start and seed) the
 #: report shows; a pair counts only where both values are defined (time: both succeeded)
 PAIRED_METRICS = ["time_to_goal", "path_length", "final_damage", "checkpoint_hits"]
@@ -38,9 +33,9 @@ class Statistics:
 
     def episode_metrics(self) -> pl.DataFrame:
         """One row per successful rollout (``status == "ok"``): agent, map, start, seed,
-        outcome and one column per config metric, and the metric the report ranks by.
-        Written to ``metrics/episode_metrics.parquet``."""
-        names = list(dict.fromkeys(self.cfg.metrics + [self.cfg.report.worst_by] + REVIEW_METRICS))
+        outcome and one column per registered metric (the review sections of the report read
+        more than the config lists). Written to ``metrics/episode_metrics.parquet``."""
+        names = list(REGISTRY)
         rows = []
         for m in self.folder.episodes(self.cfg):
             if m["status"] != "ok":
@@ -62,8 +57,7 @@ class Statistics:
         res = {"summary": self._summary(df, by_map=False), "per_map": self._summary(df, by_map=True),
                "paired": self.paired_deltas(df)}
         res["episodes"] = pl.DataFrame(
-            [{k: (json.dumps(v) if isinstance(v, (list, dict)) or v is None else v) for k, v in m.items()}
-             for m in self.folder.episodes(self.cfg)],
+            [encode_row(m) for m in self.folder.episodes(self.cfg)],
             schema_overrides={"hours": pl.Float64, "wall_s": pl.Float64}, infer_schema_length=None)
         for k, v in res.items():
             self.folder.save_table(k, v)

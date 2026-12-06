@@ -16,14 +16,11 @@ from simulator.engine.environment import Environment
 from simulator.mapgen.testmaps import bench_channel, bench_moving_front, bench_storm_barrier, bench_upwind
 from simulator.utils.jsonio import to_json, write_json
 from simulator.utils.timeutil import minute_str
-from ...utils.forecast import make_forecaster
 from ...baselines.waypoint import WaypointPolicy
 from .. import figures
 from ..base.config import RHScenario
-from ..base.planner import ModelStore, RHPlanner
 from ..base.policy import RHPolicy
-from ..base.runner import run_mission
-from ..base.synth import forward_eval
+from ..base.session import RHSession
 from .pareto import pareto_sweep
 
 
@@ -68,19 +65,16 @@ def evaluate_benchmark(kind: str, out_dir: str | Path | None = None, with_pareto
         raise ValueError(f"unknown benchmark {kind!r}; choose from {sorted(BENCHMARKS)}")
     ds, sc = BENCHMARKS[kind]()
     env = Environment(ds)
-    rs = sc.resolve(env)
-    store = ModelStore(make_forecaster(ds, sc.forecast), rs, sc)
-    planner = RHPlanner(store, rs, sc, env.cell_km)
+    session = RHSession(env, sc, with_zero=True)       # one model per window, also for first_window
+    rs = session.rs
     when = env.times[0]
-    model = store.get(when, rs.base)
-    s0 = (planner.prog.start_k, 0, rs.base)
-    plan = planner.plan(when, s0, sc.plan_delta)
-    fe = forward_eval(model, planner.prog, plan)
+    fw = session.first_window(when)
+    model, s0, plan, fe = fw.model, fw.s0, fw.plan, fw.forward
     first_a = plan.action(0, *s0)
 
     tracks, level_c = {}, {}
     for name, ctl in (("rh-policy", RHPolicy(seed=0)), ("waypoint", WaypointPolicy())):
-        res = run_mission(env, rs, sc, ctl, store, planner, when, seed=0, keep_track=True)
+        res = session.run_mission(ctl, when, seed=0, keep_track=True)
         tracks[name] = res.track
         max_abs_y = float(np.max(np.abs(res.track[:, 2]))) if res.track is not None and len(res.track) else 0.0
         max_y = float(np.max(res.track[:, 2])) if res.track is not None and len(res.track) else 0.0
@@ -103,10 +97,10 @@ def evaluate_benchmark(kind: str, out_dir: str | Path | None = None, with_pareto
     if out_dir is not None:
         out = Path(out_dir)
         out.mkdir(parents=True, exist_ok=True)
-        figures.policy(out / "policy.png", env, rs, sc, plan, planner.prog, when)
+        figures.policy(out / "policy.png", env, rs, sc, plan, session.prog, when)
         figures.tracks(out / "tracks.png", env, rs, sc, tracks, minute_str(when))
         if with_pareto:
-            pts = pareto_sweep(model, planner.prog, s0, gamma=sc.time_discount, step_hours=sc.step_hours)
+            pts = pareto_sweep(model, session.prog, s0, gamma=sc.time_discount, step_hours=sc.step_hours)
             figures.pareto(out / "pareto.png", pts, delta=sc.plan_delta, title=f"Pareto front ({kind})")
             summary["pareto_frontier_n"] = sum(not p["dominated"] for p in pts)
         write_json(out / "summary.json", summary, indent=1, default=to_json)

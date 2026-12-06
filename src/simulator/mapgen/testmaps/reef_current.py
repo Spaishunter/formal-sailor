@@ -4,7 +4,7 @@ from __future__ import annotations
 
 import numpy as np
 
-from .base import CELL_KM, BehaviourMap, day, scaled, uv
+from .base import CELL_KM, BehaviourMap, day, scaled, uv, wind_sea
 
 #: the shape; the map is it scaled by ``SCALE``
 SHAPE = (
@@ -30,7 +30,7 @@ def _reef_current(tm: BehaviourMap, tt: np.ndarray) -> dict:
     reef_x = tm.km[np.argmax(tm.land.any(axis=0))] - CELL_KM / 2
     cu = 1.0 * np.exp(-np.clip(reef_x - tm.km, 0.0, None) / EFOLD_KM)[None, None, :]
     e, n = uv(np.full((tt.size, tm.size, tm.size), 8.0), 270.0)
-    return dict(wind_e=e, wind_n=n, gusts=np.full(e.shape, 10.4), current_u=cu)
+    return wind_sea(tm, tt, wind_e=e, wind_n=n, gusts=np.full(e.shape, 10.4), current_u=cu)
 
 
 def behaviour_map() -> BehaviourMap:

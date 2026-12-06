@@ -27,7 +27,7 @@ Each method returns a matplotlib figure through `_bold` ([evaluation.reportlib.b
 
 ## Gotchas
 
-- `plan_timelines` and `calibration_plot` need the plan records (`episode_stats`); without them they say so in the panel.
+- `plan_timelines` and `calibration_plot` need the plan records (the runner's `plan_records()`); without them they say so in the panel.
 
 ## Tests
 

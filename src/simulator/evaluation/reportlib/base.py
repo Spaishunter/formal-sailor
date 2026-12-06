@@ -4,7 +4,6 @@ figure shares."""
 
 from __future__ import annotations
 
-import json
 import math
 from functools import cached_property
 from pathlib import Path
@@ -15,7 +14,10 @@ import polars as pl
 
 from ...engine.environment import Environment
 from ...utils.jsonio import read_json
+from ...viewer.planrecords import read_side
+from ...viewer.policies import PolicySource, find_source, sources
 from ..agents import POLICY
+from ..episodes import decode
 from ..folder import EvalFolder
 from ..metrics import REGISTRY
 from .latex import tex
@@ -27,10 +29,8 @@ PALETTE = ["#0072B2", "#E69F00", "#009E73", "#CC79A7", "#56B4E9", "#D55E00", "#F
 RANKS = ["#1757ac", "#2370cd", "#338ced", "#6aabf1", "#9dc8f7"]
 
 
-def loads(v):
-    """A JSON column of an episode row (checkpoints, base, events, plan): parsed if it is a
-    string, else as it is."""
-    return json.loads(v) if isinstance(v, str) else v
+#: a JSON column of an episode row (checkpoints, base, events, plan), parsed
+loads = decode
 
 
 def result_key(r: dict) -> tuple:
@@ -73,6 +73,7 @@ class ReportBase:
         self.colors = {a: PALETTE[i % len(PALETTE)] for i, a in enumerate(self.agents)}
         self.styles = {a: ("-", "--", ":")[i // len(PALETTE) % 3] for i, a in enumerate(self.agents)}
         self.maps = self.folder.maps()
+        self._sources = sources()
 
     def label(self, agent: str) -> str:
         return self.by_name[agent].label
@@ -118,28 +119,28 @@ class ReportBase:
         return None if d.is_empty() else d.to_dicts()[0]
 
     def trajectory(self, agent: str, map_id: str, start: str | None, seed: int) -> pl.DataFrame | None:
-        """The track of one episode, one row per engine step (``rollouts.TRAJ_COLUMNS``)."""
+        """The track of one episode, one row per engine step (``episodes.TRAJ_COLUMNS``)."""
         e = self.episode(agent, map_id, start, seed)
         return None if e is None or not e.get("traj") else self.folder.trajectory(e["traj"])
 
     def windows(self, agent: str, map_id: str, start: str | None, seed: int) -> pl.DataFrame | None:
-        """The plan records of one episode, one row per replan (issue, pr_mis, pr_lost,
-        pr_lost_exec, value, aborted, states, edges, rollouts, build_s, synth_s, ...); None for
-        an agent without plans or an episode sailed before they were recorded."""
+        """The plan records of one episode, one row per replan (the fields of
+        ``viewer.planrecords.WindowRecord``); None for an agent without plans or an episode
+        sailed before they were recorded."""
         e = self.episode(agent, map_id, start, seed)
         if e is None or not e.get("traj"):
             return None
-        f = self.folder.side_file(e["traj"], "windows")
-        return pl.read_parquet(f) if f.exists() else None
+        return read_side(self.folder.side_file(e["traj"], "windows"), "windows")
 
     def value_maps(self, agent: str, map_id: str, start: str | None, seed: int) -> pl.DataFrame | None:
-        """The plans' value maps of one episode at the weather series' moments: ``hours``,
-        ``iy``, ``ix``, ``value`` (J of the plan in force, [evaluation.rollouts]), or None."""
+        """The plans' value maps of one episode at the weather series' moments: ``moment`` (its
+        index in the series), ``hours`` (of the step), ``iy``, ``ix``, ``value`` (J of the plan
+        in force, ``viewer.planrecords.ValueMaps.series``), or None (also for rollouts from
+        before ``moment``)."""
         e = self.episode(agent, map_id, start, seed)
         if e is None or not e.get("traj"):
             return None
-        f = self.folder.side_file(e["traj"], "values")
-        return pl.read_parquet(f) if f.is_file() else None
+        return read_side(self.folder.side_file(e["traj"], "values"), "values")
 
     def reference_mission(self, map_id: str) -> tuple[str | None, int] | None:
         """(start, seed) of the mission view (a) shows: the map's first run (the config's
@@ -189,18 +190,41 @@ class ReportBase:
     def commit(self, agent: str) -> str:
         """Short commit of the code an agent sailed with (``+``: uncommitted changes)."""
         a = self.by_name[agent]
-        git = a.origin if a.is_earlier else self.run.get("git", {})
-        c = str(git.get("commit") or "unknown")[:7]
-        return c + ("+" if git.get("dirty") else "")
+        if a.is_earlier:
+            return a.origin.short_commit
+        git = self.run.get("git", {})
+        return str(git.get("commit") or "unknown")[:7] + ("+" if git.get("dirty") else "")
+
+    def source(self, agent: str) -> PolicySource | None:
+        """The planner that loads an agent's policy folder (``viewer.policies``), None if no
+        installed one does (a folder deleted since, a source not installed)."""
+        try:
+            return find_source(self.by_name[agent].folder, self._sources)
+        except ValueError:
+            return None
 
     def _delta_of(self, agent: str) -> list[float]:
-        """The loss bounds δ an agent sailed with on the maps (its settings, else the map's scenario)."""
-        a, out = self.by_name[agent], set()
-        for spec in self.cfg.maps:
-            d = (a.settings or {}).get("delta", spec.settings().get("delta"))
-            if d is not None:
-                out.add(float(d))
-        return sorted(out)
+        """The loss bounds δ an agent sailed with on the maps (``Agent.sailed_scenario``)."""
+        a, src = self.by_name[agent], self.source(agent)
+        return sorted({float(sc["delta"]) for spec in self.cfg.maps
+                       if "delta" in (sc := a.sailed_scenario(spec, src))})
+
+    def plan_shape(self, agent: str, map_id: str) -> dict:
+        """The window MDP an agent's plans recorded on a map (the episode meta ``plan``,
+        ``viewer.planrecords.PlanRecords.summary``): ``step_hours``, ``window_h``, ``window_steps``, ``n_headings``,
+        ``samples_side``, ``est_dt_s``, ``cells``, ``device``; {} without plan records."""
+        for e in self._eps(map_id, agent):
+            p = loads(e.get("plan")) or {}
+            if p.get("window_steps") is not None:
+                return p
+        return {}
+
+    def devices(self, agent: str) -> str:
+        """Where an agent's window MDPs were built (``plan`` ``device``), over all its episodes."""
+        if "plan" not in self.episodes.columns:
+            return ""
+        plans = [loads(v) or {} for v in self.episodes.filter(pl.col("agent") == agent)["plan"].to_list() if v]
+        return ", ".join(sorted({str(p["device"]) for p in plans if p.get("device")}))
 
     def _dp(self, agent: str, metric: str, map_id: str = "all") -> tuple[float, int]:
         d = self.paired.filter((pl.col("agent") == agent) & (pl.col("metric") == metric) & (pl.col("map") == map_id))
@@ -212,11 +236,6 @@ class ReportBase:
         if not have:
             return None
         return min(have, key=lambda a: result_key(m[a]))
-
-    def _scenario(self, map_id: str, agent: str = POLICY) -> dict:
-        """A map's scenario with an agent's ``--settings`` over it."""
-        spec = next(s for s in self.cfg.maps if s.id == map_id)
-        return {**spec.settings(), **((self.by_name[agent].settings or {}) if agent in self.by_name else {})}
 
     def _rules(self) -> tuple[int, ...]:
         """Rows with a rule above them: between the groups (now, earlier, baselines)."""

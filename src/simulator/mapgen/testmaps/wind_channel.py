@@ -4,7 +4,7 @@ from __future__ import annotations
 
 import numpy as np
 
-from .base import PLANNER, BehaviourMap, day, uv
+from .base import PLANNER, BehaviourMap, day, uv, wind_sea
 
 OPEN_SEA = ["." * 30] * 14 + ["...B" + "." * 22 + "1..."] + ["." * 30] * 15
 CHANNEL_KM = 15.0                           # half width of the safe strip
@@ -39,8 +39,8 @@ def _wind_channel(tm: BehaviourMap, tt: np.ndarray) -> dict:
     r = np.stack([risk_level(tm, k) for k in range(3)])[np.clip((tt + 12) // 96, 0, 2).astype(int)]
     speed = STRIP_WIND + RISK_WIND * r
     e, n = uv(speed, 270.0)
-    return dict(wind_e=e, wind_n=n,
-                gusts=np.where(r > 0, EDGE_GUST + (STORM_GUST - EDGE_GUST) * r, 1.3 * speed))
+    return wind_sea(tm, tt, wind_e=e, wind_n=n,
+                    gusts=np.where(r > 0, EDGE_GUST + (STORM_GUST - EDGE_GUST) * r, 1.3 * speed))
 
 
 def behaviour_map() -> BehaviourMap:

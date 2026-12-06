@@ -20,7 +20,7 @@ The expected best path of every departure the evaluation sails on a test map (th
 
 ## How it works
 
-A config map is a test map when its id is the name of a `BehaviourMap` and the map file's title says so (`formal-sailor test map <id> [hash]`). For each departure of the preset's runs it calls `BehaviourMap.best_path(env, start)` ([mapgen.paths.search](../mapgen/mapgen.paths.search.md): `best_path`, `risk_path` with the map's `delta`, or `informed_path` with its `belief`). Each result is cached as `<sha256[:16]>_<start>.json`, so a changed map gets new paths and a review pays for a search once. Melissa and other maps without a test map are skipped.
+A config map is a test map when its id is the name of a `BehaviourMap` and the map file was built from it (`mapgen.testmaps.behaviour_map_name`, which reads the title `formal-sailor test map <id> [hash]`). For each departure of the preset's runs it calls `BehaviourMap.best_path(env, start)` ([mapgen.paths.search](../mapgen/mapgen.paths.search.md): `best_path`, `risk_path` with the map's `delta`, or `informed_path` with its `belief`). Each result is cached as `<sha256[:16]>_<start>.json`, so a changed map gets new paths and a review pays for a search once. Melissa and other maps without a test map are skipped.
 
 ## Gotchas
 

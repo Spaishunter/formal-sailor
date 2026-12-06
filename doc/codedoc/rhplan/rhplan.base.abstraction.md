@@ -58,7 +58,7 @@ With `sc.coarsen`, the steps from `sc.coarse_after_steps` on are built on coarse
 | `horizon`, `n_cells`, `n_damage`, `n_cp`, `n_mask` (= 2^m), `base` (−1 without repair), `headings_deg`, `wait` (= K) | model data |
 | `row(a, d, c)`, `outcome(col)` → (mask, d', c') or None, `lost_col` | index helpers |
 | `meta` | vessel, λ0, samples, `est_dt_s`, geometric loss share and mean expected events per step, build seconds |
-| `stats()` | what the model costs, computed once and kept on it: `states` (Σ over steps of (N+1)·D·groups, + lost and done; every cell without coarse groups), `edges` (nonzeros of the step matrices), `rollouts`, `matrix_mb`, `build_s` and `device` (from `meta`, also for a model loaded from the cache), `cells`, `window_steps`; recorded per replan for `eval-policy` ([rhplan.base.policy](rhplan.base.policy.md)) |
+| `stats()` | what the model costs, computed once and kept on it: `states` (Σ over steps of (N+1)·D·groups, + lost and done; every cell without coarse groups), `edges` (nonzeros of the step matrices), `rollouts`, `matrix_mb`, `build_s` and `device` (from `meta`, also for a model loaded from the cache), and its shape: `cells`, `window_steps`, `step_hours` (the first step), `window_h` (all steps), `n_headings`, `samples_side` and `est_dt_s` of the rollouts (None where a model from before did not record them); recorded per replan for `eval-policy` ([rhplan.base.policy](rhplan.base.policy.md)) |
 | `save(path)`, `WindowModel.load(path)` | `.npz` (matrices through [planners.utils.sparse](../planners-utils/planners.utils.sparse.md)) |
 
 Helpers: `n_damage_levels(vessel)` (= 1 / `damage_per_event`, 4 for the Saildrone), `checkpoint_bits(rs)` (int [y, x], bit i in the cells of checkpoint i).

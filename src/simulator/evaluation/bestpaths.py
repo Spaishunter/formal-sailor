@@ -16,7 +16,7 @@ from collections.abc import Callable
 from pathlib import Path
 
 from ..engine.environment import Environment
-from ..mapgen.testmaps import behaviour_maps
+from ..mapgen.testmaps import behaviour_map_name, behaviour_maps
 from ..utils.jsonio import read_json, write_json
 from ..utils.maps import load_map
 from .config import EvalConfig
@@ -50,7 +50,7 @@ class BestPaths:
                     continue
                 if env is None:
                     ds = load_map(files[spec.id])
-                    if not str(ds.attrs.get("title", "")).startswith(f"formal-sailor test map {spec.id} ["):
+                    if behaviour_map_name(ds) != spec.id:
                         self.log(f"  {spec.id}: not the test map of that name, no best path")
                         break
                     env = Environment(ds)

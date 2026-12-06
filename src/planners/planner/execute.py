@@ -194,7 +194,7 @@ class MissionRunner(MissionRunnerBase):
         sim = self._start(env, rs, sc, start_time, seed, decision_s, keep_track,
                           base_cell=rs.base_cell, moored=True)
         self.ctx = PlannerContext(rs=rs, env=env, mission=mission, levels=levels, _t0=sim.t_s)
-        self.k = int(mission.next_k(0, rs.n_cells)[0, rs.base])
+        self._set_k(mission.next_k(0, rs.n_cells)[0, rs.base])
         s0 = self.state(True)
         controller.reset()
         self.started = controller.start(self.ctx, sim, s0)
@@ -270,10 +270,6 @@ class MissionRunner(MissionRunnerBase):
             return False
         i, per, sim = self.i, self.per, self.sim
         boundary = i % per == 0
-        if boundary and i > 0:
-            c = self.state(True).c
-            if c >= 0:
-                self.k = int(self.mission.next_k(i // per, self.rs.n_cells)[self.k, c])
         if i == self.mission.horizon * per:
             return self._finish()
         if boundary or i % self.every == 0:
@@ -283,6 +279,12 @@ class MissionRunner(MissionRunnerBase):
         self._advance()
         if not sim.running:
             return self._finish()
+        if self.i % per == 0:
+            # the automaton moves at MDP step boundaries, counted at the track point
+            # that the boundary's engine step recorded
+            c = self.state(True).c
+            if c >= 0:
+                self._set_k(self.mission.next_k(self.i // per, self.rs.n_cells)[self.k, c])
         return True
 
     def _finish(self) -> bool:

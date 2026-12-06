@@ -4,7 +4,7 @@ from __future__ import annotations
 
 import numpy as np
 
-from .base import BehaviourMap, day, uv
+from .base import BehaviourMap, day, uv, wind_sea
 from .wind_channel import OPEN_SEA, STORM_GUST
 
 WALL_X = (-22.0, 22.0)                      # km east: the two storm walls
@@ -38,7 +38,7 @@ def _storm_maze(tm: BehaviourMap, tt: np.ndarray) -> dict:
         storm |= (np.abs(X - x) < WALL_KM)[None] & (np.abs(Y[None] - g[:, None, None]) > GAP_KM)
     speed = np.where(storm, 12.0, 9.0)
     e, n = uv(speed, 270.0)
-    return dict(wind_e=e, wind_n=n, gusts=np.where(storm, STORM_GUST, 1.3 * speed))
+    return wind_sea(tm, tt, wind_e=e, wind_n=n, gusts=np.where(storm, STORM_GUST, 1.3 * speed))
 
 
 def behaviour_map() -> BehaviourMap:

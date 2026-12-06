@@ -23,7 +23,7 @@ The tables and figures of the report, for the cells of `report.qmd` ([evaluation
 | `mapviews.py` | `MapViewsMixin` | [evaluation.reportlib.mapviews](evaluation.reportlib.mapviews.md): the figures on a map (route page, wind and current, weather series, `map_axes`) |
 | `charts.py` | `ChartsMixin` | [evaluation.reportlib.charts](evaluation.reportlib.charts.md): outcome bars, calibration, heatmap, plan timelines, distributions |
 | `latex.py` | `tex`, `tabular`, `raw_latex`, `wrapped`, `vertical`, `rank_marks`, `num`, `prob`, `metric_head`, `HEADS` | [evaluation.reportlib.latex](evaluation.reportlib.latex.md): LaTeX text, tables and number formats |
-| `settings.py` | `SETTING_NOTES`, `describe_settings` | [evaluation.reportlib.settings](evaluation.reportlib.settings.md): what the scenario settings mean |
+| `settings.py` | `describe_settings`, `setting_note` | [evaluation.reportlib.settings](evaluation.reportlib.settings.md): what the scenario settings mean |
 
 Every name of the table is importable from `simulator.evaluation.reportlib` itself.
 
@@ -36,7 +36,7 @@ For Python cells in `report/notes/*.qmd` ([evaluation.report](evaluation.report.
 | `rep.agent_table()` | polars: `name, label, group, commit, color` of every agent |
 | `rep.ep_metrics`, `rep.episodes` | polars: one row per finished episode with every metric; every meta row (also crashes) |
 | `rep.episode(agent, map_id, start, seed)` | one meta row (dict) or None |
-| `rep.trajectory(agent, map_id, start, seed)` | the track, one row per engine step (`TRAJ_COLUMNS`, [evaluation.rollouts](evaluation.rollouts.md)) |
+| `rep.trajectory(agent, map_id, start, seed)` | the track, one row per engine step (`TRAJ_COLUMNS`, [evaluation.episodes](evaluation.episodes.md)) |
 | `rep.windows(agent, map_id, start, seed)` | the plan records, one row per replan, or None |
 | `rep.reference_mission(map_id)`, `rep.env(map_id)` | (start, seed) of the map's first run; the map's `Environment` |
 | `rep.map_axes(map_id, ax=None)` | an axis with land, base and numbered checkpoints; add the credit with `credit(fig, rep.env(map_id))` ([utils.plotting](../utils/utils.plotting.md)) |

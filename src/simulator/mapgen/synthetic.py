@@ -15,6 +15,13 @@ from ..utils.angles import direction_to_uv, uv_to_speed_dir
 from ..utils.maps import centred_axis, hourly_times
 
 ATTRIBUTION = "synthetic data (no Open-Meteo)"
+
+
+def is_synthetic(env) -> bool:
+    """Whether a map (an ``Environment`` or a map dataset) was made here, not built from
+    weather data: it carries ``ATTRIBUTION`` (``utils.plotting.attribution``)."""
+    from ..utils.plotting import attribution
+    return attribution(env) == ATTRIBUTION
 MARINE = ("wave_height", "wave_direction", "wave_period", "swell_height", "swell_direction",
           "swell_period", "current_u", "current_v")
 

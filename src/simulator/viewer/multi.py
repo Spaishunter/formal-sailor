@@ -20,6 +20,7 @@ from matplotlib.patches import Polygon
 
 from ..utils.navigation import track_length_km
 from .app import FIELDS, SPEEDS, Viewer, _free_keys, _rotate
+from .runner import MissionStatus
 
 COLOURS = ("#ff7f0e", "#1f77b4", "#d62728", "#9467bd", "#8c564b", "#e377c2", "#17becf", "#bcbd22")
 
@@ -61,7 +62,7 @@ class MultiViewer(Viewer):
         ax.set_xlabel("x (km east of centre)")
         ax.set_ylabel("y (km north of centre)")
         self._draw_map(ax)
-        self._draw_mission(self.runners[0].rs, face="white", text="black")
+        self._draw_mission(self.runners[0].geometry(), face="white", text="black")
 
         self.tracks, self.boats, handles = [], [], []
         for i, (name, _) in enumerate(self.policies):
@@ -148,9 +149,9 @@ class MultiViewer(Viewer):
             pts = np.array([(p.x_km, p.y_km) for p in s.track])
             tr.set_data(pts[:, 0], pts[:, 1])
             boat.set_xy(_rotate(hull, s.vessel.heading_deg) + (s.x_km, s.y_km))
-            boat.set_alpha(0.45 if r.done and not r.result.mission else 1.0)
+            boat.set_alpha(0.45 if r.done and not r.status().accomplished else 1.0)
 
-        self.info.set_text(f"mission time {self.runners[0].hours:6.1f} h")
+        self.info.set_text(f"mission time {self.runners[0].status().hours:6.1f} h")
         for txt, block in zip(self.block_texts, self._blocks()):
             txt.set_text(block)
         tstr = np.datetime_as_string(clock.time, unit="m").replace("T", " ")
@@ -160,28 +161,27 @@ class MultiViewer(Viewer):
                             f"x{SPEEDS[self.speed_index] * clock.dt_s / 60:g} min/frame")
         return ()
 
-    def _status(self, r) -> str:
-        m = r.mission
-        if r.done:
-            res = r.result
-            if res.mission:
+    @staticmethod
+    def _status(st: MissionStatus) -> str:
+        if st.done:
+            if st.accomplished:
                 return "MISSION COMPLETE"
-            return f"{res.outcome.upper()}" + (f" ({res.lost_reason})" if res.lost_reason else "")
-        if r.k < m.n_cp:
-            return f"to checkpoint {r.k + 1}"
-        return "returning" if r.k == m.n_cp else "window missed, returning"
+            return f"{st.outcome.upper()}" + (f" ({st.lost_reason})" if st.lost_reason else "")
+        if st.failed:
+            return "window missed, returning"
+        return f"to checkpoint {st.visited + 1}" if st.visited < st.n_checkpoints else "returning"
 
     def _blocks(self) -> list[str]:
         """Per policy: its state as a few lines (the name is drawn separately); the
         runner's ``brief_lines()`` (action, monitor, weather) if it has them."""
         out = []
         for r in self.runners:
-            m, s = r.mission, r.sim
-            done = min(r.k, m.n_cp) if r.k != getattr(m, "failed", None) else "-"
+            st, s = r.status(), r.sim
+            done = "-" if st.failed else st.visited
             brief = r.brief_lines() if hasattr(r, "brief_lines") else [
                 f"action {getattr(r.controller, 'action', '') or '-'}"]
             out.append("\n".join([
-                f"   {self._status(r):<26} checkpoints {done}/{m.n_cp}",
+                f"   {self._status(st):<26} checkpoints {done}/{st.n_checkpoints}",
                 *(f"   {line}" for line in brief),
                 f"   damage {s.vessel.damage:4.2f}   SOG {s.sog_mps:4.2f} m/s   track {self._track_km(s):6.1f} km",
             ]))

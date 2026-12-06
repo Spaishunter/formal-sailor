@@ -9,21 +9,21 @@ Part of [rhplan](rhplan.md).
 
 ## Purpose
 
-The receding-horizon loop: get the window MDP for the day's forecast, synthesise, execute one day, replan. In the continuous simulator (levels b and c) and inside the MDPs (level a). Any policy runs in it: the planner's ([rhplan.base.policy](rhplan.base.policy.md)), BRUE ([rhplan.extensions.brue](rhplan.extensions.brue.md)) or a baseline ([baselines](../baselines/baselines.md)).
+The receding-horizon loop in the continuous simulator (levels b and c): get the window MDP for the day's forecast, synthesise, execute one day, replan. The loop inside the MDPs (level a) is `RHSession.run_mission_mdp` ([rhplan.base.session](rhplan.base.session.md)). Any policy runs in it: the planner's ([rhplan.base.policy](rhplan.base.policy.md)), BRUE ([rhplan.extensions.brue](rhplan.extensions.brue.md)) or a baseline ([baselines](../baselines/baselines.md)).
 
 ## Public API
 
 ### RHContext
 
-`RHContext(*, rs, sc, planner, store, ...)`: the `Context` of [baselines.base](../baselines/baselines.base.md#context) with the scenario `sc`, the `RHPlanner` and `ModelStore` ([rhplan.base.planner](rhplan.base.planner.md)) and `windows` (the log of window plans). `base_repair` and `time_limit_h` come from `sc`; `forecast_env()` is the forecast issued at `issue`, built once per issue, so the threshold rule reads the same forecast as the planner, not the recorded weather.
+`RHContext(*, rs, session, ...)`: the `Context` of [baselines.base](../baselines/baselines.base.md#context) with the session ([rhplan.base.session](rhplan.base.session.md): `plan`, `safe_plan`, `model`, `expected_cells`, `prog`), its scenario `sc` (a property) and `windows` (the log of window plans). `base_repair` and `time_limit_h` come from `sc`; `forecast_env()` is the forecast issued at `issue`, built once per issue, so the threshold rule reads the same forecast as the planner, not the recorded weather.
 
 ### Missions
 
-| Function | Meaning |
+`run()` runs a runner to the end; `RHSession.run_mission` builds one and does that.
+
+| Class | Meaning |
 |---|---|
-| `RHMissionRunner(env, rs, sc, controller, store, planner, start_time, seed, decision_s=600, keep_track=False)` | one mission with the policy `controller` (a `MissionRunnerBase`, [planners.utils.mission](../planners-utils/planners.utils.mission.md)), advanced by `step()` (False once over; `done`, `result`; the drone is `sc.true_vessel()`, so `true_damage` applies here and not in the planner's model), so the viewer can draw it live ([viewer.app › Policy mode](../viewer/viewer.app.md#policy-mode)). Viewer hooks ([viewer.policies](../viewer/viewer.policies.md)): `info_lines()`, `brief_lines()` (action, ABORTED, the forecast's issue time), `risk_map()` (1 − V_safe of the current window at the drone's damage level), `risk_legend()` (δ and the label; `risk_threshold` is δ), `risk_key()`. `planned_states()`: the recorded plans as rows `hours, iy, ix, p` (p ≥ 0.001), None without `record_plans`; `eval-policy` saves them for custom figures of its report ([evaluation.reportlib](../evaluation/evaluation.reportlib.md)). `value_maps()`: `hours [S]`, `cells [C, 2]` (iy, ix) and `values` float32 `[S, C]`, one map per MDP step of the mission: J of the plan in force at that window step for the drone's checkpoint progress and damage then (0 where the window MDP cannot reach); None without `record_plans`. `eval-policy` keeps eight of them for its weather series ([evaluation.rollouts](../evaluation/evaluation.rollouts.md)). `episode_stats()`: `windows` (the plan records of `ctx.windows`), and `monitor_steps`; None for a controller that does not plan; `eval-policy` saves them for the predictions and compute of its review ([evaluation.rollouts](../evaluation/evaluation.rollouts.md)) |
-| `run_mission(env, rs, sc, controller, store, planner, start_time, seed, decision_s=600, keep_track=False)` | `RHMissionRunner` run to the end, on `env`: the recorded weather (level c) or `forecast_truth` (level b) |
-| `run_mission_mdp(rs, sc, store, planner, start_time, seed)` | level (a): the same loop with `RHPolicy`, each step drawn from the window MDP the plan was made on |
+| `RHMissionRunner(session, controller, start_time, seed=0, *, env=None, decision_s=600, keep_track=False)` | one mission of `session` with the policy `controller`, on `env` (default `session.env`, the recorded weather: level c; `forecast_truth`: level b) (a `MissionRunnerBase`, [planners.utils.mission](../planners-utils/planners.utils.mission.md)), advanced by `step()` (False once over; `done`, `result`; the drone is `sc.true_vessel()`, so `true_damage` applies here and not in the planner's model), so the viewer can draw it live ([viewer.app › Policy mode](../viewer/viewer.app.md#policy-mode)). Viewer hooks ([viewer.policies](../viewer/viewer.policies.md)): `info_lines()`, `brief_lines()` (action, ABORTED, the forecast's issue time), `risk_map()` (1 − V_safe of the current window at the drone's damage level), `risk_legend()` (δ and the label; `risk_threshold` is δ), `risk_key()`. `plan_records()`, for `eval-policy` ([evaluation.rollouts](../evaluation/evaluation.rollouts.md)): None for a controller that does not plan, else a typed `PlanRecords` ([viewer.planrecords](../viewer/viewer.planrecords.md)) with `windows` (the `WindowRecord`s of `ctx.windows`: predictions, cost and shape of each window MDP) and `monitor_steps`; with `record_plans` also `states` (`ExpectedCells`, p ≥ 0.001: where the plans expected the drone, kept for custom figures of the report) and `values` (`ValueMaps`: one map per MDP step of the mission, J of the plan in force at that window step for the drone's checkpoint progress and damage then, 0 where the window MDP cannot reach; `eval-policy` keeps eight for its weather series) |
 
 `MissionResult`: `controller, start, outcome` (success, lost, aborted, timeout), `k_final`, `hours` (to success, else until the end), `lost_reason`, `windows`, `log`, `monitor_steps`, optional `track`; `as_row()` adds `pred_lost_exec_sum` (the planner's predicted loss probability for the executed days; its mean over missions should match the observed loss rate at level a).
 
@@ -38,8 +38,8 @@ The drone departs moored in the base cell (with `base_repair`) at `start_time`; 
 
 ## Tests
 
-`test_controllers_and_levels_run`, `test_runner_records_where_the_plans_expect_the_drone`, `test_carry_budget_shrinks_the_window_bound`, `test_mission_runner_sails_the_true_damage_model`. See [testing](../reference/testing.md).
+`test_controllers_and_levels_run`, `test_runner_records_where_the_plans_expect_the_drone`, `test_carry_budget_shrinks_the_window_bound`, `test_mission_runner_sails_the_true_damage_model`, `test_session_variants_share_the_store_only_outside_the_model`. See [testing](../reference/testing.md).
 
 ## Related
 
-[rhplan.base.policy](rhplan.base.policy.md) · [rhplan.base.planner](rhplan.base.planner.md) · [rhplan.pipeline](rhplan.pipeline.md) · [engine.simulation](../engine/engine.simulation.md)
+[rhplan.base.session](rhplan.base.session.md) · [rhplan.base.policy](rhplan.base.policy.md) · [rhplan.base.planner](rhplan.base.planner.md) · [rhplan.pipeline](rhplan.pipeline.md) · [engine.simulation](../engine/engine.simulation.md)

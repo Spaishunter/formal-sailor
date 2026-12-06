@@ -15,10 +15,10 @@ What the policies' window MDPs cost: the map the costs are measured on, its para
 
 | Method | Returns |
 |---|---|
-| `compute_map()`, `COMPUTE_MAP` | the map every compute cost is measured on: `melissa`, else the map with the most cells at sea |
-| `compute_params()` | one sentence (markdown) naming the compute map and its parameters: grid, cell size, cells at sea, data step; the policy's MDP step, window and steps, headings, rollouts per cell, engine step, device |
+| `compute_map()` | the map every compute cost is measured on: the one with the most cells at sea (Melissa in `eval_maps.yaml`) |
+| `compute_params()` | one sentence (markdown) naming the compute map and its parameters: grid, cell size, cells at sea, data step; the policy's MDP step, window and steps, headings, rollouts per cell, engine step, device, as its plans recorded them there (`plan_shape`) |
 | `compute_table()` | per policy that recorded window MDPs on the compute map: states, edges, rollouts, MB, build and synthesis seconds per window, device |
-| `map_size_table()` | per map its resolution and size against what this policy's window MDPs cost there: grid (cells east × north), cell size, water cells, data step, MDP step and window (the map's scenario with the policy's `--settings` over it), steps per window, states, edges, build + synthesis seconds per window |
+| `map_size_table()` | per map its resolution and size against what this policy's window MDPs cost there: grid (cells east × north), cell size, water cells, data step, MDP step, window and steps per window (as the policy's plans recorded them, – without), states, edges, build + synthesis seconds per window |
 | `tradeoff_plot()` | cost on the compute map against success rate and mean time over all maps, one point per policy of ours |
 | `compute_bars(metric="edges_per_window")` | a compute metric per map and policy of ours (log scale) |
 
@@ -29,7 +29,7 @@ The costs are the plan metrics of [evaluation.metrics](evaluation.metrics.md) (`
 ## Gotchas
 
 - Earlier policies that sailed before the plan records existed have no compute rows.
-- `compute_params` falls back to the planner defaults (3 h step, 3-day window, 8 headings, 3 × 3 rollouts, 300 s) for keys the scenario leaves out.
+- The window MDP's shape comes from the plan records (`WindowModel.stats()`, [rhplan.base.abstraction](../rhplan/rhplan.base.abstraction.md)), never from a planner's scenario defaults; episodes sailed before they were recorded show –. The window is `window_h` / 24, so longer late steps (`late_step_hours`) count at their length.
 
 ## Tests
 

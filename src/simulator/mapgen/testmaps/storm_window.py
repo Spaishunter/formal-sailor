@@ -4,7 +4,7 @@ from __future__ import annotations
 
 import numpy as np
 
-from .base import BehaviourMap, day, ramp, uv
+from .base import BehaviourMap, day, ramp, uv, wind_sea
 
 STORM = (
     ["..................", "........1........."]
@@ -30,7 +30,7 @@ def _storm_window(tm: BehaviourMap, tt: np.ndarray) -> dict:
     on = on[:, None, None]
     speed = 9.0 + 3.0 * band * on
     e, n = uv(speed, 90.0)
-    return dict(wind_e=e, wind_n=n, gusts=1.3 * speed + (32.0 - 15.6) * band * on)
+    return wind_sea(tm, tt, wind_e=e, wind_n=n, gusts=1.3 * speed + (32.0 - 15.6) * band * on)
 
 
 def behaviour_map() -> BehaviourMap:

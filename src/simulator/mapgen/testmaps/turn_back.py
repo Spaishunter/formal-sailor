@@ -4,7 +4,7 @@ from __future__ import annotations
 
 import numpy as np
 
-from .base import START, BehaviourMap, day, uv
+from .base import START, BehaviourMap, day, uv, wind_sea
 
 HARBOUR = (["##" + "." * 28] * 14 + ["##.B" + "." * 22 + "1..."] + ["##" + "." * 28] * 15)
 FRONT_OFF = 85.0                            # km east: the front's west edge while it is off the map
@@ -29,7 +29,7 @@ def _storm_front(tm: BehaviourMap, tt: np.ndarray, storm: bool = True) -> dict:
     on = (tm.km[None, None, :] > _front_x(tm, tt)[:, None, None]) if storm else False
     speed = np.where(on, 12.0, 6.0) * np.ones((tt.size, tm.size, tm.size))
     e, n = uv(speed, 0.0)
-    return dict(wind_e=e, wind_n=n, gusts=np.where(on, 36.0, 1.3 * speed))
+    return wind_sea(tm, tt, wind_e=e, wind_n=n, gusts=np.where(on, 36.0, 1.3 * speed))
 
 
 def _no_front(tm: BehaviourMap, tt: np.ndarray) -> dict:

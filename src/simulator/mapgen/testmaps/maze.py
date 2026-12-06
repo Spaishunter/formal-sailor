@@ -4,7 +4,7 @@ from __future__ import annotations
 
 import numpy as np
 
-from .base import BehaviourMap, day, scaled, uv
+from .base import BehaviourMap, day, scaled, uv, wind_sea
 
 #: the shape; the map is it scaled by ``SCALE``
 SHAPE = [
@@ -49,7 +49,7 @@ def _maze(tm: BehaviourMap, tt: np.ndarray) -> dict:
     sq = tm.cells("S")[None]
     speed = np.where(sq, 12.0, 9.0) * np.ones((tt.size, 1, 1))
     e, n = uv(speed, 0.0)
-    return dict(wind_e=e, wind_n=n, gusts=np.where(sq, SQUALL_GUST, 1.3 * speed))
+    return wind_sea(tm, tt, wind_e=e, wind_n=n, gusts=np.where(sq, SQUALL_GUST, 1.3 * speed))
 
 
 def behaviour_map() -> BehaviourMap:

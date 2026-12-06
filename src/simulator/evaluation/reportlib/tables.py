@@ -13,7 +13,7 @@ from ..agents import POLICY
 from ..metrics import REGISTRY
 from .base import loads, result_key
 from .latex import metric_head, num, prob, rank_marks, raw_latex, tabular, tex, vertical, wrapped
-from .settings import SETTING_NOTES, describe_settings
+from .settings import describe_settings, setting_note
 
 
 class TablesMixin:
@@ -157,20 +157,23 @@ class TablesMixin:
     def settings_table(self) -> str:
         """Every policy of ours: where its folder is, the code it sailed with, the evaluation
         its episodes come from, and the settings laid over the maps' scenarios (only the keys
-        any of them sets; – = the map scenario's value)."""
+        any of them sets; – = the map scenario's value). What the settings mean comes from the
+        planner of each folder (``source``)."""
         keys = sorted({k for a in self.own for k in (self.by_name[a].settings or {})})
+        srcs = {a: self.source(a) for a in self.own}
         rows = []
         for a in self.own:
             ag = self.by_name[a]
-            src = Path(ag.origin["eval"]).name if ag.is_earlier else "this run"
+            src = Path(ag.origin.eval).name if ag.is_earlier else "this run"
             st = ag.settings or {}
-            rows.append([self.tlabel(a), wrapped(describe_settings(st), 3.6), wrapped(ag.folder.name, 1.9),
+            rows.append([self.tlabel(a), wrapped(describe_settings(st, srcs[a]), 3.6), wrapped(ag.folder.name, 1.9),
                          tex(self.commit(a)), wrapped(src, 2.3)]
                         + [tex(json.dumps(st[k])) if k in st else "–" for k in keys])
         head = ["Policy", "What it is"] + [vertical(h) for h in ["Folder", "Commit", "Episodes from"]
                                            + [tex(k) for k in keys]]
         out = tabular(head, rows, "ll" + "lll" + "l" * len(keys), rules=(len(self.current),) if self.earlier else ())
-        notes = [f"- `{k}`: {SETTING_NOTES[k]}" if k in SETTING_NOTES else f"- `{k}`" for k in keys]
+        said = {k: next((n for a in self.own if (n := setting_note(k, srcs[a]))), "") for k in keys}
+        notes = [f"- `{k}`: {said[k]}" if said[k] else f"- `{k}`" for k in keys]
         return out + ("\n\nThe settings:\n\n" + "\n".join(notes) + "\n" if notes else "")
 
     def history_table(self) -> str:
@@ -202,7 +205,7 @@ class TablesMixin:
                          tex(", ".join(f"{d:g}" for d in self._delta_of(a)) or "–"), num(r["replans"], 1),
                          num(r["monitor_steps"], 1), num(r["aborted_windows"], 2)])
         if not rows:
-            return "No policy recorded plans (`episode_stats`), so there are no predictions to compare.\n"
+            return "No policy recorded plans (`plan_records`), so there are no predictions to compare.\n"
         return tabular(["Policy", "Loss (observed)", "Loss (predicted)", r"$\delta$", "Replans",
                         "Shield steps", "Aborted windows"], rows,
                        rules=(len([a for a in self.current if a in m]),) if self.earlier else ())

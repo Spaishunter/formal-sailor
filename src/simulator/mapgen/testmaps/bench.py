@@ -42,5 +42,4 @@ def bench_map(name: str, purpose: str, expected: str, weather, max_wait_h: float
     """A benchmark map: one departure at ``START``, a 3-day mission, the benchmark planner
     with ``planner`` laid over it."""
     return BehaviourMap(name, purpose, expected, LAYOUT, 3, [START], weather, seeds="0..9",
-                        cases=[expected], max_wait_h=max_wait_h, planner={**BENCH_PLANNER, **planner},
-                        raw=True)
+                        cases=[expected], max_wait_h=max_wait_h, planner={**BENCH_PLANNER, **planner})

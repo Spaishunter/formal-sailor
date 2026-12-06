@@ -15,10 +15,10 @@ from simulator.engine.environment import Environment
 from simulator.mapgen.synthetic import synthetic_map, synthetic_season
 from simulator.utils.angles import angle_diff, to_components
 from planners.rhplan.base.config import RHScenario
-from planners.utils.forecast import ForecastSpec, make_forecaster
+from planners.utils.forecast import ForecastSpec
 from planners.rhplan.extensions.navigation import (NAVIGATION, Controllers, DirectController, LineController,
                                         TackingController, VMGController, make_navigation)
-from planners.rhplan.base.planner import ModelStore, RHPlanner
+from planners.rhplan.base.session import RHSession
 from planners.rhplan.base.policy import RHPolicy
 from planners.rhplan.base.runner import RHMissionRunner
 
@@ -198,9 +198,8 @@ def _setup(season, nav: str):
     sc = RHScenario(base_xy_km=(-9.0, -3.0), checkpoints=((0.0, 15.0), (15.0, 0.0)),
                     window_days=1, replan_hours=12, max_days=3, n_headings=8,
                     forecast=ForecastSpec(kind="synthetic"), naive_navigation=nav)
-    rs = sc.resolve(env)
-    store = ModelStore(make_forecaster(season, sc.forecast), rs, sc)
-    return env, sc, rs, store, RHPlanner(store, rs, sc, env.cell_km)
+    session = RHSession(env, sc)
+    return env, sc, session.rs, session.store, session
 
 
 def test_scenario_key_checks_the_name_and_keys_the_model_cache(season):
@@ -211,19 +210,19 @@ def test_scenario_key_checks_the_name_and_keys_the_model_cache(season):
     _, _, _, plain, _ = _setup(season, "")
     _, _, _, tacking, _ = _setup(season, "TackingController")
     _, _, _, vmg, _ = _setup(season, "vmg")
-    assert "nav" not in plain.settings()                    # caches of held-heading models keep their hash
+    assert "nav" not in plain.settings()                    # headings held: no controller parameters
     assert tacking.settings()["nav"]["controller"] == "TackingController"
     assert tacking.settings() != vmg.settings()
 
 
 def test_policy_sails_pointers_with_the_controller(season):
-    env, sc, rs, store, pl = _setup(season, "tacking")
+    env, sc, rs, store, session = _setup(season, "tacking")
     m = store.get(env.times[48], rs.base)
     assert m.meta["navigation"]["controller"] == "TackingController"
     for T in m.T:
         np.testing.assert_allclose(np.asarray(T.sum(axis=1)).ravel(), 1.0, atol=1e-9)
     ctl = RHPolicy(seed=0)
-    r = RHMissionRunner(env, rs, sc, ctl, store, pl, env.times[48], seed=2)
+    r = RHMissionRunner(session, ctl, env.times[48], seed=2)
     seen = set()
     while r.step():
         seen.add(ctl.mode)
