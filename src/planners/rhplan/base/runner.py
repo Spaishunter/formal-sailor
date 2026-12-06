@@ -164,7 +164,8 @@ class RHMissionRunner(MissionRunnerBase):
         r = self.result
         r.outcome, r.lost_reason, r.k_final = outcome, reason, self.k
         st = self.state()
-        close_window(self.ctx, self.k, st.c, alive=outcome != "lost")
+        close_window(self.ctx, getattr(self.controller, "plan", None), self.k, st.c,
+                     alive=outcome != "lost", step=self.i // self.per)
         r.monitor_steps = getattr(self.controller, "monitor_steps", 0)
         return self._close()
 
@@ -277,7 +278,7 @@ def run_mission_mdp(rs: ResolvedScenario, sc: RHScenario, store: ModelStore, pla
             break
         mask, d, c = out
         k = int(planner.prog.kp[k, mask])
-    close_window(ctx, k, c, alive=outcome != "lost")
+    close_window(ctx, ctl.plan, k, c, alive=outcome != "lost", step=step)
     if k >= m:
         outcome = "success"
     elif outcome == "timeout" and ctl.aborted:

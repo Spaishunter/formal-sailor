@@ -88,6 +88,11 @@ class RHScenario:
     #: the next checkpoint than the window's start cell; 0 = auto (SUBGOAL_MPS for replan_hours).
     #: "subgoal" maximises Pr(reaching it by the window's end); every mode reports that Pr
     subgoal_km: float = 0.0
+    #: weather-aware progress state: > 0 measures the distance to the checkpoint with every km
+    #: through a cell costing 1 + subgoal_risk_km x (expected damage events per km there, from
+    #: the window's forecast), so storms count as this many km of detour per expected event;
+    #: 0 = water distance only
+    subgoal_risk_km: float = 0.0
     method: str = "lagrange"            # "lagrange" (bisection on mu) or "lp" (exact)
     # --- weather and evaluation ---------------------------------------------------
     forecast: ForecastSpec = field(default_factory=ForecastSpec)
@@ -195,6 +200,8 @@ class RHScenario:
             raise ValueError("progress_mode must be 'clip', 'potential', 'milestones', 'subgoal', or 'none'")
         if not 0 <= self.subgoal_km < float("inf"):
             raise ValueError("subgoal_km must be >= 0 (0 = auto)")
+        if not 0 <= self.subgoal_risk_km < float("inf"):
+            raise ValueError("subgoal_risk_km must be >= 0 (0 = water distance only)")
         if not 0 < self.delta < 1:
             raise ValueError("delta must be in (0, 1)")
         if self.coarse_after_hours is not None and (self.coarse_after_hours < 0

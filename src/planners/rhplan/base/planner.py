@@ -19,8 +19,9 @@ import numpy as np
 from simulator.utils.jsonio import stable_hash
 from ...utils.forecast import SYNTHETIC_DRAWS, Forecaster
 from ...planner.scenario import ResolvedScenario
+from ...utils.geometry import water_distances
 from .abstraction import WindowModel, build_window
-from .config import RHScenario
+from .config import SUBGOAL_MPS, RHScenario
 from .synth import Progress, WindowPlan, pr_progress, solve_safety, synthesize
 
 
@@ -119,32 +120,58 @@ class ModelStore:
 
 class RHPlanner:
     def __init__(self, store: ModelStore, rs: ResolvedScenario, sc: RHScenario, cell_km: float):
-        self.store, self.rs, self.sc = store, rs, sc
+        self.store, self.rs, self.sc, self.cell_km = store, rs, sc, cell_km
         self.prog = Progress.build(rs, sc, cell_km)
+        self._dist: OrderedDict[str, np.ndarray] = OrderedDict()
 
-    def progress(self, s0: tuple[int, int, int]) -> Progress:
-        """The progress (mission automaton and end-of-window value) of a window from s0:
-        with ``progress_mode = "subgoal"`` the window's progress state is the goal."""
+    def window_dist(self, when) -> np.ndarray:
+        """float [m, C]: the distances the progress states are measured in. Over water
+        (``prog.dist``), or with ``subgoal_risk_km`` > 0 weighted by the weather the
+        forecast issued at ``when`` expects: a km through cell c costs
+        1 + subgoal_risk_km x lambda(c) / v, with lambda(c) the damage events per hour of the
+        planner's damage model (``model_vessel().hazard_grid``) averaged over the window and
+        v = SUBGOAL_MPS. So a storm counts as subgoal_risk_km km of detour per expected damage
+        event, and the progress state lies along the safe route, not the short one."""
+        if self.sc.subgoal_risk_km <= 0 or when is None:
+            return self.prog.dist
+        key = time_key(when)
+        if key not in self._dist:
+            fc = self.store.forecast(when)
+            iy, ix = self.rs.cells.T
+            gusts = np.asarray(fc["wind_gusts"].values)[:, iy, ix]
+            waves = np.asarray(fc["wave_height"].values)[:, iy, ix] if "wave_height" in fc else 0.0
+            lam = self.sc.model_vessel().hazard_grid(gusts, waves, 0.5).mean(axis=0)       # [C]
+            cost = 1.0 + self.sc.subgoal_risk_km * lam / (SUBGOAL_MPS * 3.6)
+            self._dist[key] = water_distances(self.rs, self.cell_km, cost)
+            while len(self._dist) > 8:
+                self._dist.popitem(last=False)
+        return self._dist[key]
+
+    def progress(self, s0: tuple[int, int, int], when=None) -> Progress:
+        """The progress (mission automaton and end-of-window value) of a window from s0
+        issued at ``when``: with ``progress_mode = "subgoal"`` the window's progress state
+        is the goal."""
         if self.sc.progress_mode == "subgoal":
-            return self.prog.for_window(s0[0], s0[2], self.sc.subgoal_leg_km)
+            return self.prog.for_window(s0[0], s0[2], self.sc.subgoal_leg_km, self.window_dist(when))
         return self.prog
 
-    def with_progress(self, model: WindowModel, plan: WindowPlan) -> WindowPlan:
+    def with_progress(self, model: WindowModel, plan: WindowPlan, when=None) -> WindowPlan:
         """``plan`` with ``pr_progress``: Pr(the window's progress state, or the next
-        checkpoint, by its end), whatever ``progress_mode`` the plan maximised; and
-        ``pr_progress_exec``, the same by the next replan (what a mission observes)."""
-        goal = self.goal(plan.s0)
+        checkpoint, by its end), whatever ``progress_mode`` the plan maximised;
+        ``pr_progress_exec``, the same by the next replan (what a mission observes);
+        and ``goal``, that progress state."""
+        plan.goal = goal = self.goal(plan.s0, when)
         plan.pr_progress = pr_progress(model, self.prog, plan, goal)
         plan.pr_progress_exec = pr_progress(model, self.prog, plan, goal, self.sc.replan_steps)
         return plan
 
-    def goal(self, s0: tuple[int, int, int]) -> np.ndarray:
-        """The progress state of a window from s0 = (k, d, c): bool [C]."""
-        return self.prog.subgoal(s0[0], s0[2], self.sc.subgoal_leg_km)
+    def goal(self, s0: tuple[int, int, int], when=None) -> np.ndarray:
+        """The progress state of a window from s0 = (k, d, c) issued at ``when``: bool [C]."""
+        return self.prog.subgoal(s0[0], s0[2], self.sc.subgoal_leg_km, self.window_dist(when))
 
     def plan(self, when, s0: tuple[int, int, int], delta: float) -> WindowPlan:
         model = self.store.get(when, s0[2])
-        prog = self.progress(s0)
+        prog = self.progress(s0, when)
         if self.sc.method == "lp":
             from ..extensions.lp import solve_lp
             plan = solve_lp(model, prog, s0, delta, self.sc.time_discount, shield=True,
@@ -152,11 +179,11 @@ class RHPlanner:
         else:
             plan = synthesize(model, prog, s0, delta, self.sc.time_discount,
                               exec_steps=self.sc.replan_steps, time_weight=self.sc.time_weight)
-        return self.with_progress(model, plan)
+        return self.with_progress(model, plan, when)
 
     def safe_plan(self, when, s0: tuple[int, int, int], delta: float, reason: str) -> WindowPlan:
         model = self.store.get(when, s0[2])
         V, pi = solve_safety(model)
         p = WindowPlan(model.issue, delta, s0, V, pi, aborted=True, reason=reason)
         p.pr_lost = float(1 - V[0, s0[1], s0[2]])
-        return self.with_progress(model, p)
+        return self.with_progress(model, p, when)

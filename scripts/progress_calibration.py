@@ -43,7 +43,7 @@ BINS = (0.0, 0.25, 0.75, 0.95, 0.99, 1.0 + 1e-9)
 def run_map(name: str, args) -> None:
     sc = json.loads((ROOT / "data/scenarios/eval" / f"{name}.json").read_text(encoding="utf-8"))
     sc.update(replan_hours=args.replan_hours, progress_mode=args.mode)
-    sc["name"] += f" ({args.replan_hours} h legs, {args.mode})"
+    sc["name"] = f"{sc.get('name', name)} ({args.replan_hours} h legs, {args.mode})"
     scen = args.out / f"{name}.json"
     scen.write_text(json.dumps(sc, indent=1), encoding="utf-8")
     cmd = [sys.executable, "-m", "planners.rhplan.cli", "run", str(ROOT / "data/maps/eval" / f"{name}.nc"),
@@ -62,8 +62,13 @@ def load(out: Path, maps: list[str]) -> pl.DataFrame:
             print(f"  {name}: no windows.csv, skipped")
             continue
         frames.append(pl.read_csv(f).with_columns(pl.lit(name).alias("map")))
+    if not frames:
+        raise SystemExit(f"no windows.csv under {out}")
     w = pl.concat(frames, how="diagonal_relaxed")
-    w = w.filter(pl.col("progressed").is_not_null())
+    # legs without a prediction (e.g. brue's plans) or without an outcome (cut short) do not count
+    w = w.filter(pl.col("progressed").is_not_null() & pl.col("pr_progress_exec").is_not_null())
+    if "controller" in w.columns:
+        w = w.filter(pl.col("controller") == "rh-policy")
     return w.with_columns(pl.col("progressed").cast(pl.Utf8).str.to_lowercase().eq("true").cast(pl.Float64))
 
 
@@ -83,7 +88,8 @@ def summarize(w: pl.DataFrame, out: Path) -> tuple[pl.DataFrame, pl.DataFrame]:
                                     # observed - predicted in standard deviations: a leg's outcome given
                                     # its probability is a Bernoulli draw, so |z| < 2 is within noise
                                     ((pl.col("progressed") - pl.col("pr_progress_exec")).sum()
-                                     / (pl.col("pr_progress_exec") * (1 - pl.col("pr_progress_exec"))).sum().sqrt())
+                                     / (pl.col("pr_progress_exec") * (1 - pl.col("pr_progress_exec"))).sum()
+                                     .sqrt().clip(lower_bound=1e-9))
                                     .alias("z"))
             .sort("level"))
     cal.write_csv(out / "calibration.csv")

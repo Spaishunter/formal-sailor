@@ -47,6 +47,7 @@ Frozen dataclass; `RHScenario.load(path)`, `from_dict` (rejects unknown keys, ig
 | `time_weight` | 0.0 | step-time penalty weight w_t in J − (w_t / H)·E[T] − μ·Pr(lost) |
 | `progress_mode` | `clip` | end-of-window progress shaping: `clip`, `potential` (`1 / (1 + dist / leg)`), `milestones` (4 bands), `subgoal` (reach the window's progress state, [rhplan.base.synth › Progress states](rhplan.base.synth.md#progress-states)), or `none` |
 | `subgoal_km` | 0 | distance to a window's progress state: the water cells at least this much closer to the next checkpoint than the window's start; 0 = auto, `SUBGOAL_MPS` (1 m/s) for `replan_hours` (86 km a day). Every mode reports Pr(reaching it) |
+| `subgoal_risk_km` | 0 | weather-aware progress states: > 0 measures the distance to the checkpoint with every km through a cell costing 1 + `subgoal_risk_km` × (expected damage events per km there, from the window's forecast), so a storm counts as this many km of detour per expected damage event ([rhplan.base.synth › Progress states](rhplan.base.synth.md#progress-states)); 0 = water distance only |
 | `method` | `lagrange` | `lagrange` (bisection on μ) or `lp` (exact, small instances) |
 | `forecast` | `ForecastSpec()` | see below |
 | `test` | ("", "") | mission start dates (inclusive); "" = open end |
