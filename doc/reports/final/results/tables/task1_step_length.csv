@@ -1,0 +1,73 @@
+map,agent,n,success,loss,mean_hours
+ALL MAPS,planner_3h_steps,40,0.575,0.15,26.881
+ALL MAPS,planner_1h_steps,40,0.95,0.025,32.29
+ALL MAPS,planner_1h_steps_hourly_discount,40,0.95,0.05,32.295
+ALL MAPS,waypoint,40,0.475,0.4,18.868
+ALL MAPS,threshold,40,0.375,0.5,28.25
+ALL MAPS,naive,40,0.6,0.15,23.479
+ALL MAPS,isochrone,40,0.725,0.25,18.731
+ALL MAPS,line-following,40,0.725,0.025,20.407
+maze,planner_3h_steps,5,0.0,0.4,NaN
+maze,planner_1h_steps,5,0.8,0.2,45.729
+maze,planner_1h_steps_hourly_discount,5,0.8,0.2,45.729
+maze,waypoint,5,0.0,1.0,NaN
+maze,threshold,5,0.0,1.0,NaN
+maze,naive,5,0.0,1.0,NaN
+maze,isochrone,5,0.8,0.2,26.858
+maze,line-following,5,1.0,0.0,26.967
+reef_current,planner_3h_steps,5,0.0,0.2,NaN
+reef_current,planner_1h_steps,5,0.8,0.0,35.025
+reef_current,planner_1h_steps_hourly_discount,5,0.8,0.2,34.787
+reef_current,waypoint,5,0.0,1.0,NaN
+reef_current,threshold,5,0.0,1.0,NaN
+reef_current,naive,5,0.0,0.0,NaN
+reef_current,isochrone,5,1.0,0.0,10.817
+reef_current,line-following,5,0.0,0.0,NaN
+storm_maze,planner_3h_steps,5,1.0,0.0,16.017
+storm_maze,planner_1h_steps,5,1.0,0.0,16.017
+storm_maze,planner_1h_steps_hourly_discount,5,1.0,0.0,16.017
+storm_maze,waypoint,5,1.0,0.0,15.15
+storm_maze,threshold,5,1.0,0.0,15.15
+storm_maze,naive,5,1.0,0.0,16.017
+storm_maze,isochrone,5,0.2,0.8,16.367
+storm_maze,line-following,5,1.0,0.0,16.017
+storm_window,planner_3h_steps,5,1.0,0.0,38.207
+storm_window,planner_1h_steps,5,1.0,0.0,30.53
+storm_window,planner_1h_steps_hourly_discount,5,1.0,0.0,31.363
+storm_window,waypoint,5,0.8,0.2,7.704
+storm_window,threshold,5,1.0,0.0,34.567
+storm_window,naive,5,0.8,0.2,7.725
+storm_window,isochrone,5,0.8,0.2,7.717
+storm_window,line-following,5,0.8,0.2,7.512
+turn_back,planner_3h_steps,5,0.6,0.2,57.783
+turn_back,planner_1h_steps,5,1.0,0.0,57.497
+turn_back,planner_1h_steps_hourly_discount,5,1.0,0.0,57.013
+turn_back,waypoint,5,1.0,0.0,15.353
+turn_back,threshold,5,0.0,1.0,NaN
+turn_back,naive,5,1.0,0.0,15.353
+turn_back,isochrone,5,1.0,0.0,15.353
+turn_back,line-following,5,1.0,0.0,15.353
+two_gaps,planner_3h_steps,5,1.0,0.0,17.01
+two_gaps,planner_1h_steps,5,1.0,0.0,16.51
+two_gaps,planner_1h_steps_hourly_discount,5,1.0,0.0,16.51
+two_gaps,waypoint,5,0.0,1.0,NaN
+two_gaps,threshold,5,0.0,1.0,NaN
+two_gaps,naive,5,1.0,0.0,36.35
+two_gaps,isochrone,5,1.0,0.0,15.34
+two_gaps,line-following,5,1.0,0.0,15.383
+upwind_channel,planner_3h_steps,5,0.0,0.4,NaN
+upwind_channel,planner_1h_steps,5,1.0,0.0,42.04
+upwind_channel,planner_1h_steps_hourly_discount,5,1.0,0.0,41.917
+upwind_channel,waypoint,5,1.0,0.0,35.033
+upwind_channel,threshold,5,1.0,0.0,35.033
+upwind_channel,naive,5,1.0,0.0,38.8
+upwind_channel,isochrone,5,1.0,0.0,36.197
+upwind_channel,line-following,5,1.0,0.0,38.633
+wind_channel,planner_3h_steps,5,1.0,0.0,17.75
+wind_channel,planner_1h_steps,5,1.0,0.0,18.21
+wind_channel,planner_1h_steps_hourly_discount,5,1.0,0.0,18.21
+wind_channel,waypoint,5,0.0,0.0,NaN
+wind_channel,threshold,5,0.0,0.0,NaN
+wind_channel,naive,5,0.0,0.0,NaN
+wind_channel,isochrone,5,0.0,0.8,NaN
+wind_channel,line-following,5,0.0,0.0,NaN

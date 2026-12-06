@@ -1,0 +1,55 @@
+map,agent,n,success,loss,mean_hours
+ALL MAPS,planner,80,0.95,0.012,31.086
+ALL MAPS,waypoint,80,0.45,0.55,19.402
+ALL MAPS,threshold,80,0.4,0.438,22.864
+ALL MAPS,naive,80,0.538,0.312,22.573
+ALL MAPS,isochrone,80,0.725,0.275,18.868
+ALL MAPS,line-following,80,0.662,0.188,21.187
+maze,planner,10,1.0,0.0,43.818
+maze,waypoint,10,0.0,1.0,NaN
+maze,threshold,10,0.0,1.0,NaN
+maze,naive,10,0.0,1.0,NaN
+maze,isochrone,10,0.7,0.3,27.319
+maze,line-following,10,1.0,0.0,27.302
+reef_current,planner,10,0.8,0.1,44.773
+reef_current,waypoint,10,0.0,1.0,NaN
+reef_current,threshold,10,0.0,1.0,NaN
+reef_current,naive,10,0.0,0.1,NaN
+reef_current,isochrone,10,1.0,0.0,10.987
+reef_current,line-following,10,0.0,0.1,NaN
+storm_maze,planner,10,1.0,0.0,20.013
+storm_maze,waypoint,10,0.6,0.4,15.758
+storm_maze,threshold,10,0.4,0.0,15.15
+storm_maze,naive,10,0.6,0.4,16.539
+storm_maze,isochrone,10,0.1,0.9,16.167
+storm_maze,line-following,10,0.6,0.4,16.539
+storm_window,planner,10,1.0,0.0,16.45
+storm_window,waypoint,10,0.9,0.1,7.731
+storm_window,threshold,10,1.0,0.0,19.262
+storm_window,naive,10,0.9,0.1,7.774
+storm_window,isochrone,10,0.9,0.1,7.741
+storm_window,line-following,10,0.9,0.1,7.613
+turn_back,planner,10,0.8,0.0,45.006
+turn_back,waypoint,10,1.0,0.0,15.86
+turn_back,threshold,10,0.6,0.4,17.161
+turn_back,naive,10,1.0,0.0,15.86
+turn_back,isochrone,10,1.0,0.0,15.86
+turn_back,line-following,10,1.0,0.0,15.86
+two_gaps,planner,10,1.0,0.0,16.835
+two_gaps,waypoint,10,0.0,1.0,NaN
+two_gaps,threshold,10,0.0,1.0,NaN
+two_gaps,naive,10,0.7,0.0,32.362
+two_gaps,isochrone,10,1.0,0.0,15.633
+two_gaps,line-following,10,0.7,0.0,15.602
+upwind_channel,planner,10,1.0,0.0,45.272
+upwind_channel,waypoint,10,1.0,0.0,35.433
+upwind_channel,threshold,10,0.9,0.1,35.033
+upwind_channel,naive,10,1.0,0.0,39.295
+upwind_channel,isochrone,10,1.0,0.0,37.188
+upwind_channel,line-following,10,1.0,0.0,39.098
+wind_channel,planner,10,1.0,0.0,22.043
+wind_channel,waypoint,10,0.1,0.9,21.4
+wind_channel,threshold,10,0.3,0.0,20.05
+wind_channel,naive,10,0.1,0.9,23.35
+wind_channel,isochrone,10,0.1,0.9,20.583
+wind_channel,line-following,10,0.1,0.9,23.35

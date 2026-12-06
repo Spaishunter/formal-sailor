@@ -1,0 +1,19 @@
+map,agent,n,success,loss,mean_hours
+ALL MAPS,1day_window_weather_subgoal,40,0.925,0.075,34.957
+ALL MAPS,2day_window_weather_subgoal,40,0.95,0.025,32.968
+maze,1day_window_weather_subgoal,5,1.0,0.0,48.217
+maze,2day_window_weather_subgoal,5,0.8,0.2,45.729
+reef_current,1day_window_weather_subgoal,5,0.6,0.4,46.389
+reef_current,2day_window_weather_subgoal,5,0.8,0.0,35.025
+storm_maze,1day_window_weather_subgoal,5,1.0,0.0,16.017
+storm_maze,2day_window_weather_subgoal,5,1.0,0.0,16.017
+storm_window,1day_window_weather_subgoal,5,0.8,0.2,37.938
+storm_window,2day_window_weather_subgoal,5,1.0,0.0,30.633
+turn_back,1day_window_weather_subgoal,5,1.0,0.0,56.033
+turn_back,2day_window_weather_subgoal,5,1.0,0.0,57.753
+two_gaps,1day_window_weather_subgoal,5,1.0,0.0,16.51
+two_gaps,2day_window_weather_subgoal,5,1.0,0.0,16.51
+upwind_channel,1day_window_weather_subgoal,5,1.0,0.0,40.783
+upwind_channel,2day_window_weather_subgoal,5,1.0,0.0,42.35
+wind_channel,1day_window_weather_subgoal,5,1.0,0.0,22.937
+wind_channel,2day_window_weather_subgoal,5,1.0,0.0,22.69

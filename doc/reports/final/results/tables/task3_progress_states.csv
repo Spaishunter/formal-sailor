@@ -1,0 +1,37 @@
+map,agent,n,success,loss,mean_hours
+ALL MAPS,1day_window_clip,40,0.9,0.075,32.274
+ALL MAPS,1day_window_subgoal,40,0.875,0.125,32.52
+ALL MAPS,2day_window_clip,40,0.95,0.025,32.88
+ALL MAPS,2day_window_subgoal,40,0.95,0.025,32.947
+maze,1day_window_clip,5,1.0,0.0,45.207
+maze,1day_window_subgoal,5,0.4,0.6,43.042
+maze,2day_window_clip,5,0.8,0.2,45.729
+maze,2day_window_subgoal,5,0.8,0.2,45.729
+reef_current,1day_window_clip,5,0.2,0.6,22.717
+reef_current,1day_window_subgoal,5,0.6,0.4,46.389
+reef_current,2day_window_clip,5,0.8,0.0,35.025
+reef_current,2day_window_subgoal,5,0.8,0.0,35.025
+storm_maze,1day_window_clip,5,1.0,0.0,16.017
+storm_maze,1day_window_subgoal,5,1.0,0.0,16.017
+storm_maze,2day_window_clip,5,1.0,0.0,16.017
+storm_maze,2day_window_subgoal,5,1.0,0.0,16.017
+storm_window,1day_window_clip,5,1.0,0.0,29.71
+storm_window,1day_window_subgoal,5,1.0,0.0,31.34
+storm_window,2day_window_clip,5,1.0,0.0,30.53
+storm_window,2day_window_subgoal,5,1.0,0.0,30.64
+turn_back,1day_window_clip,5,1.0,0.0,56.463
+turn_back,1day_window_subgoal,5,1.0,0.0,55.003
+turn_back,2day_window_clip,5,1.0,0.0,57.497
+turn_back,2day_window_subgoal,5,1.0,0.0,57.333
+two_gaps,1day_window_clip,5,1.0,0.0,16.51
+two_gaps,1day_window_subgoal,5,1.0,0.0,16.51
+two_gaps,2day_window_clip,5,1.0,0.0,16.51
+two_gaps,2day_window_subgoal,5,1.0,0.0,16.51
+upwind_channel,1day_window_clip,5,1.0,0.0,40.983
+upwind_channel,1day_window_subgoal,5,1.0,0.0,40.783
+upwind_channel,2day_window_clip,5,1.0,0.0,42.04
+upwind_channel,2day_window_subgoal,5,1.0,0.0,42.36
+wind_channel,1day_window_clip,5,1.0,0.0,22.937
+wind_channel,1day_window_subgoal,5,1.0,0.0,22.937
+wind_channel,2day_window_clip,5,1.0,0.0,22.69
+wind_channel,2day_window_subgoal,5,1.0,0.0,22.937

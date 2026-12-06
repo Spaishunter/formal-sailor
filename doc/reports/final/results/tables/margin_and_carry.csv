@@ -1,0 +1,28 @@
+map,agent,n,success,loss,mean_hours
+ALL MAPS,default_synth0.03_per_window,40,0.95,0.025,32.88
+ALL MAPS,no_margin_synth0.05,40,0.975,0.025,33.512
+ALL MAPS,budget_carried_across_windows,40,0.95,0.025,32.88
+maze,default_synth0.03_per_window,5,0.8,0.2,45.729
+maze,no_margin_synth0.05,5,0.8,0.2,45.729
+maze,budget_carried_across_windows,5,0.8,0.2,45.729
+reef_current,default_synth0.03_per_window,5,0.8,0.0,35.025
+reef_current,no_margin_synth0.05,5,1.0,0.0,42.077
+reef_current,budget_carried_across_windows,5,0.8,0.0,35.025
+storm_maze,default_synth0.03_per_window,5,1.0,0.0,16.017
+storm_maze,no_margin_synth0.05,5,1.0,0.0,16.017
+storm_maze,budget_carried_across_windows,5,1.0,0.0,16.017
+storm_window,default_synth0.03_per_window,5,1.0,0.0,30.53
+storm_window,no_margin_synth0.05,5,1.0,0.0,27.977
+storm_window,budget_carried_across_windows,5,1.0,0.0,30.53
+turn_back,default_synth0.03_per_window,5,1.0,0.0,57.497
+turn_back,no_margin_synth0.05,5,1.0,0.0,57.5
+turn_back,budget_carried_across_windows,5,1.0,0.0,57.497
+two_gaps,default_synth0.03_per_window,5,1.0,0.0,16.51
+two_gaps,no_margin_synth0.05,5,1.0,0.0,16.51
+two_gaps,budget_carried_across_windows,5,1.0,0.0,16.51
+upwind_channel,default_synth0.03_per_window,5,1.0,0.0,42.04
+upwind_channel,no_margin_synth0.05,5,1.0,0.0,42.04
+upwind_channel,budget_carried_across_windows,5,1.0,0.0,42.04
+wind_channel,default_synth0.03_per_window,5,1.0,0.0,22.69
+wind_channel,no_margin_synth0.05,5,1.0,0.0,22.69
+wind_channel,budget_carried_across_windows,5,1.0,0.0,22.69
