@@ -1,4 +1,4 @@
-# Report runs, Dec 5 2026 (run_all.sh; code: branch weather-subgoal)
+# Report runs, Dec 5 2026 (run_all.sh; code of PR #11)
 
 ## 1. Loss bound δ, level c (wind_channel, maze, storm_window, turn_back × 5 seeds) — delta_level_c/
 - Success 0.95, loss 0.05 at every δ from 0.01 to 0.2. The one loss is maze seed 2, a forecast-error grounding that happens in every setting.
@@ -16,7 +16,7 @@
 - Flat: success 1.0, predicted loss 0, the same median time at every δ (wind_channel 20 h, maze 37 h).
 - On these maps the safe route is also the planner's best route: even at δ = 0.2, maze's squall shaft (about 1 in 6 lost) is not worth taking.
 
-## 2. Single-goal benchmarks (Krishiv's) — bench/
+## 2. Single-goal benchmarks — bench/
 | Benchmark | Planner (V_safe 1.000, Pr(mis) 1.000) | Waypoint |
 |---|---|---|
 | channel | success, 8.7 h | success, 33.7 h |

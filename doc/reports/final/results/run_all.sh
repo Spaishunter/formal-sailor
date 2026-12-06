@@ -27,7 +27,7 @@ run 1_delta_level_c $PY -m simulator.evaluation.cli --policy $POL --config $CFG 
   --compare d010=$POL --settings "d010={delta: 0.1, synth_delta: 0.1}" \
   --compare d020=$POL --settings "d020={delta: 0.2, synth_delta: 0.2}"
 
-# 2. single-goal benchmarks and Pareto fronts (Krishiv's)
+# 2. single-goal benchmarks and Pareto fronts
 run 2_bench $PY -m planners.rhplan.cli bench --out $R/bench --kind all --pareto
 
 # 3. safety margin and carried risk budget with 1 h steps (8 maps x 5 seeds);
