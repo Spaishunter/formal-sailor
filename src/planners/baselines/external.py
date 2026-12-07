@@ -90,7 +90,7 @@ class MapGeo:
 
     def __init__(self, env):
         from simulator.mapbuilder.grid import GridSpec
-        self.grid = GridSpec.from_attrs(env.ds.attrs, cell_km=env.cell_km, size=env.x_km.size,
+        self.grid = GridSpec.from_attrs(env.ds.attrs, cell_km=env.cell_km, size=env.x_km.size, size_y=env.y_km.size,
                                         centre=(0.0, 0.0))
 
     def latlon(self, x_km: float, y_km: float) -> tuple[float, float]:
@@ -110,11 +110,11 @@ class ForecastWind:
     def __init__(self, fc_env, geo: MapGeo):
         self.fc, self.geo = fc_env, geo
         self.t0 = fc_env.times[0].astype("datetime64[us]").item()
-        self.half = fc_env.half_extent_km
+        self.half, self.half_y = fc_env.half_extent_km, fc_env.half_extent_y_km
 
     def get_wind_at(self, t: datetime, lat: float, lon: float):
         x, y = self.geo.xy(lat, lon)
-        if abs(x) > self.half or abs(y) > self.half:
+        if abs(x) > self.half or abs(y) > self.half_y:
             return None
         s = self.fc.sample((t - self.t0).total_seconds(), x, y)
         return s.wind_from_deg, s.wind_speed
@@ -154,13 +154,13 @@ def gweather_route(fc_env, rs: ResolvedScenario, env, vessel_cls, start_xy, star
     wr = _require()
     geo = geo or MapGeo(env)
     c = env.cell_km
-    half = env.half_extent_km - c / 2
+    half, half_y = env.half_extent_km - c / 2, env.half_extent_y_km - c / 2
     margin = c / 2 if land_margin_km is None else land_margin_km
     reach_nm = (c if reach_km is None else reach_km) / KM_PER_NM
 
     def point_ok(lat, lon) -> bool:
         x, y = geo.xy(lat, lon)
-        if abs(x) > half or abs(y) > half:
+        if abs(x) > half or abs(y) > half_y:
             return False
         iy, ix, _ = env.cell_of(x, y)
         return bool(rs.water[iy, ix])

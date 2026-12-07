@@ -89,8 +89,7 @@ def play(maps, save: Path | None = None, step_h: float | None = None, fps: int =
     limit = Saildrone.damage_gust_limit_mps
     panels = []
     for j, (tm, env) in enumerate(zip(maps, envs)):
-        half = env.half_extent_km
-        ext, q = (-half, half, -half, half), max(1, env.x_km.size // 10)
+        ext, q = tuple(env.extent), max(1, env.x_km.size // 10)
         X, Y = np.meshgrid(env.x_km[q // 2::q], env.y_km[q // 2::q])
         for k, (st, p) in enumerate(zip(tm.starts, tm.best_paths(env))):
             sim = sail(env, p, st) if p else None

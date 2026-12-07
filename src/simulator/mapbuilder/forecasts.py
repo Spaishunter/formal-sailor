@@ -122,9 +122,9 @@ def build_forecasts(map_path: str | Path, *, max_lead_day: int = 3, model: str =
         raise F.OpenMeteoError("the forecast time axis differs from the map's")
     grid_vals = _interpolate(raw, grid, (times, vals))
     xx, yy = np.meshgrid(grid.x_km, grid.y_km)
-    allowed = np.ones((grid.size, grid.size), bool)
+    allowed = np.ones((grid.ny, grid.nx), bool)
     leads = np.arange(max_lead_day + 1)
-    shape = (leads.size, times.size, grid.size, grid.size)
+    shape = (leads.size, times.size, grid.ny, grid.nx)
     data = {f: np.full(shape, np.nan, np.float32) for f in FIELDS}
     filled = np.zeros(shape[:1] + shape[2:], bool)
     report = {}

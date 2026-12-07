@@ -24,6 +24,8 @@ def _parser() -> argparse.ArgumentParser:
     b.add_argument("--lon", type=float, required=True, help="centre longitude")
     b.add_argument("--cell-km", type=float, required=True, help="cell size in km")
     b.add_argument("--size", type=int, required=True, help="map size N (N x N cells)")
+    b.add_argument("--size-y", type=int, default=None,
+                   help="rows of a rectangular map: N wide x SIZE_Y high (default: square)")
     b.add_argument("--step-hours", type=int, default=1, help="time step in hours (default 1)")
     b.add_argument("--out", type=Path, help="output .nc path (default data/maps/<auto>.nc)")
     b.add_argument("--data-dir", type=Path, default=DEFAULT_DATA_DIR,
@@ -41,13 +43,23 @@ def _parser() -> argparse.ArgumentParser:
                    help="open-meteo: point API with a call quota (default); copernicus: "
                         "bulk boxes from ERA5 + Copernicus Marine (free accounts needed)")
 
-    f = sub.add_parser("forecasts", help="fetch the archived wind forecasts for a map "
-                       "(Open-Meteo Previous Runs, lead days 0..N) into <map>_forecasts.nc")
+    f = sub.add_parser("forecasts", help="fetch the archived forecasts for a map: wind from "
+                       "Open-Meteo Previous Runs (<map>_forecasts.nc), or wind, gusts, waves and "
+                       "currents from ECMWF Open Data (--provider ecmwf, <map>_forecasts_ecmwf.nc)")
     f.add_argument("map", type=Path)
-    f.add_argument("--max-lead-day", type=int, default=3,
-                   help="lead days 0..N (API previous_day1..N+1; default 3)")
-    f.add_argument("--out", type=Path, help="output .nc (default <map>_forecasts.nc)")
-    f.add_argument("--cache", type=Path, help="HTTP cache file (default <map dir>/../cache/open_meteo.sqlite)")
+    f.add_argument("--provider", choices=("open-meteo", "ecmwf"), default="open-meteo",
+                   help="open-meteo: GFS wind, rate-limited (default); ecmwf: IFS wind, gusts, "
+                        "waves and currents from the public archive, no quota (needs '.[ecmwf]')")
+    f.add_argument("--with-currents", action="store_true",
+                   help="ecmwf: also archive the IFS surface currents (ocean model only, no tides or "
+                        "Stokes drift, unlike the maps' Copernicus currents; default: synthetic)")
+    f.add_argument("--max-lead-day", type=int, default=None,
+                   help="lead days 0..N (default 3 for open-meteo, 7 for ecmwf)")
+    f.add_argument("--out", type=Path, help="output .nc (default <map>_forecasts.nc, "
+                                            "<map>_forecasts_ecmwf.nc with --provider ecmwf)")
+    f.add_argument("--cache", type=Path, help="open-meteo: HTTP cache file (default <map dir>/../cache/"
+                                              "open_meteo.sqlite); ecmwf: download folder (default "
+                                              "<map dir>/../cache/ecmwf_open_data)")
     f.add_argument("--dry-run", action="store_true", help="print the fetch plan only")
 
     v = sub.add_parser("preview", help="render one time step to PNG")
@@ -73,11 +85,18 @@ def main(argv: list[str] | None = None) -> int:
                       args.step_hours, out=args.out, data_dir=args.data_dir,
                       cache_path=args.cache, land_threshold=args.land_threshold,
                       batch_size=args.batch_size, dry_run=args.dry_run,
-                      provider=args.provider)
+                      provider=args.provider, size_y=args.size_y)
         elif args.cmd == "forecasts":
-            from .forecasts import build_forecasts
-            build_forecasts(args.map, max_lead_day=args.max_lead_day, out=args.out,
-                            cache_path=args.cache, dry_run=args.dry_run)
+            if args.provider == "ecmwf":
+                from .ecmwf_forecasts import DEFAULT_MAX_LEAD_DAY, build_ecmwf_forecasts
+                lead = DEFAULT_MAX_LEAD_DAY if args.max_lead_day is None else args.max_lead_day
+                build_ecmwf_forecasts(args.map, max_lead_day=lead, out=args.out,
+                                      cache_dir=args.cache, dry_run=args.dry_run,
+                                      currents=args.with_currents)
+            else:
+                from .forecasts import build_forecasts
+                build_forecasts(args.map, max_lead_day=3 if args.max_lead_day is None else args.max_lead_day,
+                                out=args.out, cache_path=args.cache, dry_run=args.dry_run)
         elif args.cmd == "preview":
             from .preview import plot_step
             ds = load_map(args.map)
@@ -89,7 +108,7 @@ def main(argv: list[str] | None = None) -> int:
             out = args.out or args.map.with_suffix(".gif")
             print(f"Saved {animate(ds, out, every=args.every, fps=args.fps)}")
     except (CoverageError, F.BudgetExceeded, F.OpenMeteoError, CopernicusError, ValueError,
-            IndexError) as e:
+            IndexError, RuntimeError) as e:
         print(f"error: {e}", file=sys.stderr)
         return 2
     return 0

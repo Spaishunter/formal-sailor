@@ -22,7 +22,8 @@ The `sailor-map` console command, declared in `pyproject.toml` as `simulator.map
 | `--start`, `--end` | required | dates `YYYY-MM-DD`, UTC, inclusive |
 | `--lat`, `--lon` | required | map centre |
 | `--cell-km` | required | cell size in km |
-| `--size` | required | N (an N × N map) |
+| `--size` | required | N (an N × N map), the columns of a rectangular one |
+| `--size-y` | none | rows: an N wide × SIZE_Y high map (`build_map(..., size_y=)`); the default file name gets `N150x50` |
 | `--step-hours` | 1 | time step |
 | `--out` | `data/maps/<auto>.nc` | output path |
 | `--data-dir` | `data` | root for maps and cache |
@@ -35,6 +36,8 @@ The `sailor-map` console command, declared in `pyproject.toml` as `simulator.map
 ### sailor-map forecasts MAP
 
 Fetches the archived wind forecasts for an existing map into `<map>_forecasts.nc` ([mapbuilder.forecasts](mapbuilder.forecasts.md)). `--max-lead-day N` (default 3: lead days 0..3, API `_previous_day1..4`), `--out`, `--cache` (default: the map builder's cache next to the map's folder), `--dry-run`.
+
+`--provider ecmwf` downloads the ECMWF IFS wind, gust and wave forecasts from ECMWF Open Data into `<map>_forecasts_ecmwf.nc` instead ([mapbuilder.ecmwf_forecasts](mapbuilder.ecmwf_forecasts.md)): no quota, `--max-lead-day` default 7, `--with-currents` adds the IFS surface currents, `--cache` is the download folder (default `<map dir>/../cache/ecmwf_open_data`). Needs `.[ecmwf]`.
 
 ### sailor-map preview MAP
 

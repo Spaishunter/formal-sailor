@@ -69,6 +69,6 @@ flowchart LR
 
 - **New data source:** add a `Source` to [mapbuilder.sources](mapbuilder.sources.md).
 - **New bulk provider:** follow [mapbuilder.copernicus](mapbuilder.copernicus.md): produce a `RawField` per source and add the provider to `PROVIDERS` in [mapbuilder.build](mapbuilder.build.md).
-- **Forecast layer:** [mapbuilder.forecasts](mapbuilder.forecasts.md) (`sailor-map forecasts`) fetches archived wind forecasts for an existing map into a sibling file with a `lead_day` dimension. See [roadmap › Forecast layer](../guides/roadmap.md#forecast-layer).
+- **Forecast layer:** [mapbuilder.forecasts](mapbuilder.forecasts.md) (`sailor-map forecasts`) fetches archived wind forecasts for an existing map into a sibling file with a `lead_day` dimension; [mapbuilder.ecmwf_forecasts](mapbuilder.ecmwf_forecasts.md) (`--provider ecmwf`) the ECMWF wind, gust and wave forecasts (optionally currents) from ECMWF Open Data, no quota. See [roadmap › Forecast layer](../guides/roadmap.md#forecast-layer).
 - **New output variable from an existing model:** add a `Variable` to that source. [mapbuilder.build › Assembly](mapbuilder.build.md#assembly) picks it up automatically. Directions also need `magnitude` and `convention`.
 - **Bump `FORMAT_VERSION`** in [mapbuilder.build](mapbuilder.build.md) whenever the dataset layout changes incompatibly, and update [dataset-format](../reference/dataset-format.md).

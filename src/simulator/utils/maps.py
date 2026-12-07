@@ -55,10 +55,12 @@ def hourly_times(start, hours) -> np.ndarray:
     return np.datetime64(start, "ns") + offsets * np.timedelta64(1, "h")
 
 
-def map_extent(half_extent_km: float) -> list[float]:
-    """``[west, east, south, north]`` in km from the centre, for ``imshow(extent=...)``."""
+def map_extent(half_extent_km: float, half_extent_y_km: float | None = None) -> list[float]:
+    """``[west, east, south, north]`` in km from the centre, for ``imshow(extent=...)``.
+    ``half_extent_y_km`` defaults to ``half_extent_km`` (a square map)."""
     h = half_extent_km
-    return [-h, h, -h, h]
+    hy = h if half_extent_y_km is None else half_extent_y_km
+    return [-h, h, -hy, hy]
 
 
 def sha256_file(path: Path, chunk: int = 1 << 20) -> str:

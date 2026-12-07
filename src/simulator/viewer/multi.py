@@ -141,7 +141,7 @@ class MultiViewer(Viewer):
 
         half = e.half_extent_km
         self.ax.set_xlim(-half, half)
-        self.ax.set_ylim(-half, half)
+        self.ax.set_ylim(-e.half_extent_y_km, e.half_extent_y_km)
         size = 2 * half * 0.022
         hull = np.array([(0, 1.0), (-0.45, -0.6), (0, -0.35), (0.45, -0.6)]) * size
         for r, tr, boat in zip(self.runners, self.tracks, self.boats):

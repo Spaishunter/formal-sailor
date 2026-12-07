@@ -19,7 +19,7 @@ Reading map files for the planners and the viewer's policy mode, joining maps al
 | `concat_maps(maps)` | join maps with identical grids and land masks along time; overlapping hours once, gaps are an error (`sailor-plan concat`) |
 | `centred_axis(size, cell_km)` | cell centres (km) of a `size`-cell axis centred on 0: a map's `x` and `y` ([mapbuilder.grid](../mapbuilder/mapbuilder.grid.md) `GridSpec.x_km`, [mapgen.synthetic](../mapgen/mapgen.synthetic.md), the test maps, the rhplan benchmarks) |
 | `hourly_times(start, hours)` | `datetime64[ns]` times at whole hours from `start`: `hours` steps, or the given hour offsets when `hours` is an array |
-| `map_extent(half_extent_km)` | `[-h, h, -h, h]` for `imshow(extent=...)` in the result figures |
+| `map_extent(half_extent_km, half_extent_y_km=None)` | `[-h, h, -hy, hy]` for `imshow(extent=...)` in the result figures; `hy` defaults to `h` (square) |
 | `sha256_file(path)` | streamed sha256 of a file: how the evaluation configs pin a map ([evaluation.config](../evaluation/evaluation.config.md), [mapgen.testmaps](../mapgen/mapgen.testmaps.md)) |
 
 ## How it works

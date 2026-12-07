@@ -41,7 +41,7 @@ def value_maps(path, env, rs, V0: np.ndarray, delta: float, issue) -> None:
     fig, axes = plt.subplots(1, D, figsize=(3.6 * D, 3.6), squeeze=False)
     for d, ax in enumerate(axes[0]):
         g = cell_grid(rs, V0[d])
-        im = ax.imshow(g, origin="lower", extent=map_extent(env.half_extent_km), vmin=max(0.0, 1 - 4 * delta),
+        im = ax.imshow(g, origin="lower", extent=map_extent(env.half_extent_km, env.half_extent_y_km), vmin=max(0.0, 1 - 4 * delta),
                        vmax=1.0, cmap="viridis")
         if np.nanmin(g) < 1 - delta < np.nanmax(g):
             ax.contour(env.x_km, env.y_km, np.nan_to_num(g, nan=1.0), levels=[1 - delta],
@@ -61,7 +61,7 @@ def regions(path, env, rs, R0: np.ndarray, AS0: np.ndarray, issue) -> None:
     cmap = matplotlib.colors.ListedColormap(["tab:red", "gold", "tab:green", "tab:blue"])
     for d, ax in enumerate(axes[0]):
         code = np.where(R0[d] & AS0[d], 2, np.where(R0[d], 1, np.where(AS0[d], 3, 0)))
-        ax.imshow(cell_grid(rs, code), origin="lower", extent=map_extent(env.half_extent_km), cmap=cmap,
+        ax.imshow(cell_grid(rs, code), origin="lower", extent=map_extent(env.half_extent_km, env.half_extent_y_km), cmap=cmap,
                   vmin=-0.5, vmax=3.5)
         _decorate(ax, env, rs)
         ax.set_title(f"damage level {d}", fontsize=9)
@@ -100,7 +100,7 @@ def policy(path, env, rs, sc, plan, prog, issue) -> None:
 def tracks(path, env, rs, sc, tracks: dict, start: str) -> None:
     fig, ax = plt.subplots(figsize=(5.5, 5.5))
     g = env.wind_gusts[env.time_index(env.seconds_since_start(np.datetime64(start)))]
-    ax.imshow(g, origin="lower", extent=map_extent(env.half_extent_km), cmap="Greys", alpha=0.35)
+    ax.imshow(g, origin="lower", extent=map_extent(env.half_extent_km, env.half_extent_y_km), cmap="Greys", alpha=0.35)
     for name, tr in tracks.items():
         if tr is not None and len(tr):
             ax.plot(tr[:, 1], tr[:, 2], lw=1.2, label=name)

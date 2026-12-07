@@ -101,7 +101,19 @@ class Environment:
     # --- geometry ---------------------------------------------------------
     @property
     def half_extent_km(self) -> float:
+        """Half the west-east extent (km); the north-south one is ``half_extent_y_km``
+        (the same on a square map)."""
         return (self.x_km.size * self.cell_km) / 2.0
+
+    @property
+    def half_extent_y_km(self) -> float:
+        return (self.y_km.size * self.cell_km) / 2.0
+
+    @property
+    def extent(self) -> list[float]:
+        """[x0, x1, y0, y1] (km) of the map's outer edges, for ``imshow(extent=...)``."""
+        hx, hy = self.half_extent_km, self.half_extent_y_km
+        return [-hx, hx, -hy, hy]
 
     @property
     def duration_s(self) -> float:
@@ -110,11 +122,11 @@ class Environment:
 
     def cell_of(self, x_km: float, y_km: float) -> tuple[int, int, bool]:
         """(iy, ix, in_bounds). Out-of-bounds points are clamped to the edge cell."""
-        h = self.half_extent_km
-        inside = bool(-h <= x_km <= h and -h <= y_km <= h)
+        h, hy = self.half_extent_km, self.half_extent_y_km
+        inside = bool(-h <= x_km <= h and -hy <= y_km <= hy)
         # plain min/max: np.clip on scalars made this a hot spot of the best-path searches
         ix = min(max(math.floor((x_km + h) / self.cell_km), 0), self.x_km.size - 1)
-        iy = min(max(math.floor((y_km + h) / self.cell_km), 0), self.y_km.size - 1)
+        iy = min(max(math.floor((y_km + hy) / self.cell_km), 0), self.y_km.size - 1)
         return iy, ix, inside
 
     def time_at(self, t_s: float) -> np.datetime64:

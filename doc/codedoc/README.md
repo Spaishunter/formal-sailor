@@ -60,6 +60,7 @@ Each module of `src/simulator/mapbuilder/` has a note named after its import pat
 - [mapbuilder.build](mapbuilder/mapbuilder.build.md): `build_map`, the pipeline that ties it all together
 - [mapbuilder.preview](mapbuilder/mapbuilder.preview.md): PNG preview and GIF/MP4 animation
 - [mapbuilder.forecasts](mapbuilder/mapbuilder.forecasts.md): archived wind forecasts for a map (Open-Meteo Previous Runs, `lead_day`)
+- [mapbuilder.ecmwf_forecasts](mapbuilder/mapbuilder.ecmwf_forecasts.md): archived ECMWF wind, gust and wave forecasts (optionally currents) for a map (ECMWF Open Data, `--provider ecmwf`)
 - [mapbuilder.cli](mapbuilder/mapbuilder.cli.md): the `sailor-map` command
 - [mapbuilder.copernicus](mapbuilder/mapbuilder.copernicus.md): bulk provider, ERA5 (CDS) and Copernicus Marine box downloads for large maps
 

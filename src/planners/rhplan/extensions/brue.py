@@ -141,7 +141,7 @@ class BRUEPolicy(MDPPolicy):
         V, pi = solve_safety(model)
         delta = ctx.sc.plan_delta
         lowest = float(1.0 - V[0, s0[1], s0[2]])
-        aborted = self._aborted or bool(V[0, s0[1], s0[2]] < 1.0 - delta)
+        aborted = (self._aborted and ctx.sc.abort_final) or bool(V[0, s0[1], s0[2]] < 1.0 - delta)
         self._model, self._sampler = model, _RowSampler(model)
         plan = WindowPlan(model.issue, delta, s0, V, pi, mu=self.mu, aborted=aborted, method="brue",
                           reason=f"bound cannot be met: lowest loss probability {lowest:.4f} > delta = {delta}"

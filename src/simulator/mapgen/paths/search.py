@@ -60,10 +60,10 @@ class _Lattice:
         ti = env.time_index(t_s)
         if ti not in self._bad:
             self._bad[ti] = v.hazard_grid(env.wind_gusts[ti], base=False) > self.hazard_max
-        h = env.half_extent_km
-        ix, iy = int((x + h) // env.cell_km), int((y + h) // env.cell_km)
-        n = env.x_km.size
-        return bool(self._bad[ti][min(max(iy, 0), n - 1), min(max(ix, 0), n - 1)])
+        h, hy = env.half_extent_km, env.half_extent_y_km
+        ix, iy = int((x + h) // env.cell_km), int((y + hy) // env.cell_km)
+        nx, ny = env.x_km.size, env.y_km.size
+        return bool(self._bad[ti][min(max(iy, 0), ny - 1), min(max(ix, 0), nx - 1)])
 
     def xy(self, node):
         return (float(self.env.x_km[0]) + node[1] * self.step, float(self.env.y_km[0]) + node[0] * self.step)

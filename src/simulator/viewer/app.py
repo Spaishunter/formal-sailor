@@ -99,7 +99,8 @@ class Viewer:
         try:
             from ..mapbuilder.grid import GridSpec
             self._grid = GridSpec.from_attrs(self.env.ds.attrs, cell_km=self.env.cell_km,
-                                             size=self.env.x_km.size)
+                                             size=self.env.x_km.size,
+                                             size_y=self.env.y_km.size)
         except (KeyError, ValueError):
             pass
 
@@ -200,9 +201,9 @@ class Viewer:
         self.risk_mesh = ax.pcolormesh(e.x_km, e.y_km, np.ma.masked_all(e.land.shape),
                                        shading="nearest", cmap="Reds", vmin=0, vmax=0.1,
                                        alpha=0.55, zorder=2)
-        h = e.half_extent_km
-        edges = np.linspace(-h, h, e.x_km.size + 1)
-        segs = ([[(x, -h), (x, h)] for x in edges] + [[(-h, y), (h, y)] for y in edges])
+        h, hy = e.half_extent_km, e.half_extent_y_km
+        xs, ys = np.linspace(-h, h, e.x_km.size + 1), np.linspace(-hy, hy, e.y_km.size + 1)
+        segs = ([[(x, -hy), (x, hy)] for x in xs] + [[(-h, y), (h, y)] for y in ys])
         self.grid_lines = LineCollection(segs, colors="black", linewidths=0.3, alpha=0.4,
                                          zorder=2)
         ax.add_collection(self.grid_lines)
@@ -542,9 +543,10 @@ class Viewer:
 
         x, y = sim.x_km, sim.y_km
         half = ZOOM_HALF_KM if self.zoomed else e.half_extent_km
+        half_y = ZOOM_HALF_KM if self.zoomed else e.half_extent_y_km
         cx, cy = (x, y) if self.zoomed else (0.0, 0.0)
         self.ax.set_xlim(cx - half, cx + half)
-        self.ax.set_ylim(cy - half, cy + half)
+        self.ax.set_ylim(cy - half_y, cy + half_y)
         size = 2 * half * 0.025
         r = 2 * half * 0.08
 

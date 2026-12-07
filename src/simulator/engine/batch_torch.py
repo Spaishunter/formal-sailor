@@ -58,11 +58,11 @@ class TorchBatchSim:
     # --- pieces mirroring BatchSim ------------------------------------------------------
     def _cells(self, x, y, margin: float):
         torch = self.torch
-        h, c = self.env.half_extent_km, self.env.cell_km
-        e = h - margin
-        inside = (x >= -e) & (x <= e) & (y >= -e) & (y <= e)
+        h, hy, c = self.env.half_extent_km, self.env.half_extent_y_km, self.env.cell_km
+        e, ey = h - margin, hy - margin
+        inside = (x >= -e) & (x <= e) & (y >= -ey) & (y <= ey)
         ix = torch.clamp(torch.floor((x + h) / c).long(), 0, self.nx - 1)
-        iy = torch.clamp(torch.floor((y + h) / c).long(), 0, self.ny - 1)
+        iy = torch.clamp(torch.floor((y + hy) / c).long(), 0, self.ny - 1)
         return iy, ix, inside
 
     def _sample(self, t, iy, ix):
@@ -161,7 +161,7 @@ class TorchBatchSim:
             nr = near_land_raster(np.asarray(self.water.cpu()).reshape(self.ny, self.nx),
                                   self.env.cell_km, land_margin_km, margin_exempt)
             near = torch.as_tensor(nr.reshape(-1), device=self.device)
-            sub, hx, nfx = NEAR_LAND_SUB, self.env.half_extent_km, nr.shape[1]
+            sub, hx, hy, nfx = NEAR_LAND_SUB, self.env.half_extent_km, self.env.half_extent_y_km, nr.shape[1]
         for _ in range(int(round(duration_s / self.dt_s))):
             s = self._sample(t, iy, ix)
             wind_from = torch.rad2deg(torch.atan2(s["wind_from_e"], s["wind_from_n"])) % 360.0
@@ -201,7 +201,7 @@ class TorchBatchSim:
             speed = torch.where(entered, zeros, speed)
             ground = ~self.water[cy * self.nx + cx]
             if near is not None:
-                fy = torch.clamp(torch.floor((y + hx) / self.env.cell_km * sub).long(), 0, self.ny * sub - 1)
+                fy = torch.clamp(torch.floor((y + hy) / self.env.cell_km * sub).long(), 0, self.ny * sub - 1)
                 fx = torch.clamp(torch.floor((x + hx) / self.env.cell_km * sub).long(), 0, nfx - 1)
                 ground = ground | near[fy * nfx + fx]
             st = torch.where(damage >= 1.0, DESTROYED,

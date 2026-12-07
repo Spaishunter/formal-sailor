@@ -1,0 +1,66 @@
+{
+  "comment": "Atlantic leg into the Mediterranean in the storm train of late January 2026 (waves 6-9.6 m, gusts over 20 m/s, 21 Jan - 7 Feb): depart Ponta Delgada (Sao Miguel, Azores), sail ~2,100 km east through the Strait of Gibraltar to a checkpoint in the Alboran Sea (36.0 N 3.5 W). One way: the mission ends at the checkpoint. Map data/maps/atlantic_med_jan26_tall.nc (150 x 100 cells of 15 km, centre 36.8 N 14.4 W, lat 29.5-43.6 N: twice the height of atlantic_med_jan26.nc, so the drone has room to dodge the storms north or south). Real ECMWF IFS forecasts of wind, gusts and wave height/direction (data/maps/atlantic_med_jan26_tall_forecasts_ecmwf.nc, sailor-map forecasts --provider ecmwf); wave period, swell and currents synthetic.",
+  "base_xy_km": [
+    -997.5,
+    157.5
+  ],
+  "checkpoints": [
+    {
+      "x_km": 982.5,
+      "y_km": -37.5
+    }
+  ],
+  "name": "Azores to the Alboran Sea through the Strait of Gibraltar, Jan 2026 storms (real ECMWF forecasts; 150 x 100 x 15 km, 28-day missions, 1-day windows)",
+  "checkpoint_pass_km": 1.0,
+  "checkpoint_radius_km": 0.0,
+  "step_hours": 1,
+  "window_days": 1,
+  "replan_hours": 24,
+  "max_days": 28,
+  "n_headings": 16,
+  "samples_side": 3,
+  "edge_margin_km": null,
+  "land_margin_km": null,
+  "est_dt_s": 300.0,
+  "base_repair": true,
+  "delta": 0.05,
+  "synth_delta": 0.03,
+  "budget": "per_window",
+  "time_discount": 0.995,
+  "terminal_weight": 0.5,
+  "method": "lagrange",
+  "forecast": {
+    "kind": "archive",
+    "seed": 0,
+    "wind_speed_sd": [
+      0.05,
+      0.05
+    ],
+    "wind_dir_sd_deg": [
+      5.0,
+      5.0
+    ],
+    "wave_sd": [
+      0.05,
+      0.05
+    ],
+    "current_sd_mps": [
+      0.03,
+      0.03
+    ],
+    "timing_sd_h_per_day": 2.0,
+    "corr_h": 12.0,
+    "spatial": 0.5,
+    "archive": "data/maps/atlantic_med_jan26_tall_forecasts_ecmwf.nc"
+  },
+  "test": [
+    "2026-01-19",
+    "2026-01-23"
+  ],
+  "start_every_h": 24,
+  "vessel": "saildrone",
+  "dt_s": 60.0,
+  "coarsen": false,
+  "late_step_hours": [],
+  "naive_navigation": ""
+}

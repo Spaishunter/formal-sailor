@@ -82,6 +82,9 @@ class RHScenario:
     delta: float = 0.05                 # loss bound per window (or per mission, "carry")
     synth_delta: float | None = None    # synthesise with this (a safety margin); None = delta
     budget: str = "per_window"          # "per_window" or "carry"
+    #: True: the first aborted window ends the mission's planning (every later window sails
+    #: pi_safe). False: an abort lasts for its window; the next replan tries the mission again
+    abort_final: bool = False
     time_discount: float = 0.995        # per step_hours: prefer reaching checkpoints sooner
     terminal_weight: float = 0.5        # weight of the end-of-window progress value
     time_weight: float = 0.0            # step-time penalty weight w_t in J - w_t*E[T]/H - mu*Pr(lost)
@@ -115,7 +118,7 @@ class RHScenario:
     #: missing here costs a rebuild of the cached models, never a stale one
     #: (``test_only_model_fields_reach_the_window_mdp`` checks that none of these is read)
     NOT_MODEL: ClassVar[frozenset[str]] = frozenset({
-        "name", "delta", "synth_delta", "budget", "time_discount", "terminal_weight", "time_weight",
+        "name", "delta", "synth_delta", "budget", "abort_final", "time_discount", "terminal_weight", "time_weight",
         "progress_mode", "method", "test", "start_every_h", "max_days", "dt_s", "true_damage"})
 
     # --- derived ------------------------------------------------------------------
@@ -322,6 +325,7 @@ SETTING_NOTES = {
     "time_discount": "discount of the mission value per step: below 1 prefers reaching checkpoints sooner",
     "time_weight": "penalty on the expected time in the plan objective",
     "delta": "bound on the loss probability per window",
+    "abort_final": "true: the first aborted window ends the mission's planning; false: an abort lasts one window",
 }
 
 

@@ -39,7 +39,7 @@ def draw_marks(ax, checkpoints, base=None, ms: float = 11, numbers: bool = True,
 
 def draw_land(ax, env, vmax: float = 1.5, **kw) -> None:
     """Land cells in grey, water transparent."""
-    ax.imshow(np.where(env.land, 1.0, np.nan), origin="lower", extent=map_extent(env.half_extent_km),
+    ax.imshow(np.where(env.land, 1.0, np.nan), origin="lower", extent=map_extent(env.half_extent_km, env.half_extent_y_km),
               cmap="Greys", vmin=0, vmax=vmax, **kw)
 
 

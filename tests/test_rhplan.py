@@ -1282,7 +1282,7 @@ def test_model_cache_key_covers_every_field_but_the_declared_ones(small, season)
     assert RHScenario.NOT_MODEL <= names
     assert set(sc.model_key()) == names - RHScenario.NOT_MODEL
     key = lambda s: ModelStore(make_forecaster(season, s.forecast), rs, s).settings()
-    others = dict(name="other", delta=0.01, synth_delta=0.02, budget="carry", time_discount=0.9,
+    others = dict(name="other", delta=0.01, synth_delta=0.02, budget="carry", abort_final=True, time_discount=0.9,
                   terminal_weight=0.1, time_weight=1.0, progress_mode="none", method="lp",
                   test=("2025-01-01", "2025-01-02"), start_every_h=48, max_days=5.0, dt_s=30.0,
                   true_damage={"damage_gust_coeff": 1.0})
@@ -1446,3 +1446,67 @@ def test_subgoal_mode_plans_and_reports_progress(small):
     with pytest.raises(ValueError, match="subgoal_km"):
         sc.replace(subgoal_km=-1.0).check()
     assert RHScenario.from_dict({**sub.to_dict()}).subgoal_km == 10.0
+
+
+def test_torch_batch_matches_numpy_on_a_rectangular_map(season):
+    """The GPU copy of the physics uses the north-south extent for y too (map 2:1)."""
+    torch = _torch_or_skip()
+    from simulator.engine.batch_torch import TorchBatchSim
+    ny = season.sizes["y"] // 2
+    ds = season.isel(y=slice(0, ny))
+    ds = ds.assign_coords(y=ds.y - float(ds.y.mean()))
+    env = Environment(ds)
+    assert env.half_extent_y_km < env.half_extent_km
+    water = ~env.land & np.isfinite(env.wave_height).all(0)
+    v = VESSELS["saildrone"]
+    iy, ix = np.argwhere(water)[5]
+    t, x, y, hd, d = _batch_inputs(env, water)
+    kw = dict(roll_damage=False, edge_margin_km=1.0, land_margin_km=1.0)
+    a = BatchSim(env, v, water, (iy, ix), 300).run(t, x, y, hd, d, 3 * 3600, None, **kw)
+    b = TorchBatchSim(env, v, water, (iy, ix), 300, device="cpu").run(t, x, y, hd, d, 3 * 3600, **kw)
+    assert ((a.status == b.status) & (a.iy == b.iy) & (a.ix == b.ix)).all()
+    np.testing.assert_allclose(b.y_km, a.y_km, atol=1e-9)
+
+
+@pytest.mark.parametrize("final", [False, True])
+def test_an_abort_lasts_one_window_unless_abort_final(final):
+    """Scripted windows: the bound fails on the 2nd replan only. With abort_final the
+    policy sails pi_safe ever after; without, it plans the mission again on the 3rd."""
+    from types import SimpleNamespace
+
+    class Plan(SimpleNamespace):
+        pass
+
+    def plan(aborted, reason=""):
+        return Plan(aborted=aborted, reason=reason, delta=0.03, mu=0.0, pr_mis=0.5, pr_lost=0.0,
+                    pr_lost_exec=0.0, pr_progress=0.0, pr_progress_exec=0.0, lowest_loss=0.0,
+                    value=0.0, cost={}, J_steps=None)
+
+    class Session:
+        def __init__(self):
+            self.script, self.calls = [False, True, False, False], []
+
+        def plan(self, when, s0, delta, values=False):
+            self.calls.append("plan")
+            return plan(self.script[len(self.calls) - 1], "bound cannot be met")
+
+        def safe_plan(self, when, s0, delta, reason):
+            self.calls.append("safe")
+            return plan(True, reason)
+
+    session = Session()
+    ctx = SimpleNamespace(session=session, issue=None, log=[], windows=[],
+                          sc=RHScenario(base_xy_km=(0.0, 0.0), checkpoints=(), abort_final=final, delta=0.03))
+    pol = RHPolicy()
+    for i in range(4):
+        pol.replan(ctx, SimpleNamespace(k=0, d=0, c=-1, step=24 * i))
+    aborted = [w.aborted for w in ctx.windows]
+    if final:
+        assert session.calls == ["plan", "plan", "safe", "safe"]
+        assert aborted == [False, True, True, True] and pol.aborted
+        assert [m for _, m in ctx.log] == ["abort: bound cannot be met"]
+    else:
+        assert session.calls == ["plan"] * 4
+        assert aborted == [False, True, False, False] and not pol.aborted
+        assert [m for _, m in ctx.log] == ["abort: bound cannot be met",
+                                           "resume: the window meets the bound again"]
