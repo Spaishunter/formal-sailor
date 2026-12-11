@@ -24,6 +24,7 @@ dependencies = [
 [project.optional-dependencies]
 dev = ["pytest>=8", "responses>=0.25", "pymdptoolbox>=4.0b3"]
 copernicus = ["copernicusmarine>=2.0", "cdsapi>=0.7.4"]
+ecmwf = ["eccodes>=2.37"]   # sailor-map forecasts --provider ecmwf: decodes the ECMWF Open Data GRIB2 (the wheel bundles the library)
 gpu = ["torch>=2.2"]   # GPU rollouts for the receding-horizon planner (CUDA, Apple MPS; Intel Arc needs the XPU build, see utils.device docs)
 report = ["jupyter>=1.0"]   # Quarto reports with Python cells (doc/reports/improvements)
 eval = ["pydantic>=2", "pyyaml>=6", "polars>=1.0", "jupyter>=1.0"]   # eval-policy (simulator.evaluation); the PDF also needs the quarto binary

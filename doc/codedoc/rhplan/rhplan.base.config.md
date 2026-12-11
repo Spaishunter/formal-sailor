@@ -42,6 +42,7 @@ Frozen dataclass; `RHScenario.load(path)`, `from_dict` (rejects unknown keys, ig
 | `delta` | 0.05 | loss bound |
 | `synth_delta` | None | bound used for synthesis (safety margin); None = `delta`; `plan_delta` |
 | `budget` | `per_window` | `per_window`: δ per window (union bound N δ); `carry`: one budget for the mission, each window gets what is left |
+| `abort_final` | false | false: an abort (V_safe(s0) < 1 − δ) lasts for its window, the next replan plans the mission again; true: the first abort ends the mission's planning, every later window sails π_safe (the behaviour before 2026-12-06) |
 | `time_discount` | 0.995 | γ per `step_hours` in the objective J (a late step twice as long discounts γ²) |
 | `terminal_weight` | 0.5 | weight θ of the end-of-window progress value (< 1, the value of *done*) |
 | `time_weight` | 0.0 | step-time penalty weight w_t in J − (w_t / H)·E[T] − μ·Pr(lost) |
@@ -63,7 +64,7 @@ Derived: `subgoal_leg_km` (`subgoal_km` or its automatic value), `window_hours`,
 Every field changes the window MDP, and so belongs to the model cache key ([rhplan.base.planner › ModelStore](rhplan.base.planner.md#modelstore)), except those in the class constant `NOT_MODEL`:
 
 - `name`;
-- the objective and risk settings: `delta`, `synth_delta`, `budget`, `time_discount`, `terminal_weight`, `time_weight`, `progress_mode`, `method`;
+- the objective and risk settings: `delta`, `synth_delta`, `budget`, `abort_final`, `time_discount`, `terminal_weight`, `time_weight`, `progress_mode`, `method`;
 - the mission starts and time limit: `test`, `start_every_h`, `max_days`;
 - the simulator-only settings: `dt_s`, `true_damage`.
 
@@ -93,7 +94,7 @@ The `forecast` field: a `ForecastSpec` of [planners.utils.forecast](../planners-
 
 ## Tests
 
-`test_scenario_round_trip`, `test_carry_budget_shrinks_the_window_bound`, `test_scenario_damage_overrides_round_trip_and_split_model_from_truth`, `test_only_model_fields_reach_the_window_mdp`, `test_model_cache_key_covers_every_field_but_the_declared_ones`, `test_view_describes_the_scenario_settings`. See [testing](../reference/testing.md).
+`test_scenario_round_trip`, `test_carry_budget_shrinks_the_window_bound`, `test_scenario_damage_overrides_round_trip_and_split_model_from_truth`, `test_only_model_fields_reach_the_window_mdp`, `test_model_cache_key_covers_every_field_but_the_declared_ones`, `test_an_abort_lasts_one_window_unless_abort_final`, `test_view_describes_the_scenario_settings`. See [testing](../reference/testing.md).
 
 ## Related
 

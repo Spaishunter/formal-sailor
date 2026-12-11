@@ -34,7 +34,7 @@ class BestPaths:
     def run(self) -> dict:
         """{map id: {departure: {hours, wait_h, events, xy}}} (``hours`` None: no safe route
         fits in the time limit); also ``out/bestpaths.json``."""
-        known = {tm.name: tm for tm in behaviour_maps()}
+        known = {tm.name: tm for tm in behaviour_maps(opt_in=True)}
         files = self.folder.maps()
         out: dict[str, dict] = {}
         for spec in self.cfg.maps:

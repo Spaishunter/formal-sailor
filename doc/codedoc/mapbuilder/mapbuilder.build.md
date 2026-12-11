@@ -20,7 +20,7 @@ build_map(start, end, lat, lon, cell_km, size, step_hours=1, *,
           out=None, data_dir="data", cache_path=None, land_threshold=0.5,
           batch_size=100, budget=None, session=None, dry_run=False,
           log=print, today=None, provider="open-meteo", cds_client=None,
-          cmems_subset=None) -> xr.Dataset | None
+          cmems_subset=None, size_y=None) -> xr.Dataset | None
 ```
 
 The positional parameters are the same as the CLI options of `sailor-map build` ([mapbuilder.cli](mapbuilder.cli.md)).
@@ -29,7 +29,8 @@ The positional parameters are the same as the CLI options of `sailor-map build` 
 |---|---|
 | `start`, `end` | `date`, `datetime` or `"YYYY-MM-DD"`; inclusive; UTC |
 | `lat`, `lon` | map centre |
-| `cell_km`, `size` | cell size and N |
+| `cell_km`, `size` | cell size and N (the columns of a rectangular map) |
+| `size_y` | rows of a rectangular map, N wide × `size_y` high; None (default) = square |
 | `step_hours` | time step, at least 1 (see [Time step](#time-step)) |
 | `out` | output path; default `data_dir/maps/<BuildParams.default_filename()>`, with `_copernicus` before `.nc` for that provider |
 | `data_dir` | root for `maps/` and `cache/` |
@@ -65,7 +66,7 @@ There is no loader here any more: every component, the map builder's own `previe
 
 ### BuildParams
 
-Frozen dataclass of the inputs. `as_dict()` gives the content of the `build_params` attribute, and `default_filename()` gives `map_{lat:+.2f}_{lon:+.2f}_{cell_km}km_N{size}_{YYYYMMDD}-{YYYYMMDD}_{step}h.nc`.
+Frozen dataclass of the inputs. `as_dict()` gives the content of the `build_params` attribute, and `default_filename()` gives `map_{lat:+.2f}_{lon:+.2f}_{cell_km}km_N{size}[x{size_y}]_{YYYYMMDD}-{YYYYMMDD}_{step}h.nc`.
 
 ### Other names
 

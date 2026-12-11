@@ -130,9 +130,9 @@ def write_grib1(path, fc_env, geo: MapGeo, d_deg: float | None = None, every_h: 
     lons = lon_w + np.arange(int(round((lon_e - lon_w) / d)) + 1) * d
     LON, LAT = np.meshgrid(lons, lats)
     x, y = geo.grid.project(LAT, LON)
-    half = fc_env.half_extent_km
+    half, half_y = fc_env.half_extent_km, fc_env.half_extent_y_km
     ix = np.clip(np.floor((x + half) / c).astype(int), 0, fc_env.x_km.size - 1)
-    iy = np.clip(np.floor((y + half) / c).astype(int), 0, fc_env.y_km.size - 1)
+    iy = np.clip(np.floor((y + half_y) / c).astype(int), 0, fc_env.y_km.size - 1)
     issue = fc_env.times[0]
     with open(path, "wb") as f:
         for k in range(0, fc_env.times.size, every_h):

@@ -1,0 +1,46 @@
+# The two Florida storms on 100 x 100 x 5 km maps (data/maps/florida_*_n100.nc), checkpoints in the
+# storm cores (scenarios rh_florida_*_n100_gfs.json). Metrics and report settings as eval_maps.yaml.
+forecast_per_seed: true
+metrics:
+- success_rate
+- loss_rate
+- time_to_goal
+- path_length
+- checkpoint_hits
+- final_damage
+- mean_sog
+- nogo_time
+report:
+  title: The two Florida storms on 500 km maps, checkpoints in the storm cores
+  author: formal-sailor
+  worst_k: 5
+  worst_by: checkpoint_hits
+maps:
+- id: florida_imelda_n100
+  description: 'storm survival in the core of Imelda (100 x 100 cells of 5 km, 500 km): from Ponce Inlet 381 km
+    east to 29.4 N 77.0 W, where the storm brings waves of 7.1 m and gusts of 32 m/s on 30 Sep 2025, and back; the
+    first departure (28 Sep) arrives about when the storm peaks there. ERA5 + Copernicus Marine, archived GFS forecasts.'
+  source: data/maps/florida_imelda_n100.nc
+  time_limit_h: 168
+  seeds: 0..9
+  starts:
+  - 2025-09-28T00:00
+  - 2025-09-27T00:00
+  - 2025-09-29T00:00
+  - 2025-09-26T00:00
+  scenario: data/scenarios/rh_florida_imelda_n100_gfs.json
+  sha256: f4b70d5a1122dcf1bec9eaf358a04a2cb001155eca1f6e9a3d02fa7221ee6509
+- id: florida_jan_gale_n100
+  description: 'storm survival in the core of the January 2025 cold-front gale (100 x 100 cells of 5 km, 500 km):
+    from Ponce Inlet 387 km to 30.6 N 77.3 W, waves of 5.4 m and gusts of 26 m/s on 22 Jan, and back; the first
+    departure (20 Jan) arrives about when the gale peaks there. ERA5 + Copernicus Marine, archived GFS forecasts.'
+  source: data/maps/florida_jan_gale_n100.nc
+  time_limit_h: 168
+  seeds: 0..9
+  starts:
+  - 2025-01-20T00:00
+  - 2025-01-21T00:00
+  - 2025-01-19T00:00
+  - 2025-01-18T00:00
+  scenario: data/scenarios/rh_florida_jan_gale_n100_gfs.json
+  sha256: bd02eb48f2f8b8966813fc1b1d2caf5728ebe662212285fff472b7ff4edbbe23

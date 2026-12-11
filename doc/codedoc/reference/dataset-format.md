@@ -96,7 +96,7 @@ Sources: `meteofrance_wave`, `meteofrance_currents`. Values are **NaN on land ce
 
 | Attribute | Content |
 |---|---|
-| `title`, `format_version`, `Conventions` | `formal-sailor map`, `2`, `CF-1.10` |
+| `title`, `format_version`, `Conventions` | `formal-sailor map`, `3`, `CF-1.10` (3: maps can be rectangular, `grid_size_y`; a version-2 map reads the same) |
 | `provider` | `open-meteo` or `copernicus` ([mapbuilder.build › build_map](../mapbuilder/mapbuilder.build.md#build_map)) |
 | `build_params` | JSON: start, end, lat, lon, cell_km, size, step_hours, land_threshold |
 | `time_step_hours` | int |
@@ -107,11 +107,11 @@ Sources: `meteofrance_wave`, `meteofrance_currents`. Values are **NaN on land ce
 | `uv_convention` | u/v are geographic east/north components of the motion |
 | `attribution`, `license` | Open-Meteo, CC BY 4.0 ([open-meteo › Attribution](open-meteo.md#attribution)); for Copernicus maps the C3S/ERA5 and Copernicus Marine credits and licences ([mapbuilder.copernicus › Functions](../mapbuilder/mapbuilder.copernicus.md#functions)) |
 | `grid_projection`, `grid_crs_proj4`, `grid_crs_wkt` | projection |
-| `grid_centre_lat`, `grid_centre_lon`, `grid_cell_km`, `grid_size`, `grid_extent_km`, `grid_index_convention` | grid geometry ([mapbuilder.grid › GridSpec](../mapbuilder/mapbuilder.grid.md#gridspec)) |
+| `grid_centre_lat`, `grid_centre_lon`, `grid_cell_km`, `grid_size`, `grid_extent_km`, `grid_index_convention`, and on a rectangular map `grid_size_y`, `grid_extent_y_km` (`grid_size` is then the columns, x) | grid geometry ([mapbuilder.grid › GridSpec](../mapbuilder/mapbuilder.grid.md#gridspec)) |
 
 JSON attributes are strings: `json.loads(ds.attrs["fill_report"])`.
 
 ## Room for later components
 
-- **Forecast layer:** a sibling file `<map>_forecasts.nc` with the same `time`, `y`, `x` and grid attributes and a `lead_day` dimension: `wind_speed`, `wind_direction`, `wind_gusts`, `wind_u`, `wind_v` `[lead_day, time, y, x]` ([mapbuilder.forecasts › The archive file](../mapbuilder/mapbuilder.forecasts.md#the-archive-file)). The map file itself is unchanged (no `FORMAT_VERSION` bump).
+- **Forecast layer:** a sibling file `<map>_forecasts.nc` with the same `time`, `y`, `x` and grid attributes and a `lead_day` dimension: `wind_speed`, `wind_direction`, `wind_gusts`, `wind_u`, `wind_v` `[lead_day, time, y, x]` ([mapbuilder.forecasts › The archive file](../mapbuilder/mapbuilder.forecasts.md#the-archive-file)). The ECMWF archive `<map>_forecasts_ecmwf.nc` adds `wave_height`, `wave_direction` and optionally the four current variables ([mapbuilder.ecmwf_forecasts](../mapbuilder/mapbuilder.ecmwf_forecasts.md#the-archive-file)). The map file itself is unchanged (no `FORMAT_VERSION` bump).
 - **Storm cells:** can be derived on load from `wind_speed`, `wind_gusts` and `wave_height`; there is no need to store them unless thresholds are fixed. See [roadmap › Storm cells](../guides/roadmap.md#storm-cells).

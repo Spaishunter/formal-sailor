@@ -557,3 +557,28 @@ def test_concat_rejoins_split_maps():
     assert (out.land_mask.values == ds.land_mask.values).all()
     with pytest.raises(ValueError):
         concat_maps([ds.isel(time=slice(0, 10)), ds.isel(time=slice(20, 30))])
+
+
+def test_rectangular_map_engine_and_batch_agree():
+    """A map wider than high (x 12, y 5): cell lookup, bounds and the batch copy of the
+    physics use the north-south extent for y."""
+    ds = calm(synthetic_map(size=12, cell_km=5.0, hours=24), wind=7.0).isel(y=slice(3, 8))
+    ds = ds.assign_coords(y=ds.y - float(ds.y.mean()))
+    env = Environment(ds)
+    assert (env.half_extent_km, env.half_extent_y_km) == (30.0, 12.5)
+    assert env.extent == [-30.0, 30.0, -12.5, 12.5]
+    assert env.cell_of(-29.0, -12.0) == (0, 0, True)
+    assert env.cell_of(29.0, 12.0) == (4, 11, True)
+    assert env.cell_of(0.0, 20.0)[2] is False                # inside the x extent, off the map in y
+    by, bx = _water_cell(env)
+    x0, y0 = float(env.x_km[bx]), float(env.y_km[by])
+    for heading in (0.0, 90.0, 200.0):
+        sim = Simulation(env, Saildrone(heading_deg=heading), start_xy=(x0, y0), dt_s=60, seed=0)
+        sim.run(40)
+        b = BatchSim(env, Saildrone, ~env.land, None, 60).run(
+            np.array([0.0]), np.array([x0]), np.array([y0]), np.array([heading]), np.array([0.0]),
+            40 * 60, np.random.default_rng(0), speed0=0.0)
+        assert (b.status[0] == ALIVE) == sim.running
+        if sim.running:
+            assert b.x_km[0] == pytest.approx(sim.x_km, abs=1e-6)
+            assert b.y_km[0] == pytest.approx(sim.y_km, abs=1e-6)

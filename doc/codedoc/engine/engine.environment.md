@@ -22,7 +22,7 @@ Wraps a map dataset ([dataset-format](../reference/dataset-format.md)) so the si
 | `sample(t_s, x_km, y_km) -> EnvSample` | conditions at seconds `t_s` after the first time step, at a position in km from the map centre |
 | `cell_of(x_km, y_km) -> (iy, ix, in_bounds)` | cell index; out-of-bounds positions are clamped to the edge cell and `in_bounds` is False |
 | `time_at(t_s)`, `time_index(t_s)`, `seconds_since_start(when)` | conversions between simulation seconds, `datetime64` and the time index (step at or before `t_s`) |
-| `duration_s`, `half_extent_km`, `cell_km` | geometry and time span |
+| `duration_s`, `half_extent_km`, `half_extent_y_km`, `extent`, `cell_km` | geometry and time span: half the west-east and the north-south extent (equal on a square map; every bounds check uses `half_extent_y_km` for y), `extent` = `[-hx, hx, -hy, hy]` for `imshow` |
 | `land` | bool `[y, x]`, the dataset's `land_mask` |
 | `attribution` | the dataset's `attribution` attribute, shown by the viewer; for a dataset without one the map builder's Open-Meteo credit (`ATTRIBUTION`, imported from [mapbuilder.sources](../mapbuilder/mapbuilder.sources.md)) |
 | `wind_speed`, `wave_height`, `current_u`, … | the raw arrays `[time, y, x]` (read-only use) |

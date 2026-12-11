@@ -18,7 +18,7 @@ Import from the module, e.g. `from simulator.utils.maps import load_map`. The pa
 | Module | Contents | Used by |
 |---|---|---|
 | [utils.angles](utils.angles.md) | `bearing_deg(east, north)`, `wrap180`, `angle_diff(a, b)`, `to_components`, `direction_to_uv`, `uv_to_speed_dir` | engine, map builder, both planners |
-| [utils.maps](utils.maps.md) | `load_map(path)`, `concat_maps(maps)`, `centred_axis(size, cell_km)`, `hourly_times(start, hours)`, `map_extent(half_extent_km)`, `sha256_file(path)` | viewer, both planners, evaluation, mapgen, map builder |
+| [utils.maps](utils.maps.md) | `load_map(path)`, `concat_maps(maps)`, `centred_axis(size, cell_km)`, `hourly_times(start, hours)`, `map_extent(half_extent_km, half_extent_y_km=None)`, `sha256_file(path)` | viewer, both planners, evaluation, mapgen, map builder |
 | [utils.timeutil](utils.timeutil.md) | `period_mask(times, (start, end))`, `minute_str(t)` | both planners, evaluation report |
 | [utils.stats](utils.stats.md) | `wilson(k, n)`, `week_bootstrap(values, weeks)`, `by_level_and_controller`, `start_weeks`, `lost_reasons` | [planner.evaluate](../planner/planner.evaluate.md), [rhplan.pipeline](../rhplan/rhplan.pipeline.md) |
 | [utils.navigation](utils.navigation.md) | `best_vmg_heading(sim, target_xy)`, `hold_into_wind(sim)`, `crab_heading(vessel, sample, course)`, `track_length_km(x, y)` | both planners' controllers, mapgen best paths, evaluation metrics, multi-policy viewer |

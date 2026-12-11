@@ -86,8 +86,11 @@ class MDPPolicy(Policy):
         was_aborted = self._aborted
         self.plan = plan = self.window_plan(ctx, s, s0)
         if plan.aborted and not was_aborted:
-            self._aborted = True
             ctx.log.append((s.step * ctx.sc.step_hours, f"abort: {plan.reason}"))
+        elif was_aborted and not plan.aborted:
+            ctx.log.append((s.step * ctx.sc.step_hours, "resume: the window meets the bound again"))
+        # final aborts (abort_final) stay; otherwise an abort lasts for its window
+        self._aborted = plan.aborted or (was_aborted and ctx.sc.abort_final)
         # c: the drone's cell, -1 outside the MDP cells (the plan is then made from cell 0)
         ctx.windows.append(WindowRecord(issue=minute_str(ctx.issue), step=s.step, k=s.k, d=s.d, c=s.c,
                                         delta=plan.delta, mu=plan.mu, pr_mis=plan.pr_mis, pr_lost=plan.pr_lost,
@@ -174,7 +177,7 @@ class RHPolicy(MDPPolicy):
 
     def window_plan(self, ctx, s, s0):
         delta = self.window_delta(ctx.sc)
-        if self._aborted:
+        if self._aborted and ctx.sc.abort_final:
             return ctx.session.safe_plan(ctx.issue, s0, delta, "aborted earlier")
         return ctx.session.plan(ctx.issue, s0, delta, values=self.record_plans)
 

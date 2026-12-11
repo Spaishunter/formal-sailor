@@ -37,7 +37,7 @@ def value_maps(env: Environment, rs: ResolvedScenario, V_ret0: np.ndarray, p: fl
     """V_ret*(t = 0) for every weather level (rows) and damage level (columns),
     with the recoverable region R_p outlined."""
     fig, axes = plt.subplots(3, 4, figsize=(11, 8.4), constrained_layout=True)
-    ext = map_extent(env.half_extent_km)
+    ext = map_extent(env.half_extent_km, env.half_extent_y_km)
     for w in range(3):
         for d in range(4):
             ax = axes[w, d]
@@ -60,7 +60,7 @@ def region_compare(env: Environment, rs: ResolvedScenario, Rp: np.ndarray, AS: n
                    p: float, path: Path) -> None:
     """R_p against the almost-sure region (damage 0, each weather level)."""
     fig, axes = plt.subplots(1, 3, figsize=(10, 3.6), constrained_layout=True)
-    ext = map_extent(env.half_extent_km)
+    ext = map_extent(env.half_extent_km, env.half_extent_y_km)
     for w in range(3):
         code = Rp[w, 0].astype(int) + 2 * AS[w, 0].astype(int)
         g = cell_grid(rs, code.astype(float))
@@ -112,9 +112,8 @@ def policy_map(env: Environment, rs: ResolvedScenario, policy: np.ndarray, headi
             ax.scatter(xs[a == K], ys[a == K], s=8, marker="x", color="tab:orange", label="wait")
             ax.scatter(xs[a == K + 1], ys[a == K + 1], s=18, marker="D", color="black", label="dock")
             ax.set_title(f"{LEVELS[w]}, {DAMAGE_LABELS[d]}", fontsize=9)
-            h = env.half_extent_km
-            ax.set_xlim(-h, h)
-            ax.set_ylim(-h, h)
+            ax.set_xlim(-env.half_extent_km, env.half_extent_km)
+            ax.set_ylim(-env.half_extent_y_km, env.half_extent_y_km)
     axes[0, 0].legend(fontsize=7, loc="lower right")
     fig.suptitle(title or f"Policy at step {t}, automaton state {k}", fontsize=10)
     save_figure(fig, path, env, dpi=130)
@@ -123,7 +122,7 @@ def policy_map(env: Environment, rs: ResolvedScenario, policy: np.ndarray, headi
 def tracks(env: Environment, rs: ResolvedScenario, results: list, path: Path, title: str) -> None:
     """Example tracks of several controllers on the same weather."""
     fig, ax = plt.subplots(figsize=(5.6, 5.6), constrained_layout=True)
-    ext = map_extent(env.half_extent_km)
+    ext = map_extent(env.half_extent_km, env.half_extent_y_km)
     ax.imshow(np.hypot(env.current_u[0], env.current_v[0]), origin="lower", extent=ext,
               cmap="Blues", alpha=0.5, interpolation="nearest")
     _decorate(ax, env, rs)
@@ -131,9 +130,8 @@ def tracks(env: Environment, rs: ResolvedScenario, results: list, path: Path, ti
         if r.track is not None and len(r.track):
             ax.plot(r.track[:, 1], r.track[:, 2], color=col, lw=1.2,
                     label=f"{r.controller}: {r.outcome}{', mission' if r.mission else ''}")
-    h = env.half_extent_km
-    ax.set_xlim(-h, h)
-    ax.set_ylim(-h, h)
+    ax.set_xlim(-env.half_extent_km, env.half_extent_km)
+    ax.set_ylim(-env.half_extent_y_km, env.half_extent_y_km)
     ax.legend(fontsize=7, loc="lower right")
     ax.set_title(title, fontsize=9)
     save_figure(fig, path, env, dpi=130)

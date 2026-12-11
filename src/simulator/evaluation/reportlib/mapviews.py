@@ -12,7 +12,6 @@ import polars as pl
 
 from ...engine.saildrone import SaildroneHull
 from ...mapgen.synthetic import is_synthetic
-from ...utils.maps import map_extent
 from ...utils.plotting import credit, draw_land, draw_marks, index_grid
 from ...utils.timeutil import minute_str
 from ..agents import POLICY
@@ -58,8 +57,8 @@ class MapViewsMixin:
     def _frame(self, ax, map_id: str, title: str, small: bool = False) -> None:
         env = self.env(map_id)
         draw_land(ax, env)
-        h = env.half_extent_km
-        ax.set(xlim=(-h, h), ylim=(-h, h), aspect="equal")
+        h, hy = env.half_extent_km, env.half_extent_y_km
+        ax.set(xlim=(-h, h), ylim=(-hy, hy), aspect="equal")
         ax.set_title(title, fontsize=6.5 if small else 8, loc="left", pad=3)
         ax.tick_params(labelsize=5 if small else 6)
         eps = self._eps(map_id)
@@ -191,13 +190,12 @@ class MapViewsMixin:
         in the direction it moves, a small colour bar under the panel labelled ``note``
         (default "steady <name>"). A field without any speed stays white."""
         env = self.env(map_id)
-        h = env.half_extent_km
         u, v = uv
         speed = np.where(env.land, np.nan, np.hypot(u, v))
         cmap, ink = ("Blues", "#08306b") if name == "wind" else ("Greens", "#00441b")
         calm = not np.nanmax(speed) >= 0.02
         top = 1.0 if calm else float(np.nanmax(speed))
-        ax.imshow(speed, origin="lower", extent=map_extent(h), cmap=cmap, vmin=0, vmax=top * 2.2,
+        ax.imshow(speed, origin="lower", extent=env.extent, cmap=cmap, vmin=0, vmax=top * 2.2,
                   alpha=0.6, zorder=0.5)
         step = max(1, env.x_km.size // 9)
         sl = (slice(step // 2, None, step), slice(step // 2, None, step))
@@ -248,8 +246,7 @@ class MapViewsMixin:
         ref = self.reference_mission(map_id)
         ep = None if ref is None else self.episode(POLICY, map_id, *ref)
         env = self.env(map_id)
-        h = env.half_extent_km
-        extent = map_extent(h)
+        extent = env.extent
         for ax in axes.flat:
             ax.set(xticks=[], yticks=[])
         if ep is None or ep.get("status") != "ok":
@@ -299,7 +296,7 @@ class MapViewsMixin:
                     if hit.height:
                         ax.plot(hit["x_km"].to_numpy(), hit["y_km"].to_numpy(), "X", ms=5, mfc="gold",
                                 mec="black", mew=0.6, zorder=8)
-                ax.set(xlim=(-h, h), ylim=(-h, h), aspect="equal")
+                ax.set(xlim=tuple(extent[:2]), ylim=tuple(extent[2:]), aspect="equal")
         for (r, k), ax in np.ndenumerate(axes):
             if (r, k) not in used:
                 ax.axis("off")

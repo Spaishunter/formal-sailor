@@ -24,7 +24,7 @@ def corridor_clear(water: np.ndarray, env, p, q, half_w: float) -> bool:
     """True if a corridor of half-width ``half_w`` (km) from p to q (km) is all
     ``water`` and at least half a cell inside the map. Sampled every quarter cell
     along and across."""
-    c, half = env.cell_km, env.half_extent_km
+    c, half, half_y = env.cell_km, env.half_extent_km, env.half_extent_y_km
     d = np.hypot(q[0] - p[0], q[1] - p[1])
     if d == 0:
         return True
@@ -33,10 +33,10 @@ def corridor_clear(water: np.ndarray, env, p, q, half_w: float) -> bool:
     sides = np.linspace(-half_w, half_w, max(3, int(2 * half_w / (c / 4)) + 1))
     x = p[0] + t[:, None] * ux + sides[None, :] * uy
     y = p[1] + t[:, None] * uy - sides[None, :] * ux
-    if (np.abs(x) > half - c / 2).any() or (np.abs(y) > half - c / 2).any():
+    if (np.abs(x) > half - c / 2).any() or (np.abs(y) > half_y - c / 2).any():
         return False
     ix = np.clip(np.floor((x + half) / c).astype(int), 0, env.x_km.size - 1)
-    iy = np.clip(np.floor((y + half) / c).astype(int), 0, env.y_km.size - 1)
+    iy = np.clip(np.floor((y + half_y) / c).astype(int), 0, env.y_km.size - 1)
     return bool(water[iy, ix].all())
 
 

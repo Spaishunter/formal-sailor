@@ -106,7 +106,7 @@ def test_end_to_end_values_units_and_metadata(tmp_path):
     cds, marine = FakeCDS(), FakeMarine()
     ds, _ = build(tmp_path, cds, marine)
     assert ds.sizes["time"] == 48 and ds.sizes["x"] == 12
-    assert ds.attrs["provider"] == "copernicus" and ds.attrs["format_version"] == "2"
+    assert ds.attrs["provider"] == "copernicus" and ds.attrs["format_version"] == "3"
     assert "Copernicus" in ds.attrs["attribution"]
     assert "weather_code" not in ds
     np.testing.assert_allclose(ds.wind_speed, 5.0, rtol=1e-5)

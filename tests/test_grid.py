@@ -72,3 +72,22 @@ def test_subcell_samples_stay_inside_their_cell():
 def test_invalid_parameters_raise(kwargs):
     with pytest.raises(ValueError):
         GridSpec(26.5, -91.0, **kwargs)
+
+
+def test_rectangular_grid_shapes_extent_and_attrs():
+    g = GridSpec(36.8, -14.4, 15.0, 8, size_y=3)
+    assert (g.nx, g.ny) == (8, 3)
+    assert g.x_km.shape == (8,) and g.y_km.shape == (3,)
+    assert g.extent_km == 120.0 and g.extent_y_km == 45.0
+    lat, lon = g.centres_latlon
+    assert lat.shape == (3, 8) and g.subcell_latlon(2)[0].shape == (3, 8, 4)
+    lat_min, lat_max, lon_min, lon_max = g.bbox
+    assert lat_min <= lat.min() and lat.max() <= lat_max and lon_min <= lon.min() and lon.max() <= lon_max
+    a = g.as_attrs()
+    assert a["grid_size_y"] == 3 and a["grid_extent_y_km"] == 45.0
+    assert GridSpec.from_attrs(a) == g
+    square = GridSpec(36.8, -14.4, 15.0, 8)
+    assert square.ny == 8 and "grid_size_y" not in square.as_attrs()
+    assert GridSpec.from_attrs(square.as_attrs()) == square
+    with pytest.raises(ValueError):
+        GridSpec(36.8, -14.4, 15.0, 8, size_y=0)

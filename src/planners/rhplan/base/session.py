@@ -15,7 +15,7 @@ from __future__ import annotations
 
 import time
 from collections import OrderedDict
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from functools import cached_property
 from pathlib import Path
 
@@ -121,6 +121,18 @@ class RHSession:
             return self.prog.for_window(s0[0], s0[2], self.sc.subgoal_leg_km, self.window_dist(when))
         return self.prog
 
+    @cached_property
+    def harbour_dist(self) -> np.ndarray:
+        """float [C]: distance over water from every MDP cell to the base cell (harbour)."""
+        base = np.zeros(self.rs.n_cells, dtype=bool)
+        base[self.rs.base] = True
+        return water_distances(replace(self.rs, checkpoint_cells=[base]), self.env.cell_km)[0]
+
+    def harbour(self, s0: tuple[int, int, int], when=None) -> Progress:
+        """The progress of a window from s0 whose aim is the harbour (``abort_fallback =
+        "harbour"``, ``Progress.for_harbour``)."""
+        return self.progress(s0, when).for_harbour(self.rs.base, self.harbour_dist, s0[2])
+
     def goal(self, s0: tuple[int, int, int], when=None) -> np.ndarray:
         """The progress state of a window from s0 = (k, d, c) issued at ``when``: bool [C]."""
         return self.prog.subgoal(s0[0], s0[2], self.sc.subgoal_leg_km, self.window_dist(when))
@@ -158,7 +170,9 @@ class RHSession:
         else:
             plan = synthesize(model, prog, s0, delta, sc.time_discount,
                               exec_steps=sc.replan_steps, time_weight=sc.time_weight,
-                              keep=sc.replan_steps if values else 0)
+                              keep=sc.replan_steps if values else 0, fallback=sc.abort_fallback,
+                              slack=sc.abort_slack,
+                              harbour=self.harbour(s0, when) if sc.abort_fallback == "harbour" else None)
         plan.cost = plan_cost(model, t0)
         return self.with_progress(model, plan, when)
 

@@ -86,11 +86,11 @@ class BatchSim:
             "wave_e", "wave_n", "swell_height", "swell_e", "swell_n", "current_u", "current_v")}
 
     def _cells(self, x, y, margin: float = 0.0):
-        h, c = self.env.half_extent_km, self.env.cell_km
-        e = h - margin
-        inside = (x >= -e) & (x <= e) & (y >= -e) & (y <= e)
+        h, hy, c = self.env.half_extent_km, self.env.half_extent_y_km, self.env.cell_km
+        e, ey = h - margin, hy - margin
+        inside = (x >= -e) & (x <= e) & (y >= -ey) & (y <= ey)
         ix = np.clip(np.floor((x + h) / c).astype(int), 0, self.nx - 1)
-        iy = np.clip(np.floor((y + h) / c).astype(int), 0, self.ny - 1)
+        iy = np.clip(np.floor((y + hy) / c).astype(int), 0, self.ny - 1)
         return iy, ix, inside
 
     def _sample(self, t, iy, ix):
@@ -183,7 +183,7 @@ class BatchSim:
         near = None
         if land_margin_km > 0:
             near = near_land_raster(self.water, self.env.cell_km, land_margin_km, margin_exempt)
-            sub, hx = NEAR_LAND_SUB, self.env.half_extent_km
+            sub, hx, hy = NEAR_LAND_SUB, self.env.half_extent_km, self.env.half_extent_y_km
         bits = None
         if cell_bits is not None:
             bits = np.asarray(cell_bits)[iy, ix].astype(np.int64)
@@ -241,7 +241,7 @@ class BatchSim:
             speed[act] = np.where(entered, 0.0, speed[act])
             ground = ~self.water[cy, cx]
             if near is not None:
-                fy = np.clip(np.floor((y[act] + hx) / self.env.cell_km * sub).astype(int), 0, near.shape[0] - 1)
+                fy = np.clip(np.floor((y[act] + hy) / self.env.cell_km * sub).astype(int), 0, near.shape[0] - 1)
                 fx = np.clip(np.floor((x[act] + hx) / self.env.cell_km * sub).astype(int), 0, near.shape[1] - 1)
                 ground |= near[fy, fx]
             st = np.where(d >= 1.0, DESTROYED,

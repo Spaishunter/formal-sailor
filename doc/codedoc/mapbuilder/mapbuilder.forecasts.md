@@ -20,7 +20,7 @@ Fetch, for an existing map's grid and dates, the wind that was **forecast** one,
 | `default_path(map_path)` | `<map stem>_forecasts.nc` next to the map |
 | `PREVIOUS_RUNS_URL`, `GFS_STEP_DEG` (360/3072°), `DEFAULT_MODEL`, `FIELDS` | constants |
 
-CLI: `sailor-map forecasts MAP [--max-lead-day 3] [--out F] [--cache F] [--dry-run]` ([mapbuilder.cli](mapbuilder.cli.md)).
+CLI: `sailor-map forecasts MAP [--max-lead-day 3] [--out F] [--cache F] [--dry-run]` ([mapbuilder.cli](mapbuilder.cli.md)). For real wave forecasts, longer leads and no quota see [mapbuilder.ecmwf_forecasts](mapbuilder.ecmwf_forecasts.md) (`--provider ecmwf`).
 
 ### The archive file
 

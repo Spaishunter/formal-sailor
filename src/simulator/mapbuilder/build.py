@@ -21,7 +21,7 @@ from .landmask import DEFAULT_LAND_THRESHOLD, MASK_SOURCE, land_fraction, land_m
 from .sources import ATTRIBUTION, SOURCES, Source
 
 DEFAULT_DATA_DIR = Path("data")
-FORMAT_VERSION = "2"
+FORMAT_VERSION = "3"
 #: provider name -> its sources
 PROVIDERS: dict[str, tuple[Source, ...]] = {
     "open-meteo": SOURCES,
@@ -43,16 +43,19 @@ class BuildParams:
     size: int
     step_hours: int = 1
     land_threshold: float = DEFAULT_LAND_THRESHOLD
+    size_y: int | None = None           # rows of a rectangular map; None = square
 
     def as_dict(self) -> dict:
         return {
             "start": self.start.isoformat(), "end": self.end.isoformat(),
             "lat": self.lat, "lon": self.lon, "cell_km": self.cell_km, "size": self.size,
             "step_hours": self.step_hours, "land_threshold": self.land_threshold,
+            **({} if self.size_y is None else {"size_y": self.size_y}),
         }
 
     def default_filename(self) -> str:
-        return (f"map_{self.lat:+.2f}_{self.lon:+.2f}_{self.cell_km:g}km_N{self.size}_"
+        return (f"map_{self.lat:+.2f}_{self.lon:+.2f}_{self.cell_km:g}km_N{self.size}"
+                f"{'' if self.size_y is None else f'x{self.size_y}'}_"
                 f"{self.start:%Y%m%d}-{self.end:%Y%m%d}_{self.step_hours}h.nc")
 
 
@@ -99,8 +102,8 @@ def _header(params: BuildParams, grid: GridSpec) -> list[str]:
     n_days = (params.end - params.start).days + 1
     return [
         "Map build plan",
-        f"  grid: {grid.size} x {grid.size} cells of {grid.cell_km:g} km = "
-        f"{grid.extent_km:g} x {grid.extent_km:g} km, centre ({grid.lat0}, {grid.lon0})",
+        f"  grid: {grid.nx} x {grid.ny} cells of {grid.cell_km:g} km = "
+        f"{grid.extent_km:g} x {grid.extent_y_km:g} km, centre ({grid.lat0}, {grid.lon0})",
         f"  extent: lat {lat_min:.3f} .. {lat_max:.3f}, lon {lon_min:.3f} .. {lon_max:.3f}",
         f"  time: {params.start} .. {params.end} ({n_days} days), step {params.step_hours} h",
     ]
@@ -167,7 +170,7 @@ def _interpolate(raw: F.RawField, grid: GridSpec, times_vals) -> dict[str, np.nd
         # Atmospheric data exist everywhere; this would be a lattice bug.
         raise F.OpenMeteoError(
             f"{raw.source.key}: {ip.outside.sum()} cells lie outside the fetched lattice")
-    shape = (len(times), grid.size, grid.size)
+    shape = (len(times), grid.ny, grid.nx)
     out = {}
     for v in raw.source.variables:
         if v.kind == "categorical":
@@ -188,25 +191,27 @@ def build_map(start, end, lat: float, lon: float, cell_km: float, size: int,
               session: requests.Session | None = None, dry_run: bool = False,
               log: Callable[[str], None] = print, today: date | None = None,
               provider: str = "open-meteo", cds_client=None,
-              cmems_subset: Callable | None = None,
+              cmems_subset: Callable | None = None, size_y: int | None = None,
               ) -> xr.Dataset | None:
     """Build (and save) the map dataset. Same parameters as ``sailor-map build``.
 
     ``provider`` is ``"open-meteo"`` (point API, rate-limited) or ``"copernicus"``
     (bulk boxes from ERA5 and Copernicus Marine; ``cds_client`` and
-    ``cmems_subset`` can be injected for tests).
+    ``cmems_subset`` can be injected for tests). ``size_y`` makes the map ``size``
+    cells wide and ``size_y`` high (None: square).
     Returns the dataset, or None for ``dry_run`` (plan printed, nothing fetched).
     """
     if provider not in PROVIDERS:
         raise ValueError(f"unknown provider {provider!r}; choose from {sorted(PROVIDERS)}")
     sources = PROVIDERS[provider]
     params = BuildParams(_as_date(start), _as_date(end), float(lat), float(lon),
-                         float(cell_km), int(size), int(step_hours), float(land_threshold))
+                         float(cell_km), int(size), int(step_hours), float(land_threshold),
+                         None if size_y is None else int(size_y))
     if params.step_hours < 1:
         raise ValueError("time step must be >= 1 hour")
     check_dates(params.start, params.end, today, sources)
     data_dir = Path(data_dir)
-    grid = GridSpec(params.lat, params.lon, params.cell_km, params.size)
+    grid = GridSpec(params.lat, params.lon, params.cell_km, params.size, params.size_y)
 
     # --- plan ----------------------------------------------------------------
     # Each item yields (source, raw field, metadata) when called.

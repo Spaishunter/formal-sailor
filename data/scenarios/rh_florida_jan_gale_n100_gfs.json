@@ -1,0 +1,67 @@
+{
+  "comment": "Storm survival off the proposal's coast (doc/reports/proposal/proposal.tex), map from scripts/build_florida_storms.sh: depart Ponce Inlet (a repairing harbour), cross the shelf and the Gulf Stream to a checkpoint 140 km north-northeast, inside the gale's band, come back to a checkpoint off the inlet. Positions are km from the map centre (29.0 N, 79.5 W); 7-day missions so the last departure plus a 3-day window stays inside the map.",
+  "base_xy_km": [
+    -222.5,
+    -142.5
+  ],
+  "checkpoints": [
+    {
+      "x_km": 127.5,
+      "y_km": 22.5
+    },
+    {
+      "x_km": -217.5,
+      "y_km": -147.5
+    }
+  ],
+  "name": "Ponce Inlet into the core of the January 2025 cold-front gale, 30.6 N 77.3 W (waves 5.4 m, gusts 26 m/s), and back (100 x 100 x 5 km, GFS, 7-day missions, 3-day windows, 8 headings)",
+  "checkpoint_pass_km": 1.0,
+  "checkpoint_radius_km": 0.0,
+  "step_hours": 1,
+  "window_days": 3,
+  "replan_hours": 24,
+  "max_days": 7,
+  "n_headings": 8,
+  "samples_side": 3,
+  "edge_margin_km": null,
+  "land_margin_km": null,
+  "est_dt_s": 300.0,
+  "base_repair": true,
+  "delta": 0.05,
+  "synth_delta": 0.03,
+  "budget": "per_window",
+  "time_discount": 0.995,
+  "terminal_weight": 0.5,
+  "method": "lagrange",
+  "forecast": {
+    "kind": "archive",
+    "seed": 0,
+    "wind_speed_sd": [
+      0.05,
+      0.05
+    ],
+    "wind_dir_sd_deg": [
+      5.0,
+      5.0
+    ],
+    "wave_sd": [
+      0.05,
+      0.05
+    ],
+    "current_sd_mps": [
+      0.03,
+      0.03
+    ],
+    "timing_sd_h_per_day": 2.0,
+    "corr_h": 12.0,
+    "spatial": 0.5,
+    "archive": "data/maps/florida_jan_gale_n100_forecasts.nc"
+  },
+  "test": [
+    "2025-01-18",
+    "2025-01-21"
+  ],
+  "start_every_h": 24,
+  "vessel": "saildrone",
+  "dt_s": 60.0
+}

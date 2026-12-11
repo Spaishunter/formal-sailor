@@ -140,3 +140,13 @@ def test_plan_summary_and_budget(fake_api, build_kwargs):
     with pytest.raises(F.BudgetExceeded, match="daily budget"):
         build_map("2025-03-01", "2025-03-14", 26.5, -91.0, 20, 30, dry_run=True, **kw(build_kwargs))
     assert fake_api.calls == 0
+
+
+def test_build_rectangular_map(fake_api, build_kwargs, tmp_path):
+    out = tmp_path / "rect.nc"
+    build_map("2025-03-01", "2025-03-01", **dict(VI, size_y=5), out=out, **kw(build_kwargs))
+    ds = load_map(out)
+    assert dict(ds.sizes) == {"time": 24, "y": 5, "x": 12}
+    assert ds.lat.shape == (5, 12) and ds.attrs["grid_size_y"] == 5
+    assert json.loads(ds.attrs["build_params"])["size_y"] == 5
+    assert np.isfinite(ds.wind_speed.values).all()
