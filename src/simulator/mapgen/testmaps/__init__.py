@@ -20,20 +20,26 @@ map                tests                                                       g
 =================  ==========================================================  ====================================================
 
 A new map is a module here with a ``behaviour_map()`` function, listed in ``MODULES``.
+
+Opt-in maps (``OPT_IN``, not written by a plain ``eval-maps``; ``eval-maps --only NAME``):
+``heavy_sea`` (wave hazard and beam seas) and ``borderline_gust`` (gusts around the damage
+limit), the damage-model terms the twelve maps leave untested.
 """
 
 from __future__ import annotations
 
-from . import (bench_channel, bench_moving_front, bench_storm_barrier, bench_upwind, maze,
-               reef_current, storm_maze, storm_window, turn_back, two_gaps, upwind_channel, wind_channel)
+from . import (bench_channel, bench_moving_front, bench_storm_barrier, bench_upwind, borderline_gust,
+               heavy_sea, maze, reef_current, storm_maze, storm_window, turn_back, two_gaps, upwind_channel, wind_channel)
 from .base import BehaviourMap, behaviour_map_name
 
 MODULES = (two_gaps, maze, storm_window, upwind_channel, reef_current, wind_channel, storm_maze, turn_back,
            bench_channel, bench_storm_barrier, bench_moving_front, bench_upwind)
+#: opt-in maps: only with ``eval-maps --only`` (``behaviour_maps(opt_in=True)``)
+OPT_IN = (heavy_sea, borderline_gust)
 
-__all__ = ["BehaviourMap", "MODULES", "behaviour_map_name", "behaviour_maps"]
+__all__ = ["BehaviourMap", "MODULES", "OPT_IN", "behaviour_map_name", "behaviour_maps"]
 
 
-def behaviour_maps() -> list[BehaviourMap]:
-    """Every test map, in the order of ``MODULES``."""
-    return [m.behaviour_map() for m in MODULES]
+def behaviour_maps(opt_in: bool = False) -> list[BehaviourMap]:
+    """Every test map, in the order of ``MODULES``; with ``opt_in`` the ``OPT_IN`` maps after them."""
+    return [m.behaviour_map() for m in MODULES + (OPT_IN if opt_in else ())]

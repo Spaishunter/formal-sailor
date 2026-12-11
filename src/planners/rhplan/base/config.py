@@ -85,6 +85,12 @@ class RHScenario:
     #: True: the first aborted window ends the mission's planning (every later window sails
     #: pi_safe). False: an abort lasts for its window; the next replan tries the mission again
     abort_final: bool = False
+    #: what an aborted window sails (V_safe(s0) < 1 - delta): "safe" = pi_safe (ignores the
+    #: mission); "lexicographic" = the best mission policy among those whose loss is at most
+    #: the lowest achievable loss + abort_slack; "harbour" = the same bound, but the objective
+    #: is reaching the base cell (harbour) instead of the mission
+    abort_fallback: str = "safe"
+    abort_slack: float = 0.01           # loss allowed above the lowest achievable one (fallbacks)
     time_discount: float = 0.995        # per step_hours: prefer reaching checkpoints sooner
     terminal_weight: float = 0.5        # weight of the end-of-window progress value
     time_weight: float = 0.0            # step-time penalty weight w_t in J - w_t*E[T]/H - mu*Pr(lost)
@@ -118,7 +124,8 @@ class RHScenario:
     #: missing here costs a rebuild of the cached models, never a stale one
     #: (``test_only_model_fields_reach_the_window_mdp`` checks that none of these is read)
     NOT_MODEL: ClassVar[frozenset[str]] = frozenset({
-        "name", "delta", "synth_delta", "budget", "abort_final", "time_discount", "terminal_weight", "time_weight",
+        "name", "delta", "synth_delta", "budget", "abort_final", "abort_fallback", "abort_slack",
+        "time_discount", "terminal_weight", "time_weight",
         "progress_mode", "method", "test", "start_every_h", "max_days", "dt_s", "true_damage"})
 
     # --- derived ------------------------------------------------------------------
@@ -223,6 +230,12 @@ class RHScenario:
             raise ValueError("budget is 'per_window' or 'carry'")
         if self.method not in ("lagrange", "lp"):
             raise ValueError("method is 'lagrange' or 'lp'")
+        if self.abort_fallback not in ("safe", "lexicographic", "harbour"):
+            raise ValueError("abort_fallback must be 'safe', 'lexicographic' or 'harbour'")
+        if self.abort_fallback != "safe" and self.method != "lagrange":
+            raise ValueError("abort_fallback other than 'safe' needs method 'lagrange'")
+        if not 0 <= self.abort_slack < 1:
+            raise ValueError("abort_slack must be in [0, 1)")
         if self.time_weight < 0:
             raise ValueError("time_weight must be >= 0")
         if self.progress_mode not in ("clip", "potential", "milestones", "subgoal", "none"):
@@ -326,6 +339,9 @@ SETTING_NOTES = {
     "time_weight": "penalty on the expected time in the plan objective",
     "delta": "bound on the loss probability per window",
     "abort_final": "true: the first aborted window ends the mission's planning; false: an abort lasts one window",
+    "abort_fallback": "what an aborted window sails: safe (safest policy), lexicographic (best mission policy "
+                      "within abort_slack of the lowest loss) or harbour (head for the base within that loss)",
+    "abort_slack": "loss allowed above the lowest achievable one in an aborted window (lexicographic, harbour)",
 }
 
 

@@ -31,7 +31,7 @@ def build_all(maps_dir: Path, scenarios_dir: Path, config: Path, only: list[str]
     maps_dir.mkdir(parents=True, exist_ok=True)
     scenarios_dir.mkdir(parents=True, exist_ok=True)
     out, entries = [], []
-    for tm in behaviour_maps():
+    for tm in behaviour_maps(opt_in=bool(only)):      # the opt-in maps only when named
         if only and tm.name not in only:
             continue
         ds = tm.dataset()

@@ -8,7 +8,11 @@ backward induction over the window's H steps.
 1. Safety values V_safe(t, d, c) = max Pr(G !lost within the window) and the
    safest policy pi_safe (``solve_safety``). If V_safe(s0) < 1 - delta the
    mission is aborted: the drone follows pi_safe and the planner reports the
-   lowest achievable loss probability 1 - V_safe(s0).
+   lowest achievable loss probability 1 - V_safe(s0). Opt-in fallbacks
+   (``fallback``) replace pi_safe there by steps 2-3 with the bound relaxed to
+   that lowest loss + ``slack``: the best mission policy among the (near-)safest
+   ("lexicographic"), or the best way to the harbour ("harbour",
+   ``Progress.for_harbour``).
 2. Risk-bounded region R_delta = {V_safe >= 1 - delta}. It is not invariant;
    it is the runtime monitor, built into the policy as a shield: wherever
    V_safe(t, d, c) < 1 - delta the policy is pi_safe. Because the shield is
@@ -125,11 +129,32 @@ class Progress:
         term[k] = self.theta * (k + row) / max(self.n_cp, 1)
         return replace(self, terminal=term)
 
+    def for_harbour(self, base: int, dist: np.ndarray, c: int) -> Progress:
+        """The progress of a "harbour" fallback window from cell c: ending the window in
+        the base cell is worth HARBOUR_VALUE, elsewhere HARBOUR_SHAPING times the share of
+        the way from c to the base covered (``dist``: [C], water distance to the base);
+        *done* keeps its value 1. So the plan maximises Pr(in harbour at the window's end),
+        then the distance to it."""
+        d0 = max(float(dist[c]), 1e-9) if np.isfinite(dist[c]) else 1e-9
+        frac = np.nan_to_num(np.clip(1.0 - dist / d0, 0.0, 1.0), nan=0.0)
+        row = HARBOUR_SHAPING * frac
+        row[base] = HARBOUR_VALUE
+        term = self.terminal.copy()
+        term[:self.n_cp] = row
+        return replace(self, terminal=term)
+
 
 #: end-of-window value (in legs) of the progress state, and the weight of the "clip"
 #: fraction outside it (``Progress.for_window``): SUBGOAL_SHAPING < SUBGOAL_VALUE < 1
 SUBGOAL_VALUE = 0.5
 SUBGOAL_SHAPING = 0.1
+#: the same for the "harbour" fallback (``Progress.for_harbour``): the base cell, and the
+#: weight of the share of the way to it (HARBOUR_SHAPING < HARBOUR_VALUE < 1)
+HARBOUR_VALUE = 0.5
+HARBOUR_SHAPING = 0.1
+
+#: what an aborted window sails (``synthesize(fallback=...)``, scenario ``abort_fallback``)
+FALLBACKS = ("safe", "lexicographic", "harbour")
 
 
 def pr_progress(model: WindowModel, prog: Progress, plan: WindowPlan, goal: np.ndarray,
@@ -165,12 +190,20 @@ class WindowPlan:
     pr_progress_exec: float | None = None       # the same by the end of the executed part (the next replan)
     goal: np.ndarray | None = None              # bool [C]: the progress state pr_progress is about
     method: str = "lagrange"
+    #: "" or "safe": an aborted plan sails pi_safe; "lexicographic" / "harbour": it sails
+    #: ``policy``, synthesised with the bound relaxed to ``info["fallback_bound"]``
+    fallback: str = ""
     info: dict = field(default_factory=dict)
     #: float32 [keep, n_k, D, C]: J of the policy at the first window steps (``synthesize`` with
     #: ``keep``; 0 where the window MDP cannot reach), None otherwise
     J_steps: np.ndarray | None = None
     #: what the plan cost (``plan_cost``): ``synth_s`` and the window MDP's ``WindowModel.stats()``
     cost: dict = field(default_factory=dict)
+
+    @property
+    def follows_safe(self) -> bool:
+        """The plan sails pi_safe: aborted without a fallback policy."""
+        return self.aborted and self.fallback in ("", "safe")
 
     @property
     def lowest_loss(self) -> float:
@@ -181,7 +214,7 @@ class WindowPlan:
         """Action at window step t; pi_safe after an abort or past the window."""
         H = self.pi_safe.shape[0]
         t = min(t, H - 1)
-        if self.aborted:
+        if self.follows_safe:
             return int(self.pi_safe[t, d, c])
         if self.probs is not None:
             p = self.probs[t, k, d, c]
@@ -311,12 +344,20 @@ def plan_cost(model: WindowModel, t0: float) -> dict:
 
 def synthesize(model: WindowModel, prog: Progress, s0: tuple[int, int, int], delta: float,
                gamma: float = 1.0, iters: int = 14, shield: bool = True,
-               exec_steps: int | None = None, time_weight: float = 0.0, keep: int = 0) -> WindowPlan:
+               exec_steps: int | None = None, time_weight: float = 0.0, keep: int = 0,
+               fallback: str = "safe", slack: float = 0.01,
+               harbour: Progress | None = None) -> WindowPlan:
     """The constrained policy for one window from s0 = (k, d, c) at t = 0: the
     smallest mu on ``MU_GRID`` (then bisected) whose shielded policy has
-    Pr(lost) <= delta. Aborts (pi_safe) when V_safe(s0) < 1 - delta. ``keep`` > 0 also
-    keeps J of the chosen policy at the first ``keep`` window steps (``plan.J_steps``,
-    one more solve with the chosen mu)."""
+    Pr(lost) <= delta. Aborts when V_safe(s0) < 1 - delta; the aborted window sails
+    ``fallback``: "safe" = pi_safe; "lexicographic" = the same synthesis with the bound
+    (and the shield) relaxed to the lowest achievable loss 1 - V_safe(s0) + ``slack``, so
+    the best mission policy among the (near-)safest; "harbour" = that, with the progress
+    ``harbour`` (``Progress.for_harbour``: reach the base) instead of ``prog``. ``keep``
+    > 0 also keeps J of the chosen policy at the first ``keep`` window steps
+    (``plan.J_steps``, one more solve with the chosen mu)."""
+    if fallback not in FALLBACKS:
+        raise ValueError(f"unknown fallback: {fallback!r}")
     k0, d0, c0 = s0
     V, pi = solve_safety(model)
     plan = WindowPlan(model.issue, delta, s0, V, pi)
@@ -325,14 +366,36 @@ def synthesize(model: WindowModel, prog: Progress, s0: tuple[int, int, int], del
                               dtype=np.int8)
         plan.pr_mis, plan.value = 1.0, 1.0
         return plan
+    bound = delta
     if V[0, d0, c0] < 1.0 - delta:
+        lowest = float(1 - V[0, d0, c0])
         plan.aborted = True
         plan.reason = (f"bound cannot be met: lowest loss probability "
-                       f"{1 - V[0, d0, c0]:.4f} > delta = {delta}")
-        plan.pr_lost = float(1 - V[0, d0, c0])
-        plan.pr_lost_exec = loss_within(model, prog, plan, exec_steps)
-        return plan
-    sh = (V, pi, 1.0 - delta) if shield else None
+                       f"{lowest:.4f} > delta = {delta}")
+        if fallback == "safe":
+            plan.pr_lost = lowest
+            plan.pr_lost_exec = loss_within(model, prog, plan, exec_steps)
+            return plan
+        if fallback == "harbour":
+            if harbour is None:
+                raise ValueError("fallback 'harbour' needs the harbour progress")
+            prog = harbour
+        bound = min(lowest + slack, 1.0)
+        plan.fallback = fallback
+        plan.info["fallback_bound"] = bound
+        plan.reason += f"; {fallback} fallback within loss {bound:.4f}"
+    _constrained(model, prog, plan, bound, gamma, iters, shield, exec_steps, time_weight, keep)
+    return plan
+
+
+def _constrained(model: WindowModel, prog: Progress, plan: WindowPlan, bound: float, gamma: float,
+                 iters: int, shield: bool, exec_steps: int | None, time_weight: float, keep: int) -> None:
+    """Steps 2-3 of the synthesis into ``plan``: the shielded Lagrangian policy with the
+    smallest mu whose Pr(lost) from s0 is at most ``bound`` (the shield: pi_safe where
+    V_safe < 1 - bound)."""
+    k0, d0, c0 = plan.s0
+    V, pi = plan.V_safe, plan.pi_safe
+    sh = (V, pi, 1.0 - bound) if shield else None
     cache: dict[float, _Sol] = {}
 
     def run(mu: float) -> _Sol:
@@ -345,7 +408,7 @@ def synthesize(model: WindowModel, prog: Progress, s0: tuple[int, int, int], del
 
     lo, hi = None, None
     for mu in MU_GRID:
-        if loss(mu) <= delta:
+        if loss(mu) <= bound:
             hi = mu
             break
         lo = mu
@@ -355,7 +418,7 @@ def synthesize(model: WindowModel, prog: Progress, s0: tuple[int, int, int], del
         a = max(lo, hi * 1e-3)
         for _ in range(iters):
             mid = np.sqrt(a * hi) if a > 0 else 0.5 * hi
-            if loss(mid) <= delta:
+            if loss(mid) <= bound:
                 hi = mid
             else:
                 a = mid
@@ -370,7 +433,6 @@ def synthesize(model: WindowModel, prog: Progress, s0: tuple[int, int, int], del
     plan.pr_lost_exec = loss_within(model, prog, plan, exec_steps)
     if keep:
         plan.J_steps = solve_lagrange(model, prog, hi, gamma, sh, time_weight=time_weight, keep=keep).Js
-    return plan
 
 
 # --- checks ------------------------------------------------------------------------------
@@ -391,7 +453,7 @@ def forward_eval(model: WindowModel, prog: Progress, plan: WindowPlan,
     for t in range(H):
         exp_steps += 1.0 - float(dist[m].sum())
         W = np.zeros((m, A, D, C))
-        if plan.aborted:
+        if plan.follows_safe:
             a = np.broadcast_to(plan.pi_safe[t], (m, D, C))
             np.put_along_axis(W, a[:, None].astype(int), dist[:m, None], axis=1)
         elif plan.probs is not None:

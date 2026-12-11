@@ -285,6 +285,51 @@ def test_abort_when_the_bound_cannot_be_met():
     assert p.action(0, 0, 1, 2) == p.pi_safe[0, 1, 2]
 
 
+def test_abort_fallbacks_keep_moving_within_the_lowest_loss():
+    """Every move and every wait risks a hit everywhere, so the bound cannot be met and
+    pi_safe waits (tie-break). The lexicographic fallback heads east for the checkpoint
+    (done: no more risk) within the lowest loss; the harbour fallback heads west for the
+    base (cell 0) when the checkpoint is out of reach. Both report the loss of the policy that sails (forward_eval)."""
+    m, prog = line_window(H=4, danger=(0, 1, 2, 3, 4), wait_risk=True)
+    s0 = (0, 0, 2)
+    safe = synthesize(m, prog, s0, delta=0.01)
+    assert safe.aborted and safe.follows_safe and safe.lowest_loss > 0.01
+    assert safe.action(0, 0, 0, 2) == m.wait and safe.pr_mis == 0.0
+    lex = synthesize(m, prog, s0, delta=0.01, fallback="lexicographic", slack=0.0)
+    assert lex.aborted and lex.fallback == "lexicographic" and not lex.follows_safe
+    assert lex.action(0, 0, 0, 2) == 0 and lex.pr_mis > 0.5
+    assert lex.pr_lost <= safe.lowest_loss + 1e-9
+    fw = forward_eval(m, prog, lex)
+    assert fw["lost"] == pytest.approx(lex.pr_lost) and fw["mission"] == pytest.approx(lex.pr_mis)
+    loose = synthesize(m, prog, s0, delta=0.01, fallback="lexicographic", slack=0.2)
+    assert loose.info["fallback_bound"] == pytest.approx(safe.lowest_loss + 0.2)
+    assert loose.pr_lost <= loose.info["fallback_bound"] + 1e-9
+    # 2 steps from cell 1: the checkpoint is out of reach, the base (cell 0) is not
+    m2, prog2 = line_window(H=2, danger=(0, 1, 2, 3, 4), wait_risk=True)
+    harbour = prog2.for_harbour(0, np.arange(5, dtype=float), 1)
+    assert harbour.terminal[0].argmax() == 0 and (harbour.terminal[1] == 1.0).all()
+    hb = synthesize(m2, prog2, (0, 0, 1), delta=0.01, fallback="harbour", slack=0.0, harbour=harbour)
+    assert hb.aborted and hb.fallback == "harbour" and hb.action(0, 0, 0, 1) == 1
+    assert hb.pr_lost <= hb.lowest_loss + 1e-9
+    with pytest.raises(ValueError):
+        synthesize(m, prog, s0, delta=0.01, fallback="harbour")          # no harbour progress
+    with pytest.raises(ValueError):
+        RHScenario(base_xy_km=(0.0, 0.0), checkpoints=(), abort_fallback="home").check()
+    with pytest.raises(ValueError):
+        RHScenario(base_xy_km=(0.0, 0.0), checkpoints=(), abort_fallback="harbour", method="lp").check()
+
+
+def test_session_harbour_progress_aims_at_the_base(small):
+    session = small["session"]
+    rs = session.rs
+    assert session.harbour_dist[rs.base] == 0.0
+    s0 = (0, 0, int(np.argmax(np.where(np.isfinite(session.harbour_dist), session.harbour_dist, -1))))
+    term = session.harbour(s0).terminal
+    assert term[0].argmax() == rs.base and term[0, s0[2]] == 0.0
+    plan = session.with_settings(abort_fallback="harbour").plan(small["env"].times[48], session.s0, 0.05)
+    assert not plan.aborted                               # no abort: the fallback is not used
+
+
 def test_shield_follows_the_safest_policy_outside_r_delta():
     m, prog = line_window(H=6, danger=(1, 2, 3), wait_risk=True)
     V, pi = solve_safety(m)
@@ -1282,7 +1327,8 @@ def test_model_cache_key_covers_every_field_but_the_declared_ones(small, season)
     assert RHScenario.NOT_MODEL <= names
     assert set(sc.model_key()) == names - RHScenario.NOT_MODEL
     key = lambda s: ModelStore(make_forecaster(season, s.forecast), rs, s).settings()
-    others = dict(name="other", delta=0.01, synth_delta=0.02, budget="carry", abort_final=True, time_discount=0.9,
+    others = dict(name="other", delta=0.01, synth_delta=0.02, budget="carry", abort_final=True, abort_fallback="harbour",
+                  abort_slack=0.05, time_discount=0.9,
                   terminal_weight=0.1, time_weight=1.0, progress_mode="none", method="lp",
                   test=("2025-01-01", "2025-01-02"), start_every_h=48, max_days=5.0, dt_s=30.0,
                   true_damage={"damage_gust_coeff": 1.0})

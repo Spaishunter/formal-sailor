@@ -82,7 +82,7 @@ def policy(path, env, rs, sc, plan, prog, issue) -> None:
     x = env.x_km[rs.cells[:, 1]]
     y = env.y_km[rs.cells[:, 0]]
     for k, ax in enumerate(axes[0]):
-        if plan.aborted or plan.policy is None:
+        if plan.follows_safe or plan.policy is None:
             a = plan.pi_safe[0, 0]
         else:
             a = plan.policy[0, k, 0]
